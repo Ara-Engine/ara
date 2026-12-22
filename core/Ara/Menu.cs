@@ -15,6 +15,8 @@ public sealed class Settings
     public string Language = "";
     /// <summary>What is said, to read along: 0 off, 1 small, 2 medium, 3 large.</summary>
     [Range(0, 3)] public int Subtitles = 2;
+    /// <summary>The key left of 1 opens the console, in a shipped game.</summary>
+    public bool Console;
     /// <summary>Multiplies how fast the view turns.</summary>
     public float Look = 1;
     public bool InvertY;
@@ -90,6 +92,7 @@ public sealed class Settings
                 var known = Ara.Language.All; int spoken = known.ToList().IndexOf(Ara.Language.Now);
                 if (known.Count > 1 && Ui.Choice(Row("Language"), "##language", ref spoken, [.. known.Select(Ara.Language.Name)])) { Now.Language = known[spoken]; Ara.Language.Use(Now.Language); changed = true; }
                 if (Ara.Subtitles.Used && Ui.Choice(Row("Subtitles"), "##subtitles", ref Now.Subtitles, sizes)) changed = true;
+                if (App.Shipped) { line = r.CutTop(t.Row, 12); changed |= Ui.Toggle(line, "Console", ref Now.Console); }
                 break;
         }
         if (changed) Apply();

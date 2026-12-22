@@ -141,7 +141,7 @@ public sealed class Dialogue : Component
             if (typing.Done && !before && !silent) speaker?.Hush();
             if (typing.Done && !asked && choices.Count == 0) { asked = true; if (Chooses()) Onward(); }
         }
-        if (leaving || Time.Now - began < .15 || PauseMenu.Showing || Terminal.Open) return; // the key that began it is still going down
+        if (leaving || Time.Now - began < .15 || PauseMenu.Showing) return; // the key that began it is still going down
         if (choices.Count > 0) return;
         if (Input.Pressed(Key.Space) || Input.Pressed(Key.Enter) || Input.Pressed(Key.E) || Input.Pressed(Key.Mouse1) || Input.Pressed(Pad.A)) { Input.Taken(); Next(); }
     }
@@ -270,7 +270,7 @@ public sealed class Dialogue : Component
     }
     void Offered(Rect r, float row, float size)
     {
-        var t = Ui.Theme; int step = (Input.Pressed(Key.Down) || Input.Pressed(Key.S) || Input.Pressed(Pad.Down) ? 1 : 0) - (Input.Pressed(Key.Up) || Input.Pressed(Key.W) || Input.Pressed(Pad.Up) ? 1 : 0); bool live = !leaving && offered > .3f && !PauseMenu.Showing && !Terminal.Open;
+        var t = Ui.Theme; int step = (Input.Pressed(Key.Down) || Input.Pressed(Key.S) || Input.Pressed(Pad.Down) ? 1 : 0) - (Input.Pressed(Key.Up) || Input.Pressed(Key.W) || Input.Pressed(Pad.Up) ? 1 : 0); bool live = !leaving && offered > .3f && !PauseMenu.Showing;
         if (step != 0 && live) { at = (at + step + choices.Count) % choices.Count; Settings.Click("ui_move"); } int take = -1;
         for (int i = 0; i < choices.Count; ++i)
         {

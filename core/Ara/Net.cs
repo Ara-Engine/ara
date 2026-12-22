@@ -29,6 +29,8 @@ public static class Net
     static Mode state;
     /// <summary>In a game with others, or open to them.</summary>
     public static bool On => state is Mode.Host or Mode.Guest;
+    /// <summary>This one opened the game that the others joined.</summary>
+    public static bool Hosting => state == Mode.Host;
     /// <summary>Trying to join.</summary>
     public static bool Joining => state == Mode.Joining;
     /// <summary>This machine decides what belongs to nobody: rounds, scores, monsters. True for the host, and when you play alone.</summary>

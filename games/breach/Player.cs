@@ -59,7 +59,7 @@ sealed class Soldier : Component
     }
     public override void Stop() { if (Me == this) Me = null; foreach (var v in (Animator[])[figure, shade]) if (v is { Alive: true }) v.Node.Destroy(); }
 
-    public void Refill() { weapons[0].Gun.Reserve = 180; weapons[1].Gun.Reserve = 12; Grenades = 3; Charges = 3; Life.Heal(100); Sound.Play("engine/sounds/pickup", .6f); }
+    [Command("Fills guns, grenades and charges, and heals", Cheat = true)] public void Refill() { weapons[0].Gun.Reserve = 180; weapons[1].Gun.Reserve = 12; Grenades = 3; Charges = 3; Life.Heal(100); Sound.Play("engine/sounds/pickup", .6f); }
     void Reload() { if (Gun.Reloading || Gun.Loaded >= Gun.Magazine || Gun.Reserve <= 0) return; Gun.Reload(); Sound.Play("engine/sounds/reload", .8f); }
 
     // ---- what the hands do

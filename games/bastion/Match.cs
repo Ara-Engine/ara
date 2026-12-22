@@ -30,7 +30,7 @@ sealed class Match : Component
     public static float Toughness(int wave) => 1 + (wave - 1) * .12f + (wave - 1) * (wave - 1) * .012f;
 
     public Phase Phase { get; private set; } = Phase.Menu;
-    public int Gold { get; private set; }
+    [Command("What you build with", Cheat = true)] public int Gold { get; private set; }
     public int Lives { get; private set; }
     /// <summary>Waves sent so far, 0 before the first.</summary>
     public int Wave { get; private set; }

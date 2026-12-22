@@ -53,6 +53,9 @@ public static class Game
         Now.Hour = Sky.Hour; Save.Write("journey", Now);
     }
 
+    [Command("The time of day in hours", Cheat = true)] [Range(0, 24)] static float Hour { get => Sky?.Hour ?? Now.Hour; set { if (Sky != null) Sky.Hour = value; } }
+    [Command("Lights the next beacon", Cheat = true)] static string Kindle() { var dark = World.All<Beacon>().FirstOrDefault(b => !b.Lit); dark?.Light(); return dark == null ? "All burn" : $"{dark.Name} burns"; }
+
     // ---- the story
     /// <summary>What the conversations in Assets/dialogue ask and do.</summary>
     public static int Left => Names.Length - Now.Lit.Count;

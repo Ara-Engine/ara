@@ -695,6 +695,8 @@ public static unsafe class Ui
         return false;
     }
     public static bool Editing => editing != 0;
+    /// <summary>Stop typing without keeping it.</summary>
+    internal static void Drop() { editing = 0; commit = cancel = false; }
     static void StopEditing() { if (editing != 0) commit = true; }
     internal static void Edit(uint id, string start) { editing = id; text = start; caret = start.Length; anchor = 0; commit = cancel = false; textScroll = 0; opened = true; unseen = 0; }
     static bool opened; static int unseen; // the key that opened a field is not text for it, and one that is no longer drawn lets go of the keyboard
