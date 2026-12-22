@@ -9,12 +9,12 @@ sealed class Mission : Component
     public bool Demo { get; set; }
     /// <summary>Begin with a later wave, 1 to 3.</summary>
     public int From { get; set; } = 1;
-    Stage stage; string goal = "", verdict = ""; int kills, reserve = 3, sent; double began, ended, relief; Voice? calm, loud; float heat; PauseMenu menu = null!;
+    Stage stage; string goal = "", verdict = ""; int kills, reserve = 3, sent; double began, ended, relief; float heat; static readonly Song theme = new(130) { Gain = .32f, ["calm"] = ["music_tense"], ["fight"] = ["music_action"] }; PauseMenu menu = null!;
     static readonly string[] wing = ["Moth", "Sable", "Juno", "Reeve"];
 
     public override void Start()
     {
-        now = this; began = Time.Now; Radio.Clear(); Feed.Clear(); menu = Node.Add<PauseMenu>(m => m.Title = "Void"); calm = Sound.Load("engine/sounds/music_tense.ogg")?.Play(.3f, 1, Bus.Music, true); loud = Sound.Load("engine/sounds/music_action.ogg")?.Play(0, 1, Bus.Music, true);
+        now = this; began = Time.Now; Radio.Clear(); Feed.Clear(); menu = Node.Add<PauseMenu>(m => m.Title = "Void"); theme.Play("calm", 3);
         for (int i = 0; i < wing.Length; ++i) { int k = i; Join(wing[k], new((k % 2 == 0 ? 1 : -1) * (26 + k / 2 * 24), 0, -22 - k / 2 * 20)); } Launch(); World.After(2, () => Say("Halcyon", "Raiders crossing the belt. All wings, keep them off the carrier."), Node);
         goal = "Meet the raiders"; World.After(From > 1 ? 1 : 7, () => { if (From <= 1) First(); else if (From == 2) Second(); else Flagship(); }, Node);
     }
@@ -59,7 +59,7 @@ sealed class Mission : Component
     {
         if (stage == Stage.First && Foes <= 1 && Time.Now - began > 12) Second(); else if (stage == Stage.Second && Foes <= 1 && sent >= 15) { stage = Stage.Quiet; goal = "Regroup at the carrier"; Say("Halcyon", "Sky is clear. Come in for missiles while you can."); World.After(11, Flagship, Node); }
         if (stage == Stage.Flagship && Dreadnought.Now is { Dying: false } && Time.Now > relief && Foes < 6) { relief = Time.Now + 30; Send(Model.Viper, 3, Rng.Game.Range(-50f, 50f), 2600); }
-        bool fight = !Over && Craft.All.Any(c => c.Team == 2 && Vector3.Distance(c.Position, Ara.Camera.Main?.Position ?? default) < 1500); heat = Maths.Damp(heat, fight ? 1 : 0, fight ? 1 : .25f, Time.Step); if (calm != null) calm.Gain = .3f * (1 - heat); if (loud != null) loud.Gain = .4f * heat;
+        bool fight = !Over && Craft.All.Any(c => c.Team == 2 && Vector3.Distance(c.Position, Ara.Camera.Main?.Position ?? default) < 1500); heat = Maths.Damp(heat, fight ? 1 : 0, fight ? 1 : .25f, Time.Step); if (heat > .6f) theme.Go("fight"); else if (heat < .15f) theme.Go("calm", Cue.Bar, 2);
     }
     public override void Draw() => Display.Draw(PauseMenu.Showing);
 }

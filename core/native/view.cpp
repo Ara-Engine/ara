@@ -67,8 +67,8 @@ static bool picture_set=false;
 static AraCamera lens{};
 static Entity weather_entity;
 static std::vector<std::unique_ptr<wi::TrailRenderer>> ribbons,ribbons_drawn;
-static wi::Resource grade_lut;
-static uint32_t grade_id=~0u,panorama_id=~0u;
+static wi::Resource grading; // a cube of colours
+static uint32_t panorama_id=~0u;
 static AraStats stats{};
 static Sampler default_sampler;
 static double elapsed_time;
@@ -648,6 +648,32 @@ bool small_image(const uint8_t* file,size_t size,int side,bool fit,uint8_t* rgba
     return true;
 }
 }
+ARA void ara_grade(const uint32_t* cube,int side) {
+    grading={};
+    if (cube) {
+        gpu::TextureDesc desc;
+        desc.type=gpu::TextureDesc::Type::TEXTURE_3D;
+        desc.width=desc.height=desc.depth=uint32_t(side);
+        desc.format=gpu::Format::R10G10B10A2_UNORM;
+        desc.bind_flags=gpu::BindFlag::SHADER_RESOURCE;
+        gpu::SubresourceData data;
+        data.data_ptr=cube;data.row_pitch=uint32_t(side*4);data.slice_pitch=uint32_t(side*side*4);
+        gpu::Texture t;
+        if (device->CreateTexture(&desc,&data,&t)) grading.SetTexture(t);
+    }
+    scene->weather.colorGradingMap=grading;
+}
+ARA int ara_image(const char* path,uint8_t* rgba,int* width,int* height) {
+    wi::vector<uint8_t> file;
+    int parts=0;
+    if (!wi::helper::FileRead(path,file)) return 0;
+    if (!rgba) return stbi_info_from_memory(file.data(),int(file.size()),width,height,&parts);
+    auto* data=stbi_load_from_memory(file.data(),int(file.size()),width,height,&parts,4);
+    if (!data) return 0;
+    std::memcpy(rgba,data,size_t(*width)*size_t(*height)*4);
+    stbi_image_free(data);
+    return 1;
+}
 ARA int ara_image_small(const char* path,int side,uint8_t* rgba,int* width,int* height) {
     wi::vector<uint8_t> file;
     return wi::helper::FileRead(path,file) && small_image(file.data(),file.size(),side,true,rgba,width,height);
@@ -1057,8 +1083,9 @@ ARA void ara_weather(const AraWeather* v) {
     w.sky_rotation=v->panorama_angle;
     w.horizon=xm(v->horizon);w.zenith=xm(v->zenith);w.ambient=xm(v->ambient);
     w.skyExposure=v->exposure;w.stars=v->stars;
-    w.SetOverrideFogColor(v->fog_tinted);
-    if (v->fog_tinted) w.horizon=xm(v->fog_color);
+    w.SetOverrideFogColor(v->fog_tinted>=1);
+    w.rain_splash_scale=v->fog_tinted; // for fogHF: how much of its own colour the fog has already
+    if (v->fog_tinted>0) w.horizon=xm(v->fog_color);
     w.fogStart=v->fog_start;w.fogDensity=v->fog_density;
     w.SetHeightFog(v->fog_height);
     w.fogHeightStart=v->fog_bottom;w.fogHeightEnd=v->fog_top;
@@ -1110,12 +1137,8 @@ ARA void ara_weather(const AraWeather* v) {
     if (old.wind_dir.x*o.wind_dir.x+old.wind_dir.y*o.wind_dir.y>.94f && was) o.wind_dir=old.wind_dir;
     bool changed=old.patch_length!=o.patch_length || old.wind_dir.x!=o.wind_dir.x || old.wind_dir.y!=o.wind_dir.y;
     if (v->ocean && was && changed && scene->ocean.IsValid()) scene->ocean.Create(o);
-    if (grade_id!=v->grade) {
-        grade_id=v->grade;
-        auto* t=texture(grade_id);
-        w.colorGradingMap=t?t->resource:wi::Resource{};
-        w.colorGradingMapName=t?"grade":"";
-    }
+    w.colorGradingMap=grading;
+    w.colorGradingMapName=grading.IsValid()?"grade":"";
     w.rain_scale=float(surface_blocks()+1); // for araDry.hlsli
     scene->weather=w;
     globals.wetness=v->wetness;globals.puddles=v->puddles;globals.snow=v->snow;

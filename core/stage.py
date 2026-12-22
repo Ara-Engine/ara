@@ -224,7 +224,7 @@ def fog(text):
     # Under a closed cover the air is grey too.
     text = replace(text, "inline half4 GetFog(float distance", "#include \"araDeck.hlsli\"\ninline half4 GetFog(float distance", "fogHF")
     text = replace(text, "inscatteringColor *= UniformPhase();", "inscatteringColor *= UniformPhase() * (1 - 0.8 * AraOvercast());", "fogHF")
-    return replace(text, "		fogColor = texture_skyluminancelut.SampleLevel(sampler_point_clamp, float2(0.5, 0.5), 0).rgb;\n", "		fogColor = lerp(texture_skyluminancelut.SampleLevel(sampler_point_clamp, float2(0.5, 0.5), 0).rgb, AraHaze(), AraOvercast());\n", "fogHF")
+    return replace(text, "		fogColor = texture_skyluminancelut.SampleLevel(sampler_point_clamp, float2(0.5, 0.5), 0).rgb;\n", "		fogColor = lerp(lerp(texture_skyluminancelut.SampleLevel(sampler_point_clamp, float2(0.5, 0.5), 0).rgb, AraHaze(), AraOvercast()), GetHorizonColor(), GetWeather().rain_splash_scale);\n", "fogHF")
 
 
 def sun_shadow(text):

@@ -272,7 +272,7 @@ struct AraWeather {
     uint32_t panorama; float panorama_angle;
     vec3 horizon,zenith,ambient;
     float exposure,stars;
-    vec3 fog_color; int fog_tinted;
+    vec3 fog_color; float fog_tinted; // 0 takes the colour of the sky
     float fog_start,fog_density,fog_bottom,fog_top; int fog_height;
     float haze;             // multiplies the aerosol part of the atmosphere
     vec3 wind; float gust,gust_size;
@@ -283,7 +283,6 @@ struct AraWeather {
     int ocean;
     float sea_level,wave_height,wave_length,wave_chop,wave_speed;
     vec4 water_color; vec3 water_extinction;
-    uint32_t grade;         // 256x16 colour lookup strip
     float wetness,puddles,snow,ripples; // surface weathering, 0..1
     vec4 flash;             // lightning in the clouds: direction from the camera, strength
 };
@@ -334,6 +333,8 @@ struct AraQuad {
 };
 ARA void ara_highlight(const uint64_t* objects,int count); // objects that a quad of kind 6 outlines, until the next call
 ARA void ara_wireframe(int on);
+ARA void ara_grade(const uint32_t* cube,int side); // what becomes of each colour at the end, 10 bits each, red moves fastest. Null for as it is
+ARA int ara_image(const char* path,uint8_t* rgba,int* width,int* height); // decode a file, or only ask for its size with null
 ARA int ara_image_small(const char* path,int side,uint8_t* rgba,int* width,int* height); // square preview of an image file, any thread
 ARA void ara_ui(const AraQuad* quads,int count);  // adds to this frame, null starts over
 ARA void ara_canvas(uint32_t texture,vec4 clear,const AraQuad* quads,int count); // replace what is on a canvas, before the next picture

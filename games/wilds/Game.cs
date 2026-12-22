@@ -27,7 +27,7 @@ public static class Game
         if (Set("at") is { } at) { var p = at.Split(',').Select(float.Parse).ToArray(); Now.At = Land.Ground.On(p[0], p[1], p.Length > 3 ? p[3] : .1f); if (p.Length > 2) Now.Yaw = p[2]; }
         if (a.Contains("pier")) { Now.At = Land.Pier + new Vector3(0, 1.4f, -15); Now.Yaw = 180; }
         if (Set("hill") is { } hill) { var h = Land.Hills[int.Parse(hill)]; Now.At = Land.Ground.On(h.X - 1.5f, h.Z - 4.5f, .1f); Now.Yaw = 15; }
-        if (test) Play(); else { drift = World.Camera(Over(0), default, 55).Node; drift.Add<Drift>(); World.Tween(1, _ => { }); }
+        if (test) Play(); else { drift = World.Camera(Over(0), default, 55).Node; drift.Add<Drift>(); World.Tween(1, _ => { }); Journey.Intensity = .4f; Journey.Play("journey", 6); }
     }
     public static readonly string[] Names = ["Watch Hill", "Holm", "Ravenwood", "Fallstone", "The White Crown"];
     static Vector3 Over(float t) { float a = 200 + t * 1.2f; var p = Land.Village + Maths.Around(a) * 210; return p.WithY(MathF.Max(Land.Ground.Height(p.X, p.Z) + 25, 78)); }
@@ -37,13 +37,13 @@ public static class Game
     public static void Play()
     {
         Title = false; World.Spawn<Explorer>(Now.At, e => e.Node.Rotation = Maths.Yaw(Now.Yaw)); drift?.Destroy(); drift = null; App.MouseLook = true;
-        Music("music_calm", .3f);
+        Journey.Play("journey", 4);
         if (!Now.Met) { if (!Now.Seen.Contains("Hallvik")) Now.Seen.Add("Hallvik"); World.After(3, () => Hud.Banner("Hallvik", "Talk to old Runa by the fire")); }
     }
     /// <summary>Forget everything and set out again.</summary>
     public static void Fresh() { Save.Delete("journey"); World.After(.05f, () => { World.Clear(); ending = false; Begin(); Play(); }); }
-    static Voice? music;
-    static void Music(string name, float gain) { music?.Stop(4); music = Sound.Load($"engine/sounds/{name}.ogg")?.Play(gain, 1, Bus.Music, true); }
+    /// <summary>A harp for the walker. Strings join on horseback and under sail, and the horns come in with the wing.</summary>
+    public static readonly Song Journey = new(100) { Gain = .9f, ["journey"] = ["quest_pads", "quest_harp", "quest_strings", "quest_brass"] };
     public static void Remember()
     {
         if (Explorer.Me is not { } me || Sky == null || App.Headless) return;
@@ -64,7 +64,7 @@ public static class Game
     }
     public static void Kindled(Beacon b)
     {
-        Now.Lit.Add(b.Name); Remember(); int left = Names.Length - Now.Lit.Count;
+        Journey.Sting("success", Cue.Bar, .7f); Now.Lit.Add(b.Name); Remember(); int left = Names.Length - Now.Lit.Count;
         World.After(1.6f, () => Hud.Banner(b.Name + " burns", left > 0 ? $"{Now.Lit.Count} of {Names.Length} beacons" : "All five burn. Go home to Hallvik"));
         if (left > 0 && Now.Lit.Count == 1) World.After(8, () => Hud.Say("", "Hot air rises above a burning beacon. A wing could use that.", 7));
     }

@@ -179,7 +179,13 @@ sealed class Match : Component
         t.Node.Destroy();
     }
 
-    public override void Frame() => Since += App.FrameStep;
+    /// <summary>Quiet while there is time to build. The drums come with the wave, and more joins in as the road fills.</summary>
+    public static readonly Song Theme = new(100) { Gain = .7f, ["build"] = ["quest_pads", "quest_harp"], ["wave"] = ["quest_drums", "quest_bass", "quest_pads", "quest_strings", "quest_brass"] };
+    public override void Frame()
+    {
+        Since += App.FrameStep; bool wave = Phase == Phase.Playing && (due.Count > 0 || Attackers.Count > 0);
+        Theme.Go(wave ? "wave" : "build"); Theme.Intensity = wave ? .45f + (due.Count + Attackers.Count) / 24f + (Wave >= Waves.Length ? .3f : 0) : 1;
+    }
 
     public override void Tick()
     {

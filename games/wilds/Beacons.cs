@@ -19,7 +19,7 @@ public sealed class Beacon : Component
         // Seen from the other end of the valley: a point of light that never gets smaller than a few pixels
         star = Node.Spawn("Star"); star.Add<MeshView>(v => { v.Mesh = Mesh.Quad(1, 1); v.Shadows = false; v.Material = new(new Color(1, .55f, .22f), 1) { Map = Fx.Dot, Blend = Blend.Add, Glow = new(1, .5f, .18f), GlowPower = 5, TwoSided = true, NoShadow = true }; });
         if (again) { glow = 1; return; }
-        Sound.Pick("engine/sounds/boom_small")?.Play(top, .7f, .75f, 200, Bus.Effects, 6); Sound.Load("engine/sounds/success.ogg")?.Play(.6f, 1, Bus.Music);
+        Sound.Pick("engine/sounds/boom_small")?.Play(top, .7f, .75f, 200, Bus.Effects, 6);
         Fx.Flash(top, new(1, .6f, .25f), 4000, 60, .1f, 1.2f); Fx.Sparks(top, Vector3.UnitY, 60, null, 1.6f); Ara.Camera.Shake(.25f);
         Game.Kindled(this);
     }

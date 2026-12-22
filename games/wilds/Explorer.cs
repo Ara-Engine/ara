@@ -116,6 +116,7 @@ public sealed class Explorer : Component
 
     public override void Frame()
     {
+        Game.Journey.Intensity = Now switch { Way.Glide => 1, Way.Ride when Mount?.Speed > 3 => .7f, Way.Sail => .66f, Way.Swim => 0, _ => .4f };
         float night = 1 - (Game.Sky?.Day ?? 1); lamp.Power = Maths.Damp(lamp.Power, Now is Way.Swim or Way.Glide ? 0 : night * 6.5f, 2, Time.Delta); Kit.Wick.GlowPower = lamp.Power * .8f;
         if (Now == Way.Ride && Mount is { } h) { Figure.Play(h.Speed > 6.5f ? "gallop" : "ride", .3f); Node.LocalPosition = Vector3.Lerp(Node.LocalPosition, h.SeatNow, 1 - MathF.Exp(-30 * Time.Delta)); Node.LocalRotation = h.Tilt; }
     }

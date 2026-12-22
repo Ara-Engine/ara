@@ -90,14 +90,15 @@ public sealed class Menu : Component
         World.Spawn("Overview").Add<Camera>(c => c.Fov = 50).Node.Add<Orbit>(o => { o.Focus = new(0, 1.4f, 0); o.Distance = 21; o.Zoom = new(12, 40); o.Pitch = 21; o.Drift = 3; });
         pause = Node.Add<PauseMenu>(p => { p.Title = "Splash"; p.Restart = null; p.Entries.Add(("Leave the game", () => { Net.Leave(); Show(); })); });
         Net.Began += Enter; Net.Ended += why => { trouble = why; if (!Open) Show(); };
-        Sound.Load("engine/sounds/music_calm.ogg")?.Play(.4f, 1, Bus.Music, true);
+        Theme.Play("wait", 2);
         if (Begin == "play") Alone(); else if (Begin == "host") Net.Host(); else if (Begin.StartsWith("join")) Net.Join(Begin.Contains('=') ? Begin[(Begin.IndexOf('=') + 1)..] : "127.0.0.1");
     }
     void Enter() { Open = false; trouble = ""; Match.Now.Playing = true; if (Net.Decides) { Match.Now.Stars = new int[8]; Match.Now.Phase = Phase.Waiting; Match.Now.Left = .1f; } App.MouseLook = true; }
     void Alone() => Enter();
     void Show() { Open = true; Match.Now.Playing = false; App.MouseLook = false; Match.Now.Phase = Phase.Waiting; Match.Now.Left = .1f; }
     void Remember() { Net.Name = name; Save.Write("player", new Kept { Name = name, Address = address }); }
-    public override void Frame() { pause.Allowed = !Open; if (Open && App.MouseLook) App.MouseLook = false; }
+    static readonly Song Theme = new(100) { Gain = .6f, ["wait"] = ["quest_harp", "quest_pads"], ["fight"] = ["quest_harp", "quest_drums", "quest_bass", "quest_strings"] };
+    public override void Frame() { Theme.Go(Match.Now.Phase is Phase.Fight or Phase.Ready && !Open ? "fight" : "wait"); pause.Allowed = !Open; if (Open && App.MouseLook) App.MouseLook = false; }
 
     public override void Draw()
     {
