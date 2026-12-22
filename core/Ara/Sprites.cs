@@ -38,7 +38,7 @@ public sealed unsafe class Sheet
     /// <summary>The point of the picture that sits on its node, from 0,0 at the bottom left to 1,1 at the top right. Null leaves it to the sprite.</summary>
     public Vector2? Pivot { get; set; }
     /// <summary>Relief for the light, and what shines by itself. Images beside this one that end in _n and _e, layers called normal and glow, or made from the picture.</summary>
-    internal Texture? normals, glows;
+    internal Texture? normals, glows; internal bool carved; // the relief was made by hand
     /// <summary>The image in memory, one RGBA value per pixel.</summary>
     internal uint[] pixels = [];
     /// <summary>Middle of every slice in every frame, in pixels from the top left.</summary>
@@ -187,7 +187,7 @@ public sealed unsafe class Sheet
             }
         }
         pixels = colour; bool smooth = !Crisp(PixelsPerMetre); Image = Texture.Create(w, h, colour, true, smooth);
-        normals = Texture.Create(w, h, normal ?? Relief(w, h), false, smooth); glows = glow != null ? Texture.Create(w, h, Lit(glow), true, smooth) : null;
+        carved = normal != null; normals = Texture.Create(w, h, normal ?? Relief(w, h), false, smooth); glows = glow != null ? Texture.Create(w, h, Lit(glow), true, smooth) : null;
     }
     internal static bool Crisp(float pixelsPerMetre) => pixelsPerMetre <= 48;
     static uint[] Lit(uint[] glow) { var o = new uint[glow.Length]; for (int i = 0; i < o.Length; ++i) { uint c = glow[i], a = c >> 24; o[i] = (c & 255) * a / 255 | (c >> 8 & 255) * a / 255 << 8 | (c >> 16 & 255) * a / 255 << 16 | 0xff000000; } return o; }
@@ -225,7 +225,7 @@ public sealed unsafe class Sheet
         foreach (var (path, s) in cache)
         {
             if (s.full == "" || !File.Exists(s.full) || File.GetLastWriteTimeUtc(s.full) == s.time) continue; s.time = File.GetLastWriteTimeUtc(s.full);
-            try { var n = Read(path.Split('@'), s.full); s.Image.Free(); s.normals?.Free(); s.glows?.Free(); (s.Width, s.Height, s.Image, s.Frames, s.Moves, s.Areas, s.normals, s.glows, s.pixels) = (n.Width, n.Height, n.Image, n.Frames, n.Moves, n.Areas, n.normals, n.glows, n.pixels); Log.Info($"{path} changed"); }
+            try { var n = Read(path.Split('@'), s.full); s.Image.Free(); s.normals?.Free(); s.glows?.Free(); (s.Width, s.Height, s.Image, s.Frames, s.Moves, s.Areas, s.normals, s.glows, s.carved, s.pixels) = (n.Width, n.Height, n.Image, n.Frames, n.Moves, n.Areas, n.normals, n.glows, n.carved, n.pixels); Log.Info($"{path} changed"); }
             catch (Exception e) { Log.Warn($"{path}: {e.Message}"); }
         }
     }
@@ -363,6 +363,7 @@ public sealed class Sprite : FlatPart
         }
         else if (Fill == Fill.Nine && Sheet.Border != default)
         {
+            q.flags |= 256; if (!Sheet.carved) q.normal = 0; // the found relief of the frame would show wherever the middle repeats
             var b = Sheet.Border; var c = b / density; float mx = f.Width - b.X - b.Z, my = f.Height - b.Y - b.W, wx = e.X - c.X - c.Z, wy = e.Y - c.Y - c.W;
             ReadOnlySpan<float> px = [0, b.X, b.X + mx], pw = [b.X, mx, b.Z], lx = [0, c.X, c.X + wx], lw = [c.X, wx, c.Z], py = [0, b.Y, b.Y + my], ph = [b.Y, my, b.W], ly = [0, c.Y, c.Y + wy], lh = [c.Y, wy, c.W];
             for (int j = 0; j < 3; ++j) for (int i = 0; i < 3; ++i) if (pw[i] > 0 && ph[j] > 0) Put(f.X + px[i], f.Y + py[j], pw[i], ph[j], box.Min.X + lx[i], box.Max.Y - ly[j], lw[i], lh[j], new(i == 1 ? wx * density / mx : 1, j == 1 ? wy * density / my : 1));
@@ -370,7 +371,7 @@ public sealed class Sprite : FlatPart
         else
         {
             var k = e / new Vector2(Sheet.Width, Sheet.Height);
-            if (Endless is { } view && e.X > 0) { float first = MathF.Floor((view.X - o.X - box.Max.X) / e.X), last = MathF.Ceiling((view.Y - o.X - box.Min.X) / e.X); for (float i = first; i <= last; ++i) Put(f.X, f.Y, f.Width, f.Height, box.Min.X + f.Left * k.X + i * e.X, box.Max.Y - f.Top * k.Y, f.Width * k.X, f.Height * k.Y, Vector2.One); }
+            if (Endless is { } view && e.X > 0) { q.flags |= 256; float first = MathF.Floor((view.X - o.X - box.Max.X) / e.X), last = MathF.Ceiling((view.Y - o.X - box.Min.X) / e.X); for (float i = first; i <= last; ++i) Put(f.X, f.Y, f.Width, f.Height, box.Min.X + f.Left * k.X + i * e.X, box.Max.Y - f.Top * k.Y, f.Width * k.X, f.Height * k.Y, Vector2.One); }
             else Put(f.X, f.Y, f.Width, f.Height, box.Min.X + f.Left * k.X, box.Max.Y - f.Top * k.Y, f.Width * k.X, f.Height * k.Y, Vector2.One);
         }
     }

@@ -26,11 +26,11 @@ AraFlatVertex main(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 		if (s.flags & FLAG_CRISP)
 		{
 			const float2 top = middle - abs(right) - abs(down);
-			if (s.flags & FLAG_EDGES) p = round(p); // tiles share their edges at every size
+			if (s.flags & FLAG_EDGES) p = floor(p + 0.47); // tiles share their edges at every size, also where one lies on half a pixel
 			else p += round(top) - top;
 		}
 		else if (s.flags & FLAG_EDGES)
-			p = round(p * 16) / 16;
+			p = floor(p * 16 + 0.47) / 16;
 	}
 	AraFlatVertex o;
 	o.pos = float4(p / size * float2(2, -2) + float2(-1, 1), 0, 1);

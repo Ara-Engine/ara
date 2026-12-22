@@ -221,7 +221,7 @@ public sealed class FlatLight : FlatPart
     protected internal override void Show()
     {
         if (Halo <= 0 || Kind == Shine.Everywhere) return; float power = Now;
-        Flat.Disc(new Vector2(Position.X, Position.Y) + Shift, .5f + Radius + Range * .16f, Color.Fade(Math.Clamp(Halo * power * .28f, 0, 1)), Depth, Order, .0001f, 2.4f);
+        Flat.Disc(new Vector2(Position.X, Position.Y) + Shift, (.6f + Radius * 1.25f + Range * .2f) * (Kind == Shine.Cone ? .4f : 1), Color.Fade(Math.Clamp(Halo * power * .28f, 0, 1)), Depth, Order, .0001f, 4);
     }
     public override void Guide()
     {

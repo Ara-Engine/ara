@@ -42,14 +42,14 @@ public sealed class FlatCamera : Component
     /// <summary>Darker corners.</summary>
     [Range(0, 1)] public float Vignette { get; set; } = .25f;
 
-    Vector2 at, speed, aim; float ahead; bool placed; Room? room; Vector2 lastTarget; float grounded;
+    Vector2 at, speed, aim; float ahead, run; bool placed; Room? room; Vector2 lastTarget; float grounded;
     /// <summary>The room that the target is in.</summary>
     [Hide] public Room? Room => room;
     protected internal override bool InEditor => true;
     public override void Start() { Need<Camera>(); at = new(Position.X, Position.Y); if (Target != null) Jump(); }
     internal override void Teleported() { at = new(Position.X, Position.Y); speed = default; }
     /// <summary>Be at the target at once, for a new level or after a door.</summary>
-    public void Jump() { if (Target is not { Alive: true } t) return; aim = new(t.Position.X, t.Position.Y); lastTarget = aim; ahead = 0; room = Room.Around(aim, room); at = Limit(aim + Offset); speed = default; Get<Camera>()?.Cut(); placed = true; Node.Teleport(new(at, -10)); }
+    public void Jump() { if (Target is not { Alive: true } t) return; aim = new(t.Position.X, t.Position.Y); lastTarget = aim; ahead = run = 0; room = Room.Around(aim, room); at = Limit(aim + Offset); speed = default; Get<Camera>()?.Cut(); placed = true; Node.Teleport(new(at, -10)); }
 
     Vector2 Limit(Vector2 want)
     {
@@ -65,13 +65,14 @@ public sealed class FlatCamera : Component
         if (Target is not { Alive: true } t) return; if (!placed) { Jump(); return; }
         var to = new Vector2(t.Position.X, t.Position.Y); var walk = t.Get<Platformer>();
         if ((to - lastTarget).Length() > 6) { lastTarget = to; if (Room.Around(to, room) == room) { Jump(); return; } }
-        float move = (to.X - lastTarget.X) / Time.Delta; lastTarget = to; var free = DeadZone / 2;
+        float move = (to.X - lastTarget.X) / Time.Delta; lastTarget = to; var free = DeadZone / 2; float up = walk != null ? MathF.Max(free.Y, walk.JumpHeight + .2f) : free.Y;
         aim.X = Math.Clamp(aim.X, to.X - free.X, to.X + free.X);
         // Jumping on the spot does not move the picture. Landing somewhere else does, softly.
-        grounded = walk == null ? 1 : walk.Grounded ? MathF.Min(1, grounded + Time.Delta * 5) : 0;
-        aim.Y = Math.Clamp(aim.Y, to.Y - free.Y, to.Y + (walk is { Velocity.Y: < -6 } ? 0 : free.Y)); if (grounded > 0) aim.Y = Maths.Lerp(aim.Y, to.Y, grounded * .12f);
-        ahead = Maths.Damp(ahead, MathF.Abs(move) > .8f ? MathF.Sign(move) * LookAhead : ahead * .98f, 2.2f, Time.Delta);
-        room = Room.Around(to, room); var goal = Limit(aim + Offset + new Vector2(ahead, 0));
+        grounded = walk == null ? 1 : walk.Grounded || walk.Wall != 0 ? MathF.Min(1, grounded + Time.Delta * 5) : 0;
+        aim.Y = Math.Clamp(aim.Y, to.Y - up, to.Y + (walk is { Velocity.Y: < -6 } ? 0 : free.Y)); if (grounded > 0) aim.Y = Maths.Lerp(aim.Y, to.Y, grounded * .12f);
+        // What the free space and the lag take away comes on top, so that it is really that far ahead.
+        ahead = Maths.Damp(ahead, LookAhead <= 0 ? 0 : MathF.Abs(move) > .8f ? MathF.Sign(move) * (LookAhead + free.X) : ahead * .98f, 2.2f, Time.Delta); run = Maths.Damp(run, LookAhead <= 0 ? 0 : move * Lag, 4, Time.Delta);
+        room = Room.Around(to, room); var goal = Limit(aim + Offset + new Vector2(ahead + run, 0));
         if (Lag <= 0) at = goal;
         else
         {
