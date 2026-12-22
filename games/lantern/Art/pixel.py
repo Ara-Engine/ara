@@ -80,8 +80,8 @@ def strip(frames):
     """Frames side by side."""
     return np.concatenate(frames, axis=1)
 
-def aseprite(name, layers, seconds, tags, notes=None, pivot=None):
-    """Write an .aseprite file. layers: {name: [canvas per frame or None]}, tags: [(name, first, last, loops)], notes: {frame: event}."""
+def aseprite(name, layers, seconds, tags, notes=None, pivot=None, spots=None):
+    """Write an .aseprite file. layers: {name: [canvas per frame or None]}, tags: [(name, first, last, loops)], notes: {frame: event}, spots: {slice: [(x, y) per frame]}."""
     names = list(layers); count = len(layers[names[0]]); h, w = next(c for l in layers.values() for c in l if c is not None).shape[:2]; notes = notes or {}
     text = lambda s: struct.pack("<H", len(s.encode())) + s.encode(); chunk = lambda kind, data: struct.pack("<IH", len(data) + 6, kind) + data; frames = []
     for f in range(count):
@@ -92,6 +92,7 @@ def aseprite(name, layers, seconds, tags, notes=None, pivot=None):
             for n, a, b, loops in tags: t += struct.pack("<HHBH6x3xx", a, b, 0, 0 if loops else 1) + text(n)
             chunks.append(chunk(0x2018, t))
             if pivot: chunks.append(chunk(0x2022, struct.pack("<III", 1, 2, 0) + text("pivot") + struct.pack("<IiiIIii", 0, 0, 0, w, h, pivot[0], pivot[1])))
+            for n, all in (spots or {}).items(): chunks.append(chunk(0x2022, struct.pack("<III", count, 0, 0) + text(n) + b"".join(struct.pack("<Iiiii", k, x, y, 1, 1) for k, (x, y) in enumerate(all))))
         for i, n in enumerate(names):
             c = layers[n][f]
             if c is None or not c[..., 3].any(): continue

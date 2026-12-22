@@ -75,7 +75,7 @@ MOSS = ramp("16302e 1f4638 2f6040 477f48 6ba04e 9cc25c c9dc78")
 STONE = ramp("171a28 232838 343b4d 4a5366 646e80 838c98 a7adb0")
 HALL = ramp("141826 1d2334 29314a 38435c 4b5870 637186 8391a0")
 LICHEN = ramp("14302f 1c4440 28594e 3b7560 5a9473 8bb58a b9d2a2")
-BACK = ramp("12152a 181c33 20263f 29304b 343c58 414a66 505a74")
+BACK = ramp("0c0d16 191a26 292a38 3b3b4a 504e5c 686472 827c86")
 
 def tufts(colors, seed, flowers=None):
     """Grass that grows on top, four pictures of it in the wind each."""

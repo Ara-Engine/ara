@@ -22,7 +22,7 @@ float3 light_at(AraFlatFrame f, float2 world, float2 n)
 	if (any(n)) all = max(all * 0.06, all + (n.x * map(f.light_x).SampleLevel(sampler_linear_clamp, uv, 0).rgb + n.y * map(f.light_y).SampleLevel(sampler_linear_clamp, uv, 0).rgb) * f.relief);
 	// Close to a lamp its light turns white, so things keep their own colours there.
 	const float strong = max3(all);
-	all = lerp(all, strong, saturate((strong - 0.55) * 0.5) * 0.65);
+	all = lerp(all, strong, saturate((strong - 0.55) * 0.5) * 0.35);
 	if (strong > 0.9) all *= (0.9 + (strong - 0.9) * 0.35) / strong; // and nothing right beside it burns out
 	if (f.bands > 0)
 	{

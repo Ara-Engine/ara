@@ -96,7 +96,7 @@ def frame(hood=HOOD, body=BODY, legs="stand", dy=0, head=(0, 0), lamp=(8, 10), a
         sx, sy = MID + 1 + lean, top + 3; line(c, sx, sy, lx + 2, ly - 1, C["d"], 3); line(c, sx, sy, lx + 1, ly - 1, C["r"], 1.6); c[ly - 1:ly + 1, lx + 2:lx + 4, :] = rgb(C["s"])
     paste(c, draw(hood, C), hx, hy); paste(c, la, lx, ly)
     glow[ly + 2:ly + 6, lx + 1:lx + 5] = c[ly + 2:ly + 6, lx + 1:lx + 5]; warm = np.all(c[..., :3] == rgb(C["w"])[:3], axis=2); glow[warm] = c[warm]; warm = np.all(c[..., :3] == rgb(C["c"])[:3], axis=2); glow[warm] = c[warm]
-    return c, glow
+    return c, glow, (lx + 2, ly + 3), (MID + lean + head[0] - 1, top)
 
 def make():
     f, secs, tags, notes = [], [], [], {}
@@ -116,7 +116,7 @@ def make():
     move("flare", [P(legs="crouch", head=(-1, 1), lamp=(-9, 8), t=.05), P(legs="wide", lean=1, head=(1, 0), body=RUSH, lamp=(11, 14), t=.05), P(legs="wide", lean=2, head=(1, 0), body=RUSH, lamp=(12, 13), t=.12), P(legs="stand", lean=1, body=RUSH, lamp=(10, 12), t=.08)], False, events={1: "flare"})
     move("hurt", [P(legs="wide", hood=HOOD_SHUT, lean=-2, head=(-2, 0), body=FLOAT, dy=1, lamp=(-12, 15), t=.3)], False)
     move("rest", [P(legs="crouch", hood=HOOD_SHUT, squash=2, head=(0, 1), lamp=(9, 7), t=.6), P(legs="crouch", hood=HOOD_SHUT, squash=1, head=(0, 1), lamp=(9, 7), t=.6)])
-    aseprite("keeper", {"keeper": [a for a, _ in f], "glow": [b for _, b in f]}, secs, tags, notes, pivot=(MID, FEET)); return [a for a, _ in f], tags
+    aseprite("keeper", {"keeper": [p[0] for p in f], "glow": [p[1] for p in f]}, secs, tags, notes, pivot=(MID, FEET), spots={"lamp": [p[2] for p in f], "neck": [p[3] for p in f]}); return [p[0] for p in f], tags
 
 if __name__ == "__main__":
     import sys; frames, tags = make()

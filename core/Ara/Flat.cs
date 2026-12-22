@@ -26,7 +26,7 @@ public abstract class FlatPart : Component
     internal virtual Bounds? Box => null;
     /// <summary>Called for every picture. Add shapes here.</summary>
     protected internal abstract void Show();
-    internal void Quad(ref AraSprite q, float height) => Flat.Put(q, (int)Depth + Order, ByHeight ? height : 0);
+    internal void Quad(ref AraSprite q, float height) { if (Near < .7f) q.flags |= 512; Flat.Put(q, (int)Depth + Order, ByHeight ? height : 0); }
 }
 
 /// <summary>The 2D side of the engine: short ways to put things into a flat world, and shapes that show for one picture. The world is the plane where Z is 0, X to the right and Y up.</summary>

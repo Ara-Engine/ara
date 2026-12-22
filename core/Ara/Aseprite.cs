@@ -6,7 +6,7 @@ namespace Ara;
 sealed class Aseprite
 {
     public sealed record Tag(string Name, int From, int To, int Way, int Times);
-    public sealed record Slice(string Name, int X, int Y, int W, int H, Vector4? Middle, Vector2? Pivot);
+    public sealed record Slice(string Name, int From, int X, int Y, int W, int H, Vector4? Middle, Vector2? Pivot);
     sealed record Layer(string Name, int Blend, float Opacity, bool Shown, int Tiles, char Kind);
     sealed record Cel(int Layer, int X, int Y, float Opacity, int Z, int W, int H, uint[] Pixels);
     sealed record Set(int W, int H, uint[] Pixels);
@@ -72,10 +72,14 @@ sealed class Aseprite
                     case 0x2022:
                     {
                         uint keys = r.ReadUInt32(), has = r.ReadUInt32(); r.ReadUInt32(); var name = Text(); if (keys == 0) break;
-                        r.ReadUInt32(); int x = r.ReadInt32(), y = r.ReadInt32(), w = r.ReadInt32(), h = r.ReadInt32(); Vector4? middle = null; Vector2? pivot = null;
-                        if ((has & 1) != 0) { int mx = r.ReadInt32(), my = r.ReadInt32(), mw = r.ReadInt32(), mh = r.ReadInt32(); middle = new(mx, my, w - mx - mw, h - my - mh); }
-                        if ((has & 2) != 0) pivot = new(r.ReadInt32(), r.ReadInt32());
-                        Slices.Add(new(name, x, y, w, h, middle, pivot)); break;
+                        for (uint k = 0; k < keys; ++k)
+                        {
+                            int from = (int)r.ReadUInt32(), x = r.ReadInt32(), y = r.ReadInt32(), w = r.ReadInt32(), h = r.ReadInt32(); Vector4? middle = null; Vector2? pivot = null;
+                            if ((has & 1) != 0) { int mx = r.ReadInt32(), my = r.ReadInt32(), mw = r.ReadInt32(), mh = r.ReadInt32(); middle = new(mx, my, w - mx - mw, h - my - mh); }
+                            if ((has & 2) != 0) pivot = new(r.ReadInt32(), r.ReadInt32());
+                            Slices.Add(new(name, from, x, y, w, h, middle, pivot));
+                        }
+                        break;
                     }
                     case 0x2023:
                     {

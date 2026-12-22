@@ -7,9 +7,9 @@ def mix(a, b, t): return np.asarray(a, float) * (1 - t) + np.asarray(b, float) *
 
 def mountains(w, h, seed, top, low, snow):
     """Peaks with a lit side and mist at their feet, the far ones first."""
-    c = canvas(w, h); r = rng(seed); y, x = np.mgrid[0:h, 0:w]; peaks = sorted(((h * (.95 - n * .075) * (.85 + r.random() * .3), (n * .382 + r.random() * .08) % 1 * w) for n in range(9)), reverse=True)
+    c = canvas(w, h); r = rng(seed); y, x = np.mgrid[0:h, 0:w]; peaks = sorted(((h * (.95 - n * .075) * (.85 + r.random() * .3), (n * .382 + r.random() * .08) % 1 * w) for n in range(9)), reverse=True); peaks = [(ph * h * .94 / peaks[0][0], px) for ph, px in peaks]
     for n, (ph, px) in enumerate(peaks):
-        near = n / 8; slope = .62 + r.random() * .25; dx = np.abs(np.arange(w) - px); dx = np.minimum(dx, w - dx); jag = (noise(w, 4, 32, seed + n, 4)[0] - .5) * 18; line_y = h - (ph - dx * slope + jag * np.clip(dx / 20, .15, 1)); m = y >= line_y[None]
+        near = n / 8; slope = .62 + r.random() * .25; dx = np.abs(np.arange(w) - px); dx = np.minimum(dx, w - dx); jag = (noise(w, 4, 32, seed + n, 4)[0] - .5) * 18; line_y = h - (ph - dx * slope + jag * np.clip(dx / 20, .15, 1)); line_y = np.maximum(line_y, 1 + dx * slope * .6); m = y >= line_y[None]
         rel = (np.arange(w) - px + w / 2) % w - w / 2; folds = (noise(w, h, 16, seed + 40 + n, 3) - .5) * 30; lit = rel[None] + folds + (y - (h - ph)) * .10 < 0; gully = np.abs(noise(w, h, 32, seed + 60 + n, 3) - .5) < .035
         t = np.clip((y - line_y[None]) / h * 1.1 + (1 - near) * .25 + np.clip(y / h - .5, 0, 1) * .9, 0, 1); t = np.floor(t * 8 + (noise(w, h, 4, seed + 9) - .5) * .8) / 8; col = mix(np.array(rgb(top)[:3])[None, None], np.array(rgb(low)[:3])[None, None], np.clip(t, 0, 1)[..., None]) * np.where(lit[..., None], 1.12, .90); col[gully] *= .93
         cap = lit & (y - line_y[None] < 4 + noise(w, h, 16, seed + 3 + n, 3) * 26 - (line_y[None] - h * .12) * .30); col[cap] = mix(col[cap], rgb(snow)[:3], .5); c[m, :3] = np.clip(col, 0, 255)[m]; c[m, 3] = 255
@@ -64,19 +64,40 @@ def leaves(w, h, seed, color="#0a0f1c"):
                         for t in range(1 + (m < 4)): py, px = yy + m // 2 + t, int(x + s * m) % w; 0 <= py < h and c.__setitem__((py, px), rgb(color))
     return c
 
-def moon():
-    c, g = canvas(48, 48), canvas(48, 48); y, x = np.mgrid[0:48, 0:48]; d = np.hypot(x - 23.5, y - 23.5); m = d < 21; n = noise(48, 48, 16, 5, 3); t = .86 - np.clip((x - y) / 90 + .1, 0, 1) * .5 - (n > .58) * .14 - (n > .66) * .08; col = shade(np.clip(t, 0, .99), ramp("8ea3c8 a9bcd8 c4d3e6 dfe8f2 f6f8f4")); c[m, :3] = col[m]; c[m, 3] = 255; g[m] = c[m]; save("moon", c, None, g)
+def moon(size=88):
+    """Full, with seas and a few craters, and darker towards one edge."""
+    c, g = canvas(size, size), canvas(size, size); y, x = np.mgrid[0:size, 0:size]; mid = size / 2 - .5; big = size * .44; u, v = (x - mid) / big, (y - mid) / big; d = np.hypot(u, v); m = d < 1; tones = ramp("8b93b8 a9b0cc c4cadb dfe3e6 f4f3ea fffbee")
+    n = noise(size, size, 32, 5, 4); t = 1.02 - d ** 4 * .30 - np.clip(u * .5 + v * .6, 0, 1) * .34 - np.clip((n - .52) * 6, 0, 1) * .26; r = rng(12)
+    for _ in range(11):
+        a, q, s = r.random() * 6.28, r.random() ** .6 * .8, .05 + r.random() ** 2 * .14; e = np.hypot(u - np.cos(a) * q, v - np.sin(a) * q) / s; t -= (e < 1) * .13; t += ((e > .8) & (e < 1.15) & (u * .6 + v * .8 > np.cos(a) * q * .6 + np.sin(a) * q * .8)) * .16
+    t = np.clip(t + (bayer(size, size) - .5) * .10, 0, .99); c[m, :3] = shade(t, tones)[m]; c[m, 3] = 255; g[m] = c[m]; save("moon", c, None, g)
+
+def bayer(w, h):
+    """The old pattern that makes two tones out of one step."""
+    b = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16; return np.tile(b, (h // 4 + 1, w // 4 + 1))[:h, :w]
+
+def cumulus(w, h, seed, colors, sea=True, piles=26):
+    """Clouds that grow in heaps, lit from the upper left. As a sea they close the picture below, otherwise they float on a flat foot."""
+    c = canvas(w, h); r = rng(seed); y, x = np.mgrid[0:h, 0:w].astype(float); tones = ramp(colors); foot = h * (.66 if sea else .80); ragged = (noise(w, h, 8, seed + 1, 2) - .5) * 5
+    for n in range(piles):
+        front = n / max(1, piles - 1); px = (n * .382 + r.random() * .05) % 1 * w; tall = h * (.56 - front * .34 + r.random() * .10 if sea else .26 + r.random() * .34); wide = tall * (1.5 + r.random()) if sea else tall * (1.5 + r.random() * .8); base = foot + (front * h * .14 if sea else 0); soft = 2.2; z = np.zeros((h, w))
+        for _ in range(int(9 + wide * .28)):
+            u = r.random() * 2 - 1; top = tall * (1 - abs(u) ** 1.7) * (.80 + .2 * np.sin(u * 7 + n)); br = min(top * .62 + 3, (5 + r.random() * 9) * (h / 110)); by = base - max(0, top - br) * (.35 + .65 * r.random()); dx = (x - px - u * wide + w / 2) % w - w / 2
+            z += np.exp(np.sqrt(np.maximum(0, br * br - dx * dx - (y - by) ** 2)) / soft) - 1
+        z = np.log1p(z) * soft; there = z + ragged * (z < 7) > 2.2; there &= y < base + 1.5 if not sea else True; gx, gy = (np.roll(z, -1, 1) - np.roll(z, 1, 1)) / 2, (np.roll(z, -1, 0) - np.roll(z, 1, 0)) / 2; size = np.sqrt(gx * gx + gy * gy + 1)
+        light = (gx * .50 + gy * .74 + .40) / size; t = .34 + light * .40 + (base - y) / h * (.42 if sea else .5) - front * (.10 if sea else 0); 
+        if sea: under = y > base - 1 + ragged; there |= under; t = np.where(under, .22 - front * .1, t); t = np.maximum(t, 0)
+        t = np.clip(t + (bayer(w, h) - .5) * .055, 0, .99); c[there, :3] = shade(t, tones)[there]; c[there, 3] = 255
+    return c
 
 def stars(w=320, h=192):
     c = canvas(w, h); r = rng(2)
     for _ in range(170): x, y = int(r.integers(0, w)), int(r.random() ** 1.5 * h); v = int(90 + r.random() ** 3 * 165); c[y, x] = (int(v * .85), int(v * .93), v, 255)
     save("stars", c, None, c)
 
-def clouds(w, h, seed, color, low):
-    c = canvas(w, h); y, x = np.mgrid[0:h, 0:w]; n = noise(w, h, 64, seed, 5); d = n - .47 - np.abs(y / h - .55) * .55; m = d > 0; t = np.clip(d * 7 + (1 - y / h) * .4, 0, 1); t = np.floor(t * 5) / 5; col = mix(np.array(rgb(low)[:3])[None, None], np.array(rgb(color)[:3])[None, None], t[..., None]); c[m, :3] = col[m]; c[m, 3] = 255; return c
-
 def make():
-    moon(); stars(); save("mountains", mountains(640, 128, 4, "#2f4672", "#6c8fb8", "#b8cde4")); save("clouds", clouds(640, 96, 3, "#5a78a8", "#3d5688"))
+    moon(); stars(); save("mountains", mountains(640, 128, 4, "#2f4672", "#6c8fb8", "#b8cde4")); save("clouds", cumulus(640, 96, 3, "26406e 34548a 4a6da2 668aba 8aaad0", False, 6))
+    save("sea1", cumulus(640, 144, 21, "54407c 6c5494 8a6cac a98ac2 c8acd6 e6cfe6", piles=30)); save("sea2", cumulus(640, 160, 34, "2c2a5e 3d3a76 544f92 6e6aae 8f8cc8 b6b4e0", piles=22)); save("sea3", cumulus(640, 176, 47, "0c1030 151a42 212858 303a72 465490 6474ae", piles=17))
     save("woodfar", forest(640, 128, 6, "#24406a", "#5f86ae", 46, 62)); save("woodmid", forest(640, 160, 13, "#172b4a", "#42668e", 26, 104, .16)); save("woodnear", trunks(640, 224, 5, "#0d1930", "#294870")); save("leaves", leaves(480, 64, 3))
     save("hallfar", halls(640, 224, 3, "#0f2138", "#2b5a72", 8)); save("hallmid", halls(640, 256, 8, "#0a1526", "#1b3b50", 5))
 

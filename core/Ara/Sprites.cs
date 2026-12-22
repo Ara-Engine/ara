@@ -41,6 +41,8 @@ public sealed unsafe class Sheet
     internal Texture? normals, glows;
     /// <summary>The image in memory, one RGBA value per pixel.</summary>
     internal uint[] pixels = [];
+    /// <summary>Middle of every slice in every frame, in pixels from the top left.</summary>
+    internal readonly Dictionary<string, Vector2[]> spots = [];
     DateTime time; string full = "";
     Sheet() { }
 
@@ -164,6 +166,7 @@ public sealed unsafe class Sheet
         Tags(a.Tags, a.Notes); var areas = new Dictionary<string, Vector4>();
         foreach (var s in a.Slices)
         {
+            if (!spots.TryGetValue(s.Name, out var spot)) spots[s.Name] = spot = new Vector2[n]; Array.Fill(spot, new(s.X + s.W / 2f, s.Y + s.H / 2f), Math.Clamp(s.From, 0, n), n - Math.Clamp(s.From, 0, n)); if (s.From > 0) continue;
             areas[s.Name] = new(s.X, s.Y, s.X + s.W, s.Y + s.H); if (s.Middle is { } m) Border = m;
             if (s.Pivot is { } v) Pivot = new((s.X + v.X) / Width, 1 - (s.Y + v.Y) / Height);
         }
@@ -322,6 +325,14 @@ public sealed class Sprite : FlatPart
     {
         flashLeft = MathF.Max(0, flashLeft - Time.Delta); if (squash.X == 0 && squashSpeed == 0) return;
         float dt = MathF.Min(Time.Delta, .05f); squashSpeed += (-squash.X * 420 - squashSpeed * 26) * dt; squash.X += squashSpeed * dt; if (MathF.Abs(squash.X) + MathF.Abs(squashSpeed) * .05f < .004f) { squash.X = 0; squashSpeed = 0; }
+    }
+
+    /// <summary>Where a slice of the sheet is in the world right now, such as the hand or the end of a gun. In Aseprite a slice can lie somewhere else in every frame.</summary>
+    public Vector2 Spot(string slice)
+    {
+        var at = new Vector2(Position.X, Position.Y); if (Sheet == null || Sheet.Frames.Count == 0 || !Sheet.spots.TryGetValue(slice, out var all)) return at;
+        var p = all[move != null ? move.Frames[this.at] : Math.Clamp(Index, 0, Sheet.Frames.Count - 1)]; var box = Box!.Value; var m = Node.Matrix; float x = box.Min.X + p.X / Sheet.Width * Extent.X, y = box.Max.Y - p.Y / Sheet.Height * Extent.Y; if (Flip) x = -x;
+        return new(m.M11 * x + m.M21 * y + m.M41, m.M12 * x + m.M22 * y + m.M42);
     }
 
     /// <summary>Metres it covers, before the scale of its node.</summary>

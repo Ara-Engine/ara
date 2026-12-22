@@ -247,7 +247,7 @@ void draw_flat(CommandList cmd) {
             if (size.x==0) {auto* t=texture(s.image);size=t?XMFLOAT2(float(t->width),float(t->height)):XMFLOAT2(1,1);}
             s.size={size.x,size.y};
         }
-        bool matters=(s.flags&(64|128)) || s.glow>0;
+        bool matters=((s.flags&(64|128)) || s.glow>0) && !(s.flags&512); // 512 is far away: a moon does not light the leaves before it
         s.image=uint32_t(view_of(colour,s.image,true));
         s.normal=uint32_t(view_of(plain,s.normal,false));
         s.glowmap=uint32_t(view_of(colour,s.glowmap,true));
