@@ -1,6 +1,7 @@
-// A 48 kHz stereo mixer: 3D voices with ear delay, Doppler and air absorption, buses, reverb and a limiter.
+// A 48 kHz stereo mixer: 3D voices with ear delay, Doppler, air and walls, groups with effects that make room for each other, a hall and a limiter.
 // The device pulls it live. Films and tests pull the same mix through ara_audio_render.
 #include "ara.hpp"
+#include "effects.hpp"
 #define STB_VORBIS_HEADER_ONLY
 #include "Utility/stb_vorbis.c"
 #undef STB_VORBIS_HEADER_ONLY
@@ -13,77 +14,111 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "Utility/miniaudio.h"
 #include <array>
-#include <memory>
 
 namespace ara {
-constexpr int rate=48000,max_voices=512,max_mixed=128,buses=16,block=256;
+constexpr int max_voices=512,max_mixed=128,buses=16;
 
+// Short ones lie decoded in memory. Long ones stay compressed and are decoded while they play.
 struct Sound {
     std::vector<int16_t> data;
+    std::vector<uint8_t> file;
     int channels=1;
     int64_t frames=0;
     float pitch=1;                      // source rate over ours
+    int copies=16;
     std::atomic<bool> ready{false};
+};
+struct Stream {
+    static constexpr int size=1<<13;
+    std::shared_ptr<Sound> sound;
+    stb_vorbis* ogg=nullptr;
+    ma_decoder other{};
+    bool open=false,loop=false,done=false;
+    std::vector<float> ring;
+    int64_t begin=0,end=0;              // frames held, counted on through the loops
+    Stream(std::shared_ptr<Sound> s,bool l,int64_t from):sound(std::move(s)),loop(l),ring(size_t(size)*sound->channels) {
+        auto& f=sound->file;
+        if (!std::memcmp(f.data(),"OggS",4)) {
+            int error=0;
+            ogg=stb_vorbis_open_memory(f.data(),int(f.size()),&error,nullptr);
+            open=ogg!=nullptr;
+            if (open && from>0) stb_vorbis_seek(ogg,unsigned(from));
+        } else {
+            auto config=ma_decoder_config_init(ma_format_f32,ma_uint32(sound->channels),0);
+            open=ma_decoder_init_memory(f.data(),f.size(),&config,&other)==MA_SUCCESS;
+            if (open && from>0) ma_decoder_seek_to_pcm_frame(&other,ma_uint64(from));
+        }
+        begin=end=from;
+    }
+    ~Stream() {if (ogg) stb_vorbis_close(ogg);else if (open) ma_decoder_uninit(&other);}
+    int more(float* to,int frames) {
+        if (ogg) return stb_vorbis_get_samples_float_interleaved(ogg,sound->channels,to,frames*sound->channels);
+        ma_uint64 n=0;
+        ma_decoder_read_pcm_frames(&other,to,ma_uint64(frames),&n);
+        return int(n);
+    }
+    void need(int64_t upto) {
+        bool again=false;
+        while (end<upto) {
+            int from=int(end&(size-1)),room=std::min(1024,size-from);
+            float* to=&ring[size_t(from)*sound->channels];
+            int n=open && !done?more(to,room):0;
+            if (n<=0 && open && loop && !again) {again=true;if (ogg) stb_vorbis_seek_start(ogg);else ma_decoder_seek_to_pcm_frame(&other,0);continue;}
+            if (n<=0) {done=true;n=room;std::fill(to,to+n*sound->channels,0.f);}
+            else again=false;
+            end+=n;begin=std::max(begin,end-size);
+        }
+    }
 };
 struct Voice {
     uint32_t id=0;
     std::shared_ptr<Sound> sound;
+    std::unique_ptr<Stream> stream;
+    std::unique_ptr<Chain> chain;
     AraVoice set{};
     double at=0;
     float left=0,right=0,pitch=1,damp=0,send=0; // current values, ramped towards the target each block
     float delay_left=0,delay_right=0;
     float low_left=0,low_right=0;
     float fade=1,fade_step=0;
+    uint64_t stop=0,looked=0;           // when it starts to fade, and when it last looked for walls
+    float wall=0,want_wall=0;
+    float ringing=0;                    // seconds of echo left after the end
     bool fresh=true;
 };
-struct Bus {float gain=1,target=1,damp=0,target_damp=0,low_left=0,low_right=0;};
+struct Bus {
+    float gain=1,target=1,damp=0,target_damp=0,low[2]{},send_low[2]{};
+    Chain chain;
+    float ringing=0;
+    float level=0,peak=0;               // how loud it is, for ducking and for those who look
+    float duck=0;                       // dB
+};
+struct Duck {int bus,under; float by,above;};
 
 static std::mutex lock;
 static std::vector<std::shared_ptr<Sound>> sounds(1);
 static std::array<Voice,max_voices> voices;
 static std::array<Bus,buses> bus;
+static std::vector<Duck> ducks;
 static uint32_t next_voice=1;
 static vec3 ear{},ear_velocity{};
 static quat ear_turn{0,0,0,1};
+static uint64_t clock_now=0;
 static bool paused=false;
+static float hush=1;                    // 0 while paused
 static bool device_open=false;
 static ma_device device;
-static float limiter=1;
-
-// ---- reverb: eight damped combs into four diffusers per side
-struct Reverb {
-    struct Comb {std::vector<float> line; size_t at=0; float low=0;};
-    struct Pass {std::vector<float> line; size_t at=0;};
-    Comb comb[2][8];
-    Pass pass[2][4];
-    float feedback=.8f,damping=.3f,wet=.25f;
-    Reverb() {
-        static constexpr int c[]={1215,1293,1390,1476,1548,1623,1695,1760},a[]={605,480,371,245};
-        for (int s=0;s<2;++s) {
-            for (int i=0;i<8;++i) comb[s][i].line.assign(size_t(c[i]+s*25),0);
-            for (int i=0;i<4;++i) pass[s][i].line.assign(size_t(a[i]+s*25),0);
-        }
-    }
-    float run(int side,float in) {
-        float sum=0;
-        for (auto& c:comb[side]) {
-            float v=c.line[c.at];
-            c.low=v+(c.low-v)*damping;
-            c.line[c.at]=in+c.low*feedback+1e-20f;
-            if (++c.at==c.line.size()) c.at=0;
-            sum+=v;
-        }
-        sum*=.125f;
-        for (auto& p:pass[side]) {
-            float v=p.line[p.at],out=v-sum;
-            p.line[p.at]=sum+v*.5f;
-            if (++p.at==p.line.size()) p.at=0;
-            sum=out;
-        }
-        return sum;
-    }
-};
-static Reverb room;
+static Hall halls[2];
+static int hall=0;                      // the one that is heard. The other one dies away in its own time.
+static float wet=.25f,want_wet=.25f,room[3]={1.2f,.3f,.4f};
+static uint64_t moved=0;
+static int comfort=1;
+static float leveled=0;                 // dB
+static Chain night;
+static Loudness loudness,before_limit;
+static Limiter limiter;
+static int heard=0,rays=0;
+static uint32_t wall_mask=0,held=0;
 
 static float length(vec3 v) {return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);}
 static vec3 unrotate(quat q,vec3 v) {
@@ -92,125 +127,229 @@ static vec3 unrotate(quat q,vec3 v) {
     return {v.x+q.w*t.x+u.y*t.z-u.z*t.y,v.y+q.w*t.y+u.z*t.x-u.x*t.z,v.z+q.w*t.z+u.x*t.y-u.y*t.x};
 }
 
-struct Target {float left,right,pitch,damp,delay_left,delay_right,loudness;};
-static Target aim(const AraVoice& v) {
+struct Target {float left,right,pitch,damp,delay_left,delay_right,loudness,send;};
+static Target aim(const AraVoice& v,float wall) {
     Target t{};
     if (!v.spatial) {
         float p=std::clamp(v.pan,-1.f,1.f);
-        t={v.gain*std::min(1.f,1-p),v.gain*std::min(1.f,1+p),v.pitch,v.lowpass,0,0,v.gain};
+        t={v.gain*std::min(1.f,1-p),v.gain*std::min(1.f,1+p),v.pitch,v.lowpass,0,0,v.gain,v.gain*v.reverb};
         return t;
     }
     vec3 to{v.position.x-ear.x,v.position.y-ear.y,v.position.z-ear.z};
     float d=length(to),near_range=std::max(.1f,v.near_range),range=std::max(near_range+.1f,v.range);
     float far_fade=std::clamp((range-d)/(range*.25f),0.f,1.f);
-    float gain=v.gain*near_range/std::max(near_range,d)*far_fade*far_fade*(3-2*far_fade);
+    far_fade*=far_fade*(3-2*far_fade);
+    float drop=near_range/std::max(near_range,d),gain=v.gain*drop*far_fade*(1-.62f*wall);
     vec3 local=unrotate(ear_turn,to);
     // Sources inside the near range surround the listener instead of snapping between ears.
     float spread=std::clamp(d/near_range,0.f,1.f),side=d>1e-4f?local.x/d*spread:0,front=d>1e-4f?local.z/d*spread:1;
-    float angle=(side*.8f+1)*.25f*3.14159265f;
+    float angle=(side*.8f+1)*.25f*pi;
     t.left=gain*std::cos(angle)*1.25f;
     t.right=gain*std::sin(angle)*1.25f;
     t.delay_left=side>0?side*31:0;      // about 0.65 ms across the head
     t.delay_right=side<0?-side*31:0;
     float behind=std::max(0.f,-front)*.22f,air=std::min(.75f,d/std::max(60.f,range)*.7f);
-    t.damp=1-(1-std::clamp(v.lowpass,0.f,1.f))*(1-behind)*(1-air);
+    t.damp=1-(1-std::clamp(v.lowpass,0.f,1.f))*(1-behind)*(1-air)*(1-.75f*wall);
     float closing=d>.5f?((v.velocity.x-ear_velocity.x)*to.x+(v.velocity.y-ear_velocity.y)*to.y+(v.velocity.z-ear_velocity.z)*to.z)/d:0;
     t.pitch=v.pitch*std::clamp(343/(343+std::clamp(closing,-170.f,340.f)),.5f,2.f);
     t.loudness=gain;
+    // A room answers about as loud from everywhere, so what is far away is mostly echo.
+    t.send=v.gain*std::sqrt(drop)*far_fade*(1-.3f*wall)*v.reverb;
     return t;
 }
+static float weight(const Voice& v,float loud) {return loud*v.fade*std::pow(2.f,v.set.priority);}
 // 0 leaves the signal alone, 1 keeps only the lowest rumble.
-static float pole(float damp) {return damp<=.001f?1:1-std::exp(-2*3.14159265f*20000*std::pow(.008f,std::clamp(damp,0.f,1.f))/rate);}
+static float pole(float damp) {return damp<=.001f?1:1-std::exp(-2*pi*20000*std::pow(.008f,std::clamp(damp,0.f,1.f))/rate);}
 
+static float curve(float a,float b,float c,float d,float f) {
+    float c1=.5f*(c-a),c2=a-2.5f*b+2*c-.5f*d,c3=.5f*(d-a)+1.5f*(b-c);
+    return ((c3*f+c2)*f+c1)*f+b;
+}
 static float sample(const Sound& s,double at,int channel,bool loop) {
     auto i=int64_t(std::floor(at));
     float f=float(at-double(i));
+    if (i>0 && i+2<s.frames) {
+        auto* d=&s.data[size_t((i-1)*s.channels+channel)];
+        int c=s.channels;
+        return curve(d[0],d[c],d[2*c],d[3*c],f)*(1/32768.f);
+    }
     auto read=[&](int64_t n) {
         if (loop) {n%=s.frames;if (n<0) n+=s.frames;}
         else if (n<0 || n>=s.frames) return 0.f;
         return s.data[size_t(n*s.channels+channel)]*(1/32768.f);
     };
-    float a=read(i-1),b=read(i),c=read(i+1),d=read(i+2);
-    float c1=.5f*(c-a),c2=a-2.5f*b+2*c-.5f*d,c3=.5f*(d-a)+1.5f*(b-c);
-    return ((c3*f+c2)*f+c1)*f+b;
+    return curve(read(i-1),read(i),read(i+1),read(i+2),f);
+}
+static float sample(const Stream& s,double at,int channel) {
+    auto i=int64_t(std::floor(at));
+    float f=float(at-double(i));
+    auto read=[&](int64_t n) {return n<s.begin || n>=s.end?0.f:s.ring[size_t(n&(Stream::size-1))*size_t(s.sound->channels)+size_t(channel)];};
+    return curve(read(i-1),read(i),read(i+1),read(i+2),f);
+}
+
+static float dry[buses][block*2],send[buses][block*2];
+static bool used[buses];
+
+// One voice into its group. mixed is false for those that are too quiet to matter: they only move on.
+static void mix(Voice& v,const Target& t,bool mixed,int frames) {
+    auto& s=*v.sound;
+    int from=v.set.when>clock_now?int(std::min<uint64_t>(v.set.when-clock_now,uint64_t(frames))):0;
+    if (from==frames && v.fresh) return;
+    float step=1.f/float(frames);
+    float left=mixed?t.left:0,right=mixed?t.right:0,to_send=mixed?t.send:0;
+    if (v.fresh) {v.left=left;v.right=right;v.pitch=t.pitch;v.damp=t.damp;v.send=to_send;v.delay_left=t.delay_left;v.delay_right=t.delay_right;v.fresh=false;}
+    bool audible=left+right+to_send>1e-4f || v.left+v.right+v.send>1e-4f;
+    double speed=v.pitch*s.pitch,speed_step=double(t.pitch-v.pitch)*s.pitch*step;
+    int stop=v.stop?int(std::clamp<int64_t>(int64_t(v.stop)-int64_t(clock_now),0,frames)):0;
+    if (v.stream) v.stream->need(int64_t(v.at+std::max(double(v.pitch),double(t.pitch))*s.pitch*frames)+4);
+    if (!audible) {
+        v.at+=double(t.pitch)*s.pitch*(frames-from);
+        v.fade=std::max(0.f,v.fade-v.fade_step*float(frames-stop));
+    } else {
+        static float x[block*2];
+        float dl=v.delay_left,dr=v.delay_right,dls=(t.delay_left-dl)*step,drs=(t.delay_right-dr)*step;
+        bool loop=v.set.loop,wide=s.channels>1;
+        std::fill(x,x+from*2,0.f);
+        auto read=[&](auto& source) {
+            for (int i=from;i<frames;++i) {
+                float a=source(v.at-dl*speed,0);
+                x[i*2]=a;x[i*2+1]=wide || dl!=dr?source(v.at-dr*speed,wide?1:0):a;
+                dl+=dls;dr+=drs;v.at+=speed;speed+=speed_step;
+            }
+        };
+        if (v.stream) {auto f=[&](double at,int c) {return sample(*v.stream,at,c);};read(f);}
+        else {auto f=[&](double at,int c) {return sample(s,at,c,loop);};read(f);}
+        if (v.chain) v.chain->run(x,frames);
+        float l=v.left,r=v.right,w=v.send,ls=(left-l)*step,rs=(right-r)*step,ws=(to_send-w)*step;
+        float k=pole(v.damp),ks=(pole(t.damp)-k)*step;
+        int b=std::clamp(v.set.bus,0,buses-1);
+        auto* to=dry[b];auto* back=send[b];
+        used[b]=true;
+        for (int i=0;i<frames;++i) {
+            v.low_left+=(x[i*2]-v.low_left)*k;v.low_right+=(x[i*2+1]-v.low_right)*k;
+            float a=v.low_left*v.fade,c=v.low_right*v.fade;
+            to[i*2]+=a*l;to[i*2+1]+=c*r;
+            back[i*2]+=a*w;back[i*2+1]+=c*w;
+            l+=ls;r+=rs;k+=ks;w+=ws;
+            if (i>=stop) v.fade=std::max(0.f,v.fade-v.fade_step);
+        }
+    }
+    v.left=left;v.right=right;v.pitch=t.pitch;v.damp=t.damp;v.send=to_send;
+    v.delay_left=t.delay_left;v.delay_right=t.delay_right;
+    if (v.set.loop && s.frames && !v.stream) v.at=std::fmod(v.at,double(s.frames));
+    bool over=!v.set.loop && v.at>=double(s.frames)+64;
+    if (over && v.chain) {v.ringing+=float(frames)/rate;over=v.ringing>v.chain->tail();}
+    if (v.fade<=0 || over) {v.id=0;v.sound.reset();v.stream.reset();v.chain.reset();}
+}
+
+// The room turned into another one: the new one starts to answer and the old one rings out.
+static void move_room() {
+    auto& h=halls[hall];
+    bool other=std::abs(std::log(h.seconds/room[0]))>.08f || std::abs(h.scale-room[1])>.03f || std::abs(h.dark-room[2])>.05f;
+    if (!other || (clock_now>0 && clock_now-moved<rate/3)) {h.want=1;return;}
+    moved=clock_now;
+    if (clock_now) {h.want=0;hall=1-hall;}
+    auto& n=halls[hall];
+    n.clear();n.shape(room[0],room[1],room[2]);
+    n.feed=clock_now?0:1;n.want=1;
 }
 
 static void mix(float* out,int frames) {
-    static float dry[buses][block*2],send[block*2];
     std::memset(out,0,sizeof(float)*size_t(frames)*2);
-    if (paused) return;
+    if (paused && hush<=0) return;
     std::memset(dry,0,sizeof dry);
     std::memset(send,0,sizeof send);
+    std::fill(used,used+buses,false);
     struct Pick {float loudness; int voice; Target target;};
     static std::vector<Pick> picks;
     picks.clear();
+    float wall=reach(.09f,frames);
     for (int i=0;i<max_voices;++i) {
         auto& v=voices[i];
         if (!v.id || !v.sound->ready) continue;
-        auto t=aim(v.set);
-        picks.push_back({t.loudness*v.fade,i,t});
+        bool still=held>>std::clamp(v.set.bus,0,buses-1)&1;
+        if (still && (v.fresh || v.left+v.right+v.send==0)) continue;
+        v.wall=v.fresh?v.want_wall:v.wall+(v.want_wall-v.wall)*wall;
+        auto t=aim(v.set,v.wall);
+        if (still) t.left=t.right=t.send=0;
+        picks.push_back({weight(v,t.loudness),i,t});
     }
     std::sort(picks.begin(),picks.end(),[](const Pick& a,const Pick& b) {return a.loudness!=b.loudness?a.loudness>b.loudness:a.voice<b.voice;});
-    float step=1.f/frames;
+    heard=0;
     for (size_t n=0;n<picks.size();++n) {
-        auto& v=voices[picks[n].voice];
-        auto t=picks[n].target;
-        auto& s=*v.sound;
-        if (v.fresh) {
-            v.left=t.left;v.right=t.right;v.pitch=t.pitch;v.damp=t.damp;v.send=v.set.reverb;
-            v.delay_left=t.delay_left;v.delay_right=t.delay_right;v.fresh=false;
-        }
-        bool audible=n<max_mixed && (t.loudness>1e-4f || v.left+v.right>1e-4f);
-        double speed=v.pitch*s.pitch,speed_step=double(t.pitch-v.pitch)*s.pitch*step;
-        if (!audible) v.at+=double(t.pitch)*s.pitch*frames;
-        else {
-            float l=v.left,r=v.right,dl=v.delay_left,dr=v.delay_right,w=v.send;
-            float ls=(t.left-l)*step,rs=(t.right-r)*step,dls=(t.delay_left-dl)*step,drs=(t.delay_right-dr)*step,ws=(v.set.reverb-w)*step;
-            float k=pole(v.damp),ks=(pole(t.damp)-k)*step;
-            auto* to=dry[std::clamp(v.set.bus,0,buses-1)];
-            bool loop=v.set.loop,wide=s.channels>1;
-            for (int i=0;i<frames;++i) {
-                float a=sample(s,v.at-dl*speed,0,loop),b=wide || dl!=dr?sample(s,v.at-dr*speed,wide?1:0,loop):a;
-                v.low_left+=(a-v.low_left)*k;v.low_right+=(b-v.low_right)*k;
-                float x=v.low_left*l*v.fade,y=v.low_right*r*v.fade;
-                to[i*2]+=x;to[i*2+1]+=y;
-                send[i*2]+=x*w;send[i*2+1]+=y*w;
-                l+=ls;r+=rs;dl+=dls;dr+=drs;k+=ks;w+=ws;
-                v.at+=speed;speed+=speed_step;
-                v.fade=std::max(0.f,v.fade-v.fade_step);
-            }
-        }
-        if (!audible) v.fade=std::max(0.f,v.fade-v.fade_step*frames);
-        v.left=t.left;v.right=t.right;v.pitch=t.pitch;v.damp=t.damp;v.send=v.set.reverb;
-        v.delay_left=t.delay_left;v.delay_right=t.delay_right;
-        if (v.set.loop && s.frames) v.at=std::fmod(v.at,double(s.frames));
-        if (v.fade<=0 || (!v.set.loop && v.at>=double(s.frames)+64)) {v.id=0;v.sound.reset();}
+        bool mixed=n<max_mixed && picks[n].target.loudness>1e-4f; // the others move on in silence
+        heard+=mixed;
+        mix(voices[picks[n].voice],picks[n].target,mixed,frames);
     }
     // Bus 0 is the master, the others feed it.
+    float step=1.f/float(frames);
+    static float back[block*2];
+    std::memset(back,0,sizeof back);
     for (int b=1;b<buses;++b) {
         auto& c=bus[b];
-        float g=c.gain,gs=(c.target-g)*step,k=pole(c.damp),ks=(pole(c.target_damp)-k)*step;
+        c.ringing=used[b]?0:c.ringing+float(frames)/rate;
+        if (!used[b] && c.ringing>c.chain.tail()) {c.level=c.peak=0;c.gain=c.target;c.damp=c.target_damp;c.chain.fresh=true;continue;}
+        float duck=0;
+        for (auto& d:ducks) if (d.bus==b) {float over=std::clamp((db(bus[d.under].level)-d.above)/9,0.f,1.f);duck=std::max(duck,d.by*over*over*(3-2*over));}
+        float before=ratio(-c.duck);
+        c.duck+=(duck-c.duck)*reach(duck>c.duck?.07f:.55f,frames);
+        if (!c.chain.idle() || c.chain.fresh) c.chain.run(dry[b],frames);
+        float g=c.gain*before,gs=(c.target*ratio(-c.duck)-g)*step,k=pole(c.damp),ks=(pole(c.target_damp)-k)*step;
+        float k2=std::min(1.f,1-std::exp(-2*pi*c.chain.now.low/rate)),w=c.chain.now.reverb,top=0;
+        double sum=0;
+        if (c.chain.now.low>=19900) k2=1;
         for (int i=0;i<frames;++i) {
-            c.low_left+=(dry[b][i*2]-c.low_left)*k;c.low_right+=(dry[b][i*2+1]-c.low_right)*k;
-            dry[0][i*2]+=c.low_left*g;dry[0][i*2+1]+=c.low_right*g;
+            for (int s=0;s<2;++s) {
+                c.low[s]+=(dry[b][i*2+s]-c.low[s])*k;
+                float x=c.low[s]*g;
+                dry[0][i*2+s]+=x;
+                c.send_low[s]+=(send[b][i*2+s]-c.send_low[s])*std::min(k,k2);
+                back[i*2+s]+=c.send_low[s]*g+x*w;
+                sum+=double(x)*x;top=std::max(top,std::abs(x));
+            }
             g+=gs;k+=ks;
         }
+        float level=float(std::sqrt(sum/(frames*2)));
+        c.level+=(level-c.level)*reach(level>c.level?.012f:.18f,frames);
+        c.peak=std::max(top,c.peak*.97f);
         c.gain=c.target;c.damp=c.target_damp;
     }
+    move_room();
+    static float answer[block*2];
+    std::memset(answer,0,sizeof answer);
+    for (auto& h:halls) if (!h.silent()) h.run(back,answer,frames);
     auto& m=bus[0];
-    float g=m.gain,gs=(m.target-g)*step,k=pole(m.damp),ks=(pole(m.target_damp)-k)*step;
+    float w=wet;
+    wet+=(want_wet-wet)*reach(.15f,frames);
+    for (int i=0;i<frames*2;++i) out[i]=dry[0][i]+answer[i]*(w+(wet-w)*float(i/2)*step);
+    if (!m.chain.idle() || m.chain.fresh) m.chain.run(out,frames);
+    AraEffects quiet=plain();
+    if (comfort==2) quiet.squeeze=.75f;
+    night.set(quiet);
+    if (!night.idle()) night.run(out,frames);
+    // Ears tire of what stays loud. It is turned down slowly, and comes back even slower.
+    float over=comfort?std::max(before_limit.recent+leveled-(comfort==2?-23.f:-17.f),before_limit.moment+leveled-(comfort==2?-19.f:-12.f)):0;
+    float lower=std::clamp(over*.85f,0.f,40.f),before=ratio(-leveled);
+    leveled+=(lower-leveled)*reach(lower>leveled?.5f:3.f,frames);
+    float after=ratio(-leveled),h=hush;
+    hush=std::clamp(hush+(paused?-1:1)*float(frames)/(rate*.02f),0.f,1.f);
+    float g=m.gain*before*h,gs=(m.target*after*hush-g)*step,k=pole(m.damp),ks=(pole(m.target_damp)-k)*step;
+    double sum=0;
     for (int i=0;i<frames;++i) {
-        float in=(send[i*2]+send[i*2+1])*.5f;
-        float l=dry[0][i*2]+room.run(0,in)*room.wet*3,r=dry[0][i*2+1]+room.run(1,in)*room.wet*3;
-        m.low_left+=(l-m.low_left)*k;m.low_right+=(r-m.low_right)*k;
-        l=m.low_left*g;r=m.low_right*g;
-        float peak=std::max(std::abs(l),std::abs(r));
-        float want=peak>.92f?.92f/peak:1;
-        limiter=want<limiter?want:limiter+(want-limiter)*.00012f;
-        out[i*2]=l*limiter;out[i*2+1]=r*limiter;
+        for (int s=0;s<2;++s) {
+            m.low[s]+=(out[i*2+s]-m.low[s])*k;
+            float x=m.low[s]*g;
+            out[i*2+s]=std::isfinite(x)?x:0;
+            sum+=double(x)*x;
+        }
         g+=gs;k+=ks;
     }
     m.gain=m.target;m.damp=m.target_damp;
+    before_limit.run(out,frames);
+    limiter.run(out,frames);
+    loudness.run(out,frames);
+    m.level=float(std::sqrt(sum/(frames*2)));m.peak=limiter.peak;
+    clock_now+=uint64_t(frames);
 }
 static void pull(float* out,int frames) {
     std::scoped_lock hold(lock);
@@ -222,28 +361,43 @@ static void pull(float* out,int frames) {
 }
 
 static bool decode(const std::string& path,Sound& s) {
+    constexpr int64_t longest=20;       // seconds that are worth decoding ahead
     wi::vector<uint8_t> file;
     if (!wi::helper::FileRead(path,file)) return false;
     if (file.size()>4 && !std::memcmp(file.data(),"OggS",4)) {
-        int channels=0,source=0;
-        short* data=nullptr;
-        int n=stb_vorbis_decode_memory(file.data(),int(file.size()),&channels,&source,&data);
-        if (n<=0) return false;
-        s.data.assign(data,data+size_t(n)*channels);
-        free(data);
-        s.channels=channels;s.frames=n;s.pitch=float(source)/rate;
-        return true;
+        int error=0;
+        auto* ogg=stb_vorbis_open_memory(file.data(),int(file.size()),&error,nullptr);
+        if (!ogg) return false;
+        auto info=stb_vorbis_get_info(ogg);
+        s.channels=std::min(2,info.channels);s.pitch=float(info.sample_rate)/rate;
+        s.frames=stb_vorbis_stream_length_in_samples(ogg);
+        if (s.frames>longest*info.sample_rate) s.file.assign(file.begin(),file.end());
+        else {
+            s.data.resize(size_t(s.frames)*size_t(s.channels));
+            s.frames=stb_vorbis_get_samples_short_interleaved(ogg,s.channels,s.data.data(),int(s.data.size()));
+            for (int n;(s.frames<int64_t(s.data.size())/s.channels) && (n=stb_vorbis_get_samples_short_interleaved(ogg,s.channels,s.data.data()+s.frames*s.channels,int(s.data.size()-size_t(s.frames*s.channels))))>0;) s.frames+=n;
+        }
+        stb_vorbis_close(ogg);
+        return s.frames>0;
     }
     auto config=ma_decoder_config_init(ma_format_s16,0,0);
+    ma_decoder decoder;
+    if (ma_decoder_init_memory(file.data(),file.size(),&config,&decoder)!=MA_SUCCESS) return false;
+    s.channels=int(decoder.outputChannels);s.pitch=float(decoder.outputSampleRate)/rate;
+    if (s.channels>2) {ma_decoder_uninit(&decoder);config.channels=2;if (ma_decoder_init_memory(file.data(),file.size(),&config,&decoder)!=MA_SUCCESS) return false;s.channels=2;}
     ma_uint64 frames=0;
-    void* data=nullptr;
-    if (ma_decode_memory(file.data(),file.size(),&config,&frames,&data)!=MA_SUCCESS) return false;
-    s.data.assign((int16_t*)data,(int16_t*)data+frames*config.channels);
-    ma_free(data,nullptr);
-    s.channels=int(config.channels);s.frames=int64_t(frames);s.pitch=float(config.sampleRate)/rate;
-    return true;
+    ma_decoder_get_length_in_pcm_frames(&decoder,&frames);
+    s.frames=int64_t(frames);
+    if (s.frames>longest*decoder.outputSampleRate) s.file.assign(file.begin(),file.end());
+    else {
+        s.data.resize(size_t(frames)*size_t(s.channels));
+        ma_uint64 n=0;
+        ma_decoder_read_pcm_frames(&decoder,s.data.data(),frames,&n);
+        s.frames=int64_t(n);
+    }
+    ma_decoder_uninit(&decoder);
+    return s.frames>0;
 }
-
 void init_audio(bool open) {
     if (!open) return;
     auto config=ma_device_config_init(ma_device_type_playback);
@@ -264,28 +418,45 @@ int active_voices() {
     std::scoped_lock hold(lock);
     return int(std::count_if(voices.begin(),voices.end(),[](const Voice& v) {return v.id!=0;}));
 }
+// 0 when the ear sees it, 1 behind something thick. Sound bends around edges, so a way close by lets some of it pass.
+static float between(vec3 from,const AraVoice& v,uint32_t mask,int& cast) {
+    vec3 to{v.position.x-from.x,v.position.y-from.y,v.position.z-from.z};
+    float d=length(to),short_of=std::max(1.f,std::min(v.near_range,d*.3f));
+    if (d<short_of+.3f || d>v.range) return 0;
+    AraHit hit;
+    ++cast;
+    if (!ara_ray(from,to,d-short_of,mask,v.ignore,&hit)) return 0;
+    vec3 way{to.x/d,to.y/d,to.z/d};
+    float flat=std::sqrt(way.x*way.x+way.z*way.z)+1e-4f;
+    vec3 side{-way.z/flat,0,way.x/flat};
+    float open=0,wide=std::clamp(d*.18f,1.2f,5.f);
+    vec3 end{v.position.x-way.x*short_of,v.position.y-way.y*short_of,v.position.z-way.z*short_of};
+    for (int i=0;i<4;++i) {
+        // Through a point beside the middle, or above it
+        float x=i==0?wide:i==1?-wide:0,y=i==2?wide:i==3?wide*2.2f:0;
+        vec3 p{(from.x+end.x)/2+side.x*x,(from.y+end.y)/2+y,(from.z+end.z)/2+side.z*x},a{p.x-from.x,p.y-from.y,p.z-from.z},b{end.x-p.x,end.y-p.y,end.z-p.z};
+        cast+=2;
+        if (!ara_ray(from,a,length(a),mask,v.ignore,&hit) && !ara_ray(p,b,length(b),mask,v.ignore,&hit)) open+=1;
+    }
+    AraHit out;
+    ++cast;
+    float thick=3;
+    if (ara_ray(from,to,d-short_of,mask,v.ignore,&hit) && ara_ray(end,{-way.x,-way.y,-way.z},d-short_of-hit.distance,mask,v.ignore,&out))
+        thick=std::max(0.f,d-short_of-hit.distance-out.distance);
+    return (.62f+.38f*std::min(1.f,thick/2))*(1-.19f*open);
+}
 static Voice* find(uint32_t id) {
     for (auto& v:voices) if (v.id==id && id) return &v;
     return nullptr;
 }
-static wi::jobsystem::context decoding;
 } // namespace ara
 using namespace ara;
 
 ARA uint32_t ara_sound_load(const char* path) {
     if (!wi::helper::FileExists(path)) {fail(std::string("Sound not found: ")+path);return 0;}
     auto s=std::make_shared<Sound>();
-    std::string name=path;
-    auto work=[s,name](wi::jobsystem::JobArgs) {
-        if (!decode(name,*s)) log_line("Unreadable sound: "+name,wi::backlog::LogLevel::Error);
-        s->ready=s->frames>0;
-    };
-    // Music decodes in the background while playing live. Offline mixes wait so that they repeat exactly.
-    if (device_open && wi::helper::FileSize(name)>1<<20) {decoding.priority=wi::jobsystem::Priority::Low;wi::jobsystem::Execute(decoding,work);}
-    else {
-        work({});
-        if (!s->ready) {fail("Unreadable sound: "+name);return 0;}
-    }
+    if (!decode(path,*s)) {fail(std::string("Unreadable sound: ")+path);return 0;}
+    s->ready=true;
     std::scoped_lock hold(lock);
     sounds.push_back(s);
     return uint32_t(sounds.size()-1);
@@ -305,50 +476,118 @@ ARA float ara_sound_length(uint32_t id) {
     if (!id || id>=sounds.size() || !sounds[id]->ready) return 0;
     return float(sounds[id]->frames)/(rate*sounds[id]->pitch);
 }
-ARA uint32_t ara_voice_play(const AraVoice* set) {
+ARA void ara_sound_limit(uint32_t id,int copies) {
     std::scoped_lock hold(lock);
-    if (!set->sound || set->sound>=sounds.size()) return 0;
+    if (id && id<sounds.size()) sounds[id]->copies=std::max(1,copies);
+}
+ARA uint32_t ara_voice_play(const AraVoice* set) {
+    std::shared_ptr<Sound> sound;
+    vec3 from;
+    {std::scoped_lock hold(lock);if (!set->sound || set->sound>=sounds.size()) return 0;sound=sounds[set->sound];from=ear;}
+    int cast=0;
+    float wall=set->spatial && wall_mask?between(from,*set,wall_mask,cast):0;
+    auto start=int64_t(double(set->start)*rate*sound->pitch);
+    if (set->loop && sound->frames) start%=sound->frames;
+    auto stream=sound->file.empty()?nullptr:std::make_unique<Stream>(sound,set->loop!=0,start);
+    std::scoped_lock hold(lock);
+    float loud=aim(*set,wall).loudness*std::pow(2.f,set->priority);
+    auto quietest=[&](bool same,int& count) {
+        Voice* least=nullptr;
+        for (auto& v:voices) if (v.id && !v.set.loop && !v.fade_step && (!same || v.sound==sound)) {
+            ++count;
+            if (!least || weight(v,aim(v.set,v.wall).loudness)<weight(*least,aim(least->set,least->wall).loudness)) least=&v;
+        }
+        return least;
+    };
+    int count=0;
+    if (!set->loop) if (auto* least=quietest(true,count);count>=sound->copies) {
+        if (weight(*least,aim(least->set,least->wall).loudness)>loud) return 0;
+        least->fade_step=1/(.03f*rate);
+    }
     Voice* slot=nullptr;
     for (auto& v:voices) if (!v.id) {slot=&v;break;}
     if (!slot) {
-        // Steal the quietest one-shot.
-        float quiet=1e9f;
-        for (auto& v:voices) if (!v.set.loop) {float l=aim(v.set).loudness;if (l<quiet) {quiet=l;slot=&v;}}
-        if (!slot || quiet>aim(*set).loudness) return 0;
+        slot=quietest(false,count);
+        if (!slot || weight(*slot,aim(slot->set,slot->wall).loudness)>loud) return 0;
     }
     *slot={};
     slot->id=next_voice++;
     if (!next_voice) next_voice=1;
-    slot->sound=sounds[set->sound];
+    slot->sound=sound;slot->stream=std::move(stream);
     slot->set=*set;
-    slot->at=double(set->start)*rate*slot->sound->pitch;
+    slot->at=double(start);
+    slot->want_wall=wall;slot->looked=clock_now;
     return slot->id;
 }
 ARA void ara_voice_set(uint32_t id,const AraVoice* set) {
     std::scoped_lock hold(lock);
-    if (auto* v=find(id)) {auto sound=v->set.sound;v->set=*set;v->set.sound=sound;}
+    if (auto* v=find(id)) {auto keep=v->set;v->set=*set;v->set.sound=keep.sound;v->set.when=keep.when;}
 }
-ARA void ara_voice_stop(uint32_t id,float fade) {
+ARA void ara_voice_effects(uint32_t id,const AraEffects* effects) {
+    std::unique_ptr<Chain> fresh;
+    {std::scoped_lock hold(lock);auto* v=find(id);if (!v) return;if (!v->chain) fresh=std::make_unique<Chain>();}
+    std::scoped_lock hold(lock);
+    if (auto* v=find(id)) {if (!v->chain) v->chain=std::move(fresh);if (v->chain) v->chain->set(*effects);}
+}
+ARA void ara_voice_stop(uint32_t id,float fade,uint64_t when) {
     std::scoped_lock hold(lock);
     float step=1/(std::max(.004f,fade)*rate);
-    if (!id) for (auto& v:voices) v.fade_step=step;
-    else if (auto* v=find(id)) v->fade_step=step;
+    if (!id) for (auto& v:voices) {v.fade_step=step;v.stop=when;}
+    else if (auto* v=find(id)) {v->fade_step=step;v->stop=when;}
 }
 ARA int ara_voice_active(uint32_t id) {std::scoped_lock hold(lock);return find(id)!=nullptr;}
+ARA float ara_voice_wall(uint32_t id) {std::scoped_lock hold(lock);auto* v=find(id);return v?v->want_wall:0;}
 ARA void ara_bus(int index,float gain,float lowpass) {
     std::scoped_lock hold(lock);
     if (index<0 || index>=buses) return;
     bus[size_t(index)].target=gain;bus[size_t(index)].target_damp=lowpass;
 }
+ARA void ara_bus_effects(int index,const AraEffects* effects) {
+    std::scoped_lock hold(lock);
+    if (index>=0 && index<buses) bus[size_t(index)].chain.set(*effects);
+}
+ARA void ara_duck(int index,int under,float by,float above) {
+    if (index<=0 || index>=buses || under<=0 || under>=buses) return;
+    std::scoped_lock hold(lock);
+    ducks.erase(std::remove_if(ducks.begin(),ducks.end(),[&](const Duck& d) {return d.bus==index && d.under==under;}),ducks.end());
+    if (by>0) ducks.push_back({index,under,by,above});
+}
 ARA void ara_listener(vec3 position,quat rotation,vec3 velocity) {
     std::scoped_lock hold(lock);
     ear=position;ear_turn=rotation;ear_velocity=velocity;
 }
-ARA void ara_reverb(float size,float damping,float wet) {
+// Ten times a second for each voice, the ones that waited longest first.
+ARA void ara_walls(uint32_t mask) {
+    constexpr int budget=8;
+    struct Look {uint32_t id; AraVoice set; uint64_t looked; float wall;};
+    static std::vector<Look> list;
+    list.clear();
+    vec3 from;
+    {
+        std::scoped_lock hold(lock);
+        wall_mask=mask;from=ear;
+        for (auto& v:voices) if (v.id && v.set.spatial && v.set.gain>0 && clock_now-v.looked>=rate/10) list.push_back({v.id,v.set,v.looked,0});
+    }
+    if (list.size()>budget) {std::nth_element(list.begin(),list.begin()+budget,list.end(),[](const Look& a,const Look& b) {return a.looked<b.looked;});list.resize(budget);}
+    int cast=0;
+    if (mask) for (auto& l:list) l.wall=between(from,l.set,mask,cast);
     std::scoped_lock hold(lock);
-    room.feedback=.7f+std::clamp(size,0.f,1.f)*.28f;room.damping=std::clamp(damping,0.f,1.f)*.8f;room.wet=wet;
+    rays=cast;
+    for (auto& l:list) if (auto* v=find(l.id)) {v->want_wall=l.wall;v->looked=clock_now;}
 }
+ARA void ara_reverb(float seconds,float size,float damping,float amount) {
+    std::scoped_lock hold(lock);
+    room[0]=std::clamp(seconds,.1f,20.f);room[1]=std::clamp(size,0.f,1.f);room[2]=std::clamp(damping,0.f,1.f);want_wet=std::max(0.f,amount);
+}
+ARA void ara_audio_comfort(int mode) {std::scoped_lock hold(lock);comfort=mode;}
 ARA void ara_audio_pause(int value) {std::scoped_lock hold(lock);paused=value;}
+ARA void ara_audio_hold(uint32_t groups) {std::scoped_lock hold(lock);held=groups;}
+ARA uint64_t ara_audio_clock() {std::scoped_lock hold(lock);return clock_now;}
+ARA void ara_audio_meter(int index,AraMeter* m) {
+    std::scoped_lock hold(lock);
+    auto& b=bus[size_t(std::clamp(index,0,buses-1))];
+    *m={db(b.peak),db(b.level),loudness.moment,loudness.recent,loudness.whole(),limiter.reduction,leveled,b.duck,int(std::count_if(voices.begin(),voices.end(),[](const Voice& v) {return v.id!=0;})),heard,rays};
+}
 ARA int ara_audio_render(float* stereo,int frames) {
     if (device_open) return 0;
     pull(stereo,frames);

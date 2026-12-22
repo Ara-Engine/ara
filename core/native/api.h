@@ -467,16 +467,39 @@ struct AraVoice {
     float reverb;
     float pan;              // when not spatial
     float start;            // seconds
+    float priority;         // each step counts like 6 dB when there are too many
+    uint32_t ignore;        // the body that carries it does not muffle it
+    uint64_t when;          // on the clock of the mixer, 0 for now
 };
+struct AraEffects {
+    float gain;             // dB
+    float low,high;         // the highest and the lowest tone that pass, in Hz
+    float bass,middle,treble;// dB
+    float squeeze,drive;    // 0 to 1
+    float echo,echo_time,echo_repeat;
+    float reverb;           // added to that of the voices
+    float pitch;            // half tones, the speed stays
+};
+struct AraMeter {float peak,level,loudness,recent,whole,reduction,leveled,ducked; int voices,heard,rays;}; // dB and LUFS
 ARA uint32_t ara_sound_load(const char* path);
 ARA uint32_t ara_sound_create(const float* samples,int frames,int channels,int rate);
 ARA float ara_sound_length(uint32_t sound);
+ARA void ara_sound_limit(uint32_t sound,int copies); // of it at once, loops do not count
 ARA uint32_t ara_voice_play(const AraVoice* voice);
 ARA void ara_voice_set(uint32_t id,const AraVoice* voice);
-ARA void ara_voice_stop(uint32_t id,float fade); // 0 stops everything
+ARA void ara_voice_effects(uint32_t id,const AraEffects* effects);
+ARA void ara_voice_stop(uint32_t id,float fade,uint64_t when); // 0 stops everything
 ARA int ara_voice_active(uint32_t id);
+ARA float ara_voice_wall(uint32_t id);          // 0 in the open, 1 behind something thick
 ARA void ara_bus(int bus,float gain,float lowpass);
+ARA void ara_bus_effects(int bus,const AraEffects* effects);
+ARA void ara_duck(int bus,int under,float by,float above); // turn one group down by this many dB while another is louder than that
 ARA void ara_listener(vec3 position,quat rotation,vec3 velocity);
-ARA void ara_reverb(float size,float damping,float wet);
+ARA void ara_walls(uint32_t mask);              // look for what stands between the ear and the voices, once per frame
+ARA void ara_reverb(float seconds,float size,float damping,float wet);
+ARA void ara_audio_comfort(int mode);           // 0 as it is, 1 never loud for long, 2 for the night
 ARA void ara_audio_pause(int paused);
+ARA void ara_audio_hold(uint32_t groups);       // their voices stop where they are, a bit for each
+ARA uint64_t ara_audio_clock();                 // samples since the start
+ARA void ara_audio_meter(int bus,AraMeter* meter);
 ARA int ara_audio_render(float* stereo,int frames); // offscreen mix at 48 kHz for films and tests

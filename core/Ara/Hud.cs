@@ -96,7 +96,7 @@ public static class Hud
     /// <summary>Arcs that show where blows came from, and edges that darken and redden as life runs out.</summary>
     public static void Wounds(Health of)
     {
-        low = Maths.Damp(low, Maths.Smooth(.6f, .05f, of.Share), 6, App.FrameStep); float beat = .85f + .15f * MathF.Sin((float)App.Clock * 6);
+        low = Maths.Damp(low, Maths.Smooth(.6f, .05f, of.Share), 6, App.FrameStep); Mix.LowHealth.Blend(of.Dead ? .6f : MathF.Round(Maths.Smooth(.42f, .1f, of.Share), 1), .3f); float beat = .85f + .15f * MathF.Sin((float)App.Clock * 6);
         if (low > .01f) { float a = low * beat, w = Ui.Width * .3f, h = Ui.Height * .34f; var red = new Color(.30f, .01f, .0f, .62f * a); Ui.Shade(new(0, 0, w, Ui.Height), red, default); Ui.Shade(new(Ui.Width - w, 0, w, Ui.Height), default, red); Ui.Box(new(0, 0, Ui.Width, h), red, 0, default(Color)); Ui.Box(new(0, Ui.Height - h, Ui.Width, h), default, 0, red); }
         if (Camera.Main is not { } eye) return;
         foreach (var (from, amount, at) in blows)

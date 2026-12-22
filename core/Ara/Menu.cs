@@ -9,6 +9,8 @@ public sealed class Settings
     public Quality Quality = Quality.Auto;
     public bool Fullscreen, Vsync = true;
     public float Master = 1, Music = 1, Effects = 1, Voices = 1;
+    /// <summary>How far loud and quiet may lie apart.</summary>
+    public Comfort Comfort = Comfort.Comfortable;
     /// <summary>Multiplies how fast the view turns.</summary>
     public float Look = 1;
     public bool InvertY;
@@ -41,9 +43,10 @@ public sealed class Settings
     static void Loud()
     {
         Audio.Chosen(Bus.Master, Now.Master); Audio.Chosen(Bus.Music, Now.Music); Audio.Chosen(Bus.Voices, Now.Voices); foreach (var b in (ReadOnlySpan<Bus>)[Bus.Effects, Bus.Ambience, Bus.Engine, Bus.Interface]) Audio.Chosen(b, Now.Effects);
+        Audio.Comfort = Now.Comfort;
     }
 
-    static int page; static string? waiting; static readonly string[] levels = ["Automatic", "Low", "Medium", "High", "Ultra"], pages = ["Picture", "Sound", "Controls"];
+    static int page; static string? waiting; static readonly string[] levels = ["Automatic", "Low", "Medium", "High", "Ultra"], pages = ["Picture", "Sound", "Controls"], ranges = ["Full", "Comfortable", "Night"];
     /// <summary>All settings, drawn into a rectangle about 560 wide and 500 high. Changes take effect at once.</summary>
     public static void Draw(Rect r)
     {
@@ -64,6 +67,8 @@ public sealed class Settings
             case 1:
                 void Loudness(string name, ref float value) { if (Ui.Slider(Row(name, .58f), "##" + name, ref value, 0, 1, "0 %")) changed = true; }
                 Loudness("Everything", ref Now.Master); Loudness("Music", ref Now.Music); Loudness("Effects", ref Now.Effects); Loudness("Voices", ref Now.Voices);
+                int range = (int)Now.Comfort; if (Ui.Choice(Row("Range", .58f), "##range", ref range, ranges)) { Now.Comfort = (Comfort)range; changed = true; }
+                Ui.Paragraph(Now.Comfort switch { Comfort.Full => "Nothing is held back. For good speakers in a quiet room.", Comfort.Night => "Quiet things come up and loud ones stay down, so nobody wakes.", _ => "What stays loud for long is turned down a little." }, r.CutTop(60), t.Size * .8f, t.Dim);
                 break;
             default:
                 if (Ui.Slider(Row("Look speed", .58f), "##look", ref Now.Look, .2f, 3, "0.0")) changed = true;
@@ -107,7 +112,7 @@ public sealed class PauseMenu : Component
         Open = Showing = open; settings = false; Settings.Click(open ? "ui_ok" : "ui_back");
         if (open) { speed = Time.Scale; looked = App.MouseLook; if (!Net.On) Time.Scale = 0; // others play on
             App.MouseLook = false; } else { Time.Scale = speed; App.MouseLook = looked; }
-        Audio.Volume(Bus.Effects, open ? 0 : 1); Audio.Volume(Bus.Ambience, open ? .15f : 1, open ? .8f : 0); Audio.Volume(Bus.Engine, open ? 0 : 1); Audio.Volume(Bus.Music, open ? .5f : 1, open ? .7f : 0);
+        Mix.Paused.Blend(open ? Net.On ? .4f : 1 : 0, .25f);
         Ui.Navigation = open; if (open) Ui.Focus("Continue"); Switched?.Invoke(open);
     }
     public override void Stop() { if (Open) Show(false); }

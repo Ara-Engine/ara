@@ -567,6 +567,41 @@ namespace Ara;
     public float reverb;
     public float pan;
     public float start;
+    public float priority;
+    public uint ignore;
+    public ulong when;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraEffects
+{
+    public float gain;
+    public float low;
+    public float high;
+    public float bass;
+    public float middle;
+    public float treble;
+    public float squeeze;
+    public float drive;
+    public float echo;
+    public float echo_time;
+    public float echo_repeat;
+    public float reverb;
+    public float pitch;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraMeter
+{
+    public float peak;
+    public float level;
+    public float loudness;
+    public float recent;
+    public float whole;
+    public float reduction;
+    public float leveled;
+    public float ducked;
+    public int voices;
+    public int heard;
+    public int rays;
 }
 
 [InlineArray(4)] internal struct AraPad4 { AraPad first; }
@@ -745,13 +780,23 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern uint ara_sound_load([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
     [DllImport(Library)] public static extern uint ara_sound_create(float* samples, int frames, int channels, int rate);
     [DllImport(Library)] public static extern float ara_sound_length(uint sound);
+    [DllImport(Library)] public static extern void ara_sound_limit(uint sound, int copies);
     [DllImport(Library)] public static extern uint ara_voice_play(AraVoice* voice);
     [DllImport(Library)] public static extern void ara_voice_set(uint id, AraVoice* voice);
-    [DllImport(Library)] public static extern void ara_voice_stop(uint id, float fade);
+    [DllImport(Library)] public static extern void ara_voice_effects(uint id, AraEffects* effects);
+    [DllImport(Library)] public static extern void ara_voice_stop(uint id, float fade, ulong when);
     [DllImport(Library)] public static extern int ara_voice_active(uint id);
+    [DllImport(Library)] public static extern float ara_voice_wall(uint id);
     [DllImport(Library)] public static extern void ara_bus(int bus, float gain, float lowpass);
+    [DllImport(Library)] public static extern void ara_bus_effects(int bus, AraEffects* effects);
+    [DllImport(Library)] public static extern void ara_duck(int bus, int under, float by, float above);
     [DllImport(Library)] public static extern void ara_listener(Vector3 position, Quaternion rotation, Vector3 velocity);
-    [DllImport(Library)] public static extern void ara_reverb(float size, float damping, float wet);
+    [DllImport(Library)] public static extern void ara_walls(uint mask);
+    [DllImport(Library)] public static extern void ara_reverb(float seconds, float size, float damping, float wet);
+    [DllImport(Library)] public static extern void ara_audio_comfort(int mode);
     [DllImport(Library)] public static extern void ara_audio_pause(int paused);
+    [DllImport(Library)] public static extern void ara_audio_hold(uint groups);
+    [DllImport(Library)] public static extern ulong ara_audio_clock();
+    [DllImport(Library)] public static extern void ara_audio_meter(int bus, AraMeter* meter);
     [DllImport(Library)] public static extern int ara_audio_render(float* stereo, int frames);
 }

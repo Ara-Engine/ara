@@ -122,7 +122,7 @@ public static unsafe class App
     static bool again;
     static void Rerun()
     {
-        again = false; Ui.Close(); Net.Reset(); World.Fresh(); Audio.StopAll(); Rng.Game = new(1); Nav.Clear();
+        again = false; Ui.Close(); Net.Reset(); World.Fresh(); Audio.Fresh(); Rng.Game = new(1); Nav.Clear();
         if (options.Scene != null) World.Load(options.Scene); else start!();
         World.StartPending(); World.ApplyTouched(); accumulator = 0;
     }
@@ -386,7 +386,7 @@ public static unsafe class App
     /// <summary>The end of a frame that nobody sees. The camera still stands where it belongs, for Camera.ToScreen and Ray, and buttons still answer while a script plays.</summary>
     static void Unseen(float dt)
     {
-        if (!Editing) Camera.Send(dt);
+        if (!Editing) Camera.Send(dt); Audio.Update();
         if (Scripted.Busy) { Ui.Begin(Width, Height); World.RunDraw(); Ui.End(); }
         Input.EndFrame();
     }
@@ -578,7 +578,7 @@ public static unsafe class App
         int failed = 0;
         foreach (var test in tests)
         {
-            Net.Reset(); World.Fresh(); Rng.Game = new(1); Failures = 0; accumulator = 0; Input.Reset();
+            Net.Reset(); World.Fresh(); Audio.Fresh(); Rng.Game = new(1); Failures = 0; accumulator = 0; Input.Reset();
             var name = $"{test.DeclaringType!.Name}.{test.Name}";
             var clock = Stopwatch.StartNew();
             string? problem = null;
