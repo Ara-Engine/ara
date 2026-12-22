@@ -1,0 +1,687 @@
+"""Stage the renderer's shaders with the engine's own files and hooks. Every edit names the text it expects,
+so an upgrade of the renderer fails here with a clear message instead of drawing something subtly wrong."""
+from pathlib import Path
+import shutil
+
+here = Path(__file__).resolve().parent
+
+
+def replace(text, old, new, where, count=1):
+    if text.count(old) != count:
+        raise SystemExit(f"{where}: expected {count} of {old!r}, found {text.count(old)}. Review core/stage.py against this renderer version.")
+    return text.replace(old, new)
+
+
+def object_shader(text):
+    """Rasterized surfaces: colour pass, and the alpha tested prepass and shadows for custom cutouts."""
+    text = replace(text, "struct VertexSurface\n", '#include "araSurface.hlsli"\n\nstruct VertexSurface\n', "objectHF")
+    end = "\t\t\tposition.xyz += sample_wind(position.xyz, pos_wind.w);\n\t\t}\n#endif // DISABLE_WIND\n"
+    text = replace(text, end, end + "\t\tAraMove(material, position.xyz, normal, uvsets.xy, color, pos_wind.w, 0);\n", "objectHF")
+    # Decals come last, on top of whatever a surface function made. Their bumps tilt its normal.
+    hook = """#ifdef OBJECTSHADER_USE_TANGENT
+#ifndef WATER
+	[branch] if (any(surface.bumpColor)) surface.N = normalize(mul(surface.bumpColor, TBN));
+	surface.bumpColor = 0;
+#endif
+#endif
+#if defined(OBJECTSHADER_LAYOUT_COMMON) || defined(OBJECTSHADER_LAYOUT_PREPASS_TEX) || defined(ENVMAPRENDERING)
+#ifndef WATER
+	{
+		float3 ara_px = ddx_coarse(surface.P), ara_py = ddy_coarse(surface.P);
+		float4 ara_ux = ddx_coarse(uvsets), ara_uy = ddy_coarse(uvsets);
+#ifdef OBJECTSHADER_USE_NORMAL
+		float3 ara_face = surface.facenormal;
+#else
+		float3 ara_face = normalize(cross(ara_px, ara_py) + 1e-9);
+		surface.N = ara_face;
+#endif
+		AraApply(material, meshinstance.transformRaw.GetMatrix(), meshinstance.uid, surface.P, surface.V, dist, ara_face, uvsets.xy, ara_px, ara_py, ara_ux.xy, ara_uy.xy, 0,
+			surface.baseColor, surfaceMap, surface.N, surface.emissiveColor);
+	}
+#endif // WATER
+#endif
+
+#ifndef PREPASS
+#ifndef WATER
+#ifdef TILEDFORWARD
+	TiledDecals("""
+    text = replace(text, "surface.clearcoat.N = normalize(surface.clearcoat.N);", "surface.clearcoat.N = normalize(surface.clearcoat.N + ara_beads);", "objectHF")
+    text = replace(text, "\t\tsurface.N = normalize(mul(surface.bumpColor, TBN));\n", "\t\tsurface.N = normalize(surface.N + mul(half3(surface.bumpColor.rg, 0), TBN));\n", "objectHF")
+    # Bumps smaller than a pixel would sparkle on anything shiny. Where the normal turns from pixel to pixel, the light spreads instead.
+    text = replace(text, "\tsurface.update();\n", """#ifndef WATER
+	surface.roughness = AraCalm(surface.roughness, surface.N);
+#ifdef CLEARCOAT
+	surface.clearcoat.roughness = AraCalm(surface.clearcoat.roughness, surface.clearcoat.N);
+#endif
+#endif
+	surface.update();
+""", "objectHF")
+    text = replace(text, "struct VertexSurface\n", """inline half AraCalm(half roughness, float3 N)
+{
+	const float3 a = ddx_fine(N), b = ddy_fine(N);
+	const float r = roughness * roughness;
+	return sqrt(sqrt(saturate(r * r + min(0.5 * (dot(a, a) + dot(b, b)), 0.2))));
+}
+
+struct VertexSurface
+""", "objectHF")
+    # Unlit things show their glow too. What only glows then costs no lighting.
+    text = replace(text, "#ifdef UNLIT\n\tcolor = surface.baseColor;\n", "#ifdef UNLIT\n\tcolor = surface.baseColor;\n\tcolor.rgb += surface.emissiveColor;\n", "objectHF")
+    return replace(text, "#ifndef PREPASS\n#ifndef WATER\n#ifdef TILEDFORWARD\n\tTiledDecals(", hook, "objectHF")
+
+
+def ray_surface(text):
+    """The same surfaces seen by reflections, bounced light and screen-space effects."""
+    text = replace(text, "struct SheenSurface\n", '#include "araSurface.hlsli"\n\nstruct SheenSurface\n', "surfaceHF")
+    for a, b, c, late in (("P0", "P1", "P2", 0), ("pre0", "pre1", "pre2", 1)):
+        end = f"\t\t\t{c} += sample_wind{'_prev' if late else ''}({c}, data2.w);\n\t\t}}\n"
+        moved = "".join(f"\t\tAraMovePoint(material, {n}, data{i}.w, {late});\n" for i, n in enumerate((a, b, c)))
+        text = replace(text, end, end + moved, "surfaceHF", 1 if late else 2)
+    hook = """		if (any(bumpColor)) N = normalize(mul(bumpColor, TBN));
+		bumpColor = 0;
+		if (!is_emittedparticle && !is_hairparticle)
+		{
+#ifdef SURFACE_LOAD_QUAD_DERIVATIVES
+			float3 ara_px = P_dx, ara_py = P_dy;
+			float2 ara_ux = uvsets_dx.xy, ara_uy = uvsets_dy.xy;
+#else
+			// Secondary rays only need the scale of detail their cone can resolve.
+			float ara_size = max(0.004, length(P - GetCamera().position) * 0.0025);
+			float3 ara_px = normalize(cross(facenormal, abs(facenormal.y) < 0.99 ? float3(0, 1, 0) : float3(1, 0, 0))) * ara_size;
+			float3 ara_py = cross(facenormal, ara_px);
+			float2 ara_ux = float2(ara_size, 0), ara_uy = float2(0, ara_size);
+#endif
+			AraApply(material, inst.transformRaw.GetMatrix(), inst.uid, P, V, length(P - GetCamera().position), facenormal, uvsets.xy, ara_px, ara_py, ara_ux, ara_uy, simple_lighting ? 2 : 1,
+				baseColor, surfaceMap, N, emissiveColor);
+		}
+
+#ifdef SURFACE_LOAD_QUAD_DERIVATIVES
+		// I need to copy"""
+    text = replace(text, "\t\t\tN = normalize(mul(bumpColor, TBN));\n", "\t\t\tN = normalize(N + mul(half3(bumpColor.rg, 0), TBN));\n", "surfaceHF")
+    return replace(text, "#ifdef SURFACE_LOAD_QUAD_DERIVATIVES\n\t\t// I need to copy", hook, "surfaceHF")
+
+
+def mirrored(text):
+    """A negative scale mirrors a thing, and its normals must still point out of it."""
+    return replace(text, "\treturn float3x3(\n\t\tcross(m[1].xyz, m[2].xyz),\n\t\tcross(m[2].xyz, m[0].xyz),\n\t\tcross(m[0].xyz, m[1].xyz)\n\t);\n",
+                   "\tfloat3x3 turned = float3x3(\n\t\tcross(m[1].xyz, m[2].xyz),\n\t\tcross(m[2].xyz, m[0].xyz),\n\t\tcross(m[0].xyz, m[1].xyz)\n\t);\n\treturn dot(m[0].xyz, turned[0]) < 0 ? -turned : turned;\n", "globals")
+
+
+def sky(text):
+    # The world ends somewhere. Past its edge lies ground lost in haze, not a black planet, and light still bounces from there.
+    text = replace(text, "bool clouds_enabled = true)\n{\n    float3 sky = 0;", "bool clouds_enabled = true)\n{\n\tfloat ara_down = saturate(-V.y * 5);\n\tif (V.y < 0.004) V = normalize(float3(V.x, 0.004, V.z));\n\tfloat3 sky = 0;", "skyHF")
+    text = replace(text, "#include \"fogHF.hlsli\"\n", "#include \"fogHF.hlsli\"\n#ifdef ARA_SKY_DETAIL\n#define ARA_DECK_DETAIL true\n#else\n#define ARA_DECK_DETAIL false\n#endif\n", "skyHF")
+    # The clouds in mirrors and extra cameras come from a small map. Blend it smoothly instead of showing its squares.
+    text = replace(text, "float3 GetDynamicSkyColor(in float2 pixel,", """float4 AraCloudMap(float2 uv)
+{
+	Texture2D map = bindless_textures[descriptor_index(GetScene().texture_cloudmap)];
+	float2 size; map.GetDimensions(size.x, size.y);
+	float2 p = uv * size - 0.5, f = frac(p), i = floor(p), g = 1 - f;
+	float2 w0 = g * g * g / 6, w1 = (4 - 6 * f * f + 3 * f * f * f) / 6, w3 = f * f * f / 6, w2 = 1 - w0 - w1 - w3;
+	float2 a = w0 + w1, b = w2 + w3, u = (i - 0.5 + w1 / a) / size, v = (i + 1.5 + w3 / b) / size;
+	return (map.SampleLevel(sampler_linear_clamp, u, 0) * a.x + map.SampleLevel(sampler_linear_clamp, float2(v.x, u.y), 0) * b.x) * a.y
+		+ (map.SampleLevel(sampler_linear_clamp, float2(u.x, v.y), 0) * a.x + map.SampleLevel(sampler_linear_clamp, v, 0) * b.x) * b.y;
+}
+float3 GetDynamicSkyColor(in float2 pixel,""", "skyHF")
+    text = replace(text, "bindless_textures[descriptor_index(GetScene().texture_cloudmap)].SampleLevel(sampler_linear_clamp, encode_hemioct(V.xzy) * 0.5 + 0.5, 0);", "AraCloudMap(encode_hemioct(V.xzy) * 0.5 + 0.5);", "skyHF", 2)
+    text = replace(text, "	sky *= GetWeather().sky_exposure;\n	\n", "	sky *= GetWeather().sky_exposure;\n	[branch] if (AraOvercast() > 0) sky = lerp(sky, dark_enabled ? 0 : AraDeck(V, ARA_DECK_DETAIL), AraOvercast());\n	\n", "skyHF")
+    # Light from the sky onto the land counts the clouds too, and is a little less blue, as an eye or a camera in the shade would see it.
+    text = replace(text, "GetScene().texture_cloudmap >= 0 && !stationary)", "GetScene().texture_cloudmap >= 0)", "skyHF")
+    head, tail = text.split("return sky;", 1)  # the first function, for simulated skies
+    text = head+"if (stationary) sky = lerp(dot(sky, float3(0.2126, 0.7152, 0.0722)), sky, 0.72);\n\treturn sky * lerp(1, 0.4, ara_down);"+tail
+    text = replace(text, "saturate(V.y * 0.5f + 0.5f)", "pow(saturate(V.y), 0.65)", "skyHF")
+    # Panoramas are linear in elevation, and a unit ray's Y is the sine of that angle.
+    return replace(text, "-atan2(V.z, V.x) / PI, -V.y", "-atan2(V.z, V.x) / PI, -(2.0 / PI) * asin(clamp(V.y, -1.0, 1.0))", "skyHF")
+
+
+def emission_once(text):
+    # Lighting already adds emission after occlusion. Adding it to the specular term again doubles every light source.
+    return replace(text, "lighting.indirect.specular += surface.emissiveColor;", "", "ray tracing")
+
+
+def probes(text):
+    # Rays depend on the probe and frame alone, so the same run lights the same way.
+    return replace(text, "rng.init(DTid.xx, GetFrame().frame_count);", "rng.init(uint2(probeIndex, rayIndex), push.frameIndex);", "ddgi")
+
+
+def probes_settle(text):
+    # A plain average over the first half second, so the light is right soon after a level starts. Then the slow blending takes over.
+    text = replace(text, "result = lerp(prev_result, result, 0.02);", "result = lerp(prev_result, result, max(0.02, rcp(push.frameIndex + 1.0)));", "ddgi")
+    return replace(text, "		MultiscaleMeanEstimator(result, varianceData, push.blendSpeed);\n", """		if (push.frameIndex > 0 && push.frameIndex < 32)
+		{
+			varianceData.mean = lerp(varianceData.mean, result, rcp(push.frameIndex + 1.0));
+			varianceData.shortMean = varianceData.mean;
+		}
+		else
+			MultiscaleMeanEstimator(result, varianceData, push.blendSpeed);
+""", "ddgi")
+
+
+def occlusion_rays(text):
+    # Rays meet a lighter version of each mesh. Where the picture's surface lies below that one, a ray would leave through its back and see darkness.
+    return replace(text, "		RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES |\n		RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH,", "		RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES |\n		RAY_FLAG_CULL_BACK_FACING_TRIANGLES |\n		RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH,", "rtao")
+
+
+def dithering(text):
+    # The picture is kept in small floats, which are finer in the dark. Hide one step of them, not a sixty-fourth everywhere.
+    return replace(text, "result.rgb += (dither(DTid.xy) - 0.5) / 64.0;", "result.rgb += (dither(DTid.xy) - 0.5) * max(1.0 / 255, exp2(floor(log2(max(result.rgb, 1.0 / 256)))) * float3(1.0 / 64, 1.0 / 64, 1.0 / 32));", "tonemap")
+
+
+def film(text):
+    # This left the outermost pixels black when the picture is drawn smaller and scaled up.
+    text = replace(text, "	if(!GetCamera().is_uv_inside_scissor(uv)) // Note: uv scissoring is used because this supports upscaled resolution (FSR 2)\n		return;\n", "", "tonemap")
+    # The engine's own film curve in place of Reinhard: open shadows, a soft shoulder, and bright colours that burn towards white instead of
+    # clipping. Colours are mixed a little before the curve and unmixed after it (matrices from AgX by Troy Sobotka, public domain).
+    text = replace(text, "half3 RRTAndODTFit(half3 v)", """float3 Film(float3 c)
+{
+	c = max(0, mul(float3x3(0.8425, 0.0784, 0.0792, 0.0423, 0.8785, 0.0792, 0.0424, 0.0784, 0.8791), min(c, 1000)));
+	c = pow(c, 1.22);
+	c = c / (c + 0.55) * 1.03;
+	c = mul(float3x3(1.1969, -0.0980, -0.0990, -0.0529, 1.1519, -0.0990, -0.0530, -0.0980, 1.1511), c);
+	return saturate(lerp(dot(c, float3(0.2126, 0.7152, 0.0722)), c, 1.12));
+}
+
+half3 RRTAndODTFit(half3 v)""", "tonemap")
+    return replace(text, "result.rgb = tonemap(result.rgb);", "result.rgb = Film(result.rgb);", "tonemap")
+
+
+def bloom(text):
+    # Only what is far brighter than a white wall bleeds: lamps, fire, the sun on metal. A bright sky must not wash out what stands before it.
+    # Beyond that it grows with the logarithm, so that a lamp glows and a whole sea of sun glitter is no veil. The threshold value carries the strength.
+    text = replace(text, "color = min(color, 10);", "color *= min(1, 60 / max(0.001, max(color.r, max(color.g, color.b))));", "bloom")
+    return replace(text, "color = max(color - bloom.threshold, 0);", "const half ara_top = max(color.r, max(color.g, color.b));\n\tcolor *= 5 * log2(1 + max(0, ara_top - 3.5) / 5) / max(0.001, ara_top) * 0.3 * bloom.threshold;", "bloom")
+
+
+def shafts(text):
+    # With the sun well outside the picture there are no shafts to see, only a veil over everything.
+    return replace(text, "	color *= postprocess.params0.w;", "	color *= postprocess.params0.w;\n	const float2 ara_out = max(0, abs(lightPos - 0.5) - 0.5);\n	color *= saturate(1 - 2.2 * max(ara_out.x, ara_out.y));", "light shafts")
+
+
+def adaptation(text):
+    # Start adapted instead of blind, and never push night to look like day.
+    text = replace(text, "float adaptedLuminance = luminanceLastFrame +", "if (luminanceLastFrame <= 0) luminanceLastFrame = weightedAverageLuminance;\n\t\tfloat adaptedLuminance = luminanceLastFrame +", "luminance")
+    return replace(text, "luminance_eyeadaptionkey / max(adaptedLuminance, 0.0001)", "clamp(pow(luminance_eyeadaptionkey / max(adaptedLuminance, 0.0001), 0.7), 0.125, 5.0)", "luminance")
+
+
+def clouds(text):
+    # Average what is seen from the first frame on, and start soft, or clouds stay blocky for two seconds after every cut.
+    text = replace(text, "temporalResponseMinMax = float2(0.86, 0.96);", "temporalResponseMinMax = float2(0, 0.96);", "clouds")
+    text = replace(text, "result = lerp(newResult, previousResult, previousAdditionalResult);", "result = lerp(lerp(mean, newResult, saturate((previousAdditionalResult - 0.5) * 2.5)), previousResult, previousAdditionalResult);", "clouds")
+    # Compare only with neighbours at the same distance. At the outline of a horse the others are all sky, and it got a dotted white fringe.
+    text = replace(text, "				float4 m2 = 0.0;\n", "				float4 m2 = 0.0;\n				float ara_count = 0;\n", "clouds")
+    text = replace(text, "						float4 neighborResult = cloud_current[neighborCoord];\n\n						m1", "						float4 neighborResult = cloud_current[neighborCoord];\n						if (abs(cloud_depth_current[neighborCoord].y - newDepthResult.y) > newDepthResult.y * 0.1) continue;\n						ara_count++;\n\n						m1", "clouds")
+    text = replace(text, "				float4 mean = m1 / 9.0;\n				float4 variance = (m2 / 9.0)", "				float4 mean = m1 / max(1, ara_count);\n				float4 variance = (m2 / max(1, ara_count))", "clouds")
+    text = replace(text, "\t\tresult = cloud_current.SampleLevel(sampler_linear_clamp, uv, 0);\n", """\t\tif (depth != 0) result = cloud_current.SampleLevel(sampler_point_clamp, uv, 0);
+		else for (int i = 0; i < 9; i++)
+			result += cloud_current.SampleLevel(sampler_linear_clamp, uv + float2(i % 3 - 1, i / 3 - 1) * 2 * postprocess.resolution_rcp, 0) / 9;
+""", "clouds")
+    return replace(text, "additionalResult = temporalResponseMinMax.y;", "additionalResult = min(temporalResponseMinMax.y, 1 / (2 - previousAdditionalResult));", "clouds")
+
+
+def fog(text):
+    # Below the surface of a lake, which sets the end of the fog under zero, a beam of the sun takes the colour of the water.
+    text = replace(text, "\t\tfogColor += inscatteringColor;\n", "\t\tif (GetWeather().fog.height_end < 0) inscatteringColor *= fogColor / max(0.001, max3(fogColor)) * 0.3;\n\t\tfogColor += inscatteringColor;\n", "fogHF")
+    # Under a closed cover the air is grey too.
+    text = replace(text, "inline half4 GetFog(float distance", "#include \"araDeck.hlsli\"\ninline half4 GetFog(float distance", "fogHF")
+    text = replace(text, "inscatteringColor *= UniformPhase();", "inscatteringColor *= UniformPhase() * (1 - 0.8 * AraOvercast());", "fogHF")
+    return replace(text, "		fogColor = texture_skyluminancelut.SampleLevel(sampler_point_clamp, float2(0.5, 0.5), 0).rgb;\n", "		fogColor = lerp(texture_skyluminancelut.SampleLevel(sampler_point_clamp, float2(0.5, 0.5), 0).rgb, AraHaze(), AraOvercast());\n", "fogHF")
+
+
+def sun_shadow(text):
+    # Look up the sun's shadow a little above the surface, by the size of the soft edge there. A low sun drew stripes otherwise.
+    # Occlusion is about light from all around. A smooth surface mirrors only a small part of that, and bright surfaces pass light on into their own corners.
+    text = replace(text, "surface.occlusion + surface.ssgi;", "AraCorner(surface) + surface.ssgi;", "lightingHF")
+    text = replace(text, "lighting.indirect.specular * surface.occlusion;", "lighting.indirect.specular * AraMirror(surface);", "lightingHF")
+    text = replace(text, "inline void ApplyLighting(", """inline half AraMirror(in Surface surface) { return saturate(pow(abs(surface.NdotV + surface.occlusion), exp2(-16 * surface.roughness - 1)) - 1 + surface.occlusion); }
+inline half3 AraCorner(in Surface surface)
+{
+	half ao = surface.occlusion; half3 c = surface.albedo;
+	return max(ao, ((ao * (2.0404 * c - 0.3324) + (0.6417 - 4.7951 * c)) * ao + (2.7552 * c + 0.6903)) * ao);
+}
+inline void ApplyLighting(""", "lightingHF")
+    text = replace(text, "inline void light_directional(", """inline float3 AraShadowPoint(in ShaderEntity light, in Surface surface, uint cascade, half NdotL)
+{
+	float4 across = load_entitymatrix(light.GetMatrixIndex() + cascade)[0];
+	float texel = 2 / (length(across.xyz) * light.shadowAtlasMulAdd.x * GetFrame().shadow_atlas_resolution.x);
+	return surface.P + surface.facenormal * min(0.3, texel * mad(light.GetRadius(), 8, 2.5) * sqrt(saturate(1 - NdotL * NdotL)));
+}
+inline void light_directional(""", "lightingHF")
+    text = replace(text, "load_entitymatrix(light.GetMatrixIndex() + cascade), float4(surface.P, 1)", "load_entitymatrix(light.GetMatrixIndex() + cascade), float4(AraShadowPoint(light, surface, cascade, surface_to_light.NdotL), 1)", "lightingHF")
+    # The bright clouds around a hidden sun are already in every reflection. Its own sharp highlight would show it twice.
+    text = replace(text, "surface.P, L, texture_transmittancelut);\n	}\n\n	lighting.direct.diffuse = mad(light_color, BRDF_GetDiffuse(surface, surface_to_light), lighting.direct.diffuse);\n	lighting.direct.specular = mad(light_color, ",
+        "surface.P, L, texture_transmittancelut);\n	}\n\n	lighting.direct.diffuse = mad(light_color, BRDF_GetDiffuse(surface, surface_to_light), lighting.direct.diffuse);\n	lighting.direct.specular = mad(light_color * (1 - GetWeather().rain_length), ", "lightingHF")
+    return replace(text, "load_entitymatrix(light.GetMatrixIndex() + fallback_cascade), float4(surface.P, 1)", "load_entitymatrix(light.GetMatrixIndex() + fallback_cascade), float4(AraShadowPoint(light, surface, fallback_cascade, surface_to_light.NdotL), 1)", "lightingHF")
+
+
+def sky_light(text):
+    return replace(text, "		ambient = cubemap.SampleLevel(sampler_linear_clamp, N, mipcount).rgb;\n", "		ambient = cubemap.SampleLevel(sampler_linear_clamp, N, mipcount).rgb;\n		ambient = lerp(dot(ambient, half3(0.2126, 0.7152, 0.0722)), ambient, 0.72); // see sky\n", "lightingHF")
+
+
+def sun_colour(text):
+    # A light this weak is the moon: a larger disc with seas on it, and stars around it.
+    text = replace(text, "	float sunCosHalfApexAngle = cos(sunHalfApexAngleRadian);\n", "	float ara_moon = saturate(1.5 - dot(GetSunColor(), half3(0.33, 0.34, 0.33)));\n	float sunCosHalfApexAngle = cos(sunHalfApexAngleRadian * (1 + ara_moon * 1.6));\n", "skyAtmosphere")
+    text = replace(text, "			retval = weight * sunIlluminance;\n", """			retval = weight * sunIlluminance;
+			[branch] if (ara_moon > 0)
+			{
+				float3 ara_side = normalize(cross(sunDirection, float3(0, 1, 0.01))), ara_top = cross(ara_side, sunDirection);
+				float2 ara_at = float2(dot(worldDirection, ara_side), dot(worldDirection, ara_top)) / sin(sunHalfApexAngleRadian * (1 + ara_moon * 1.6));
+				float ara_seas = smoothstep(0.42, 0.62, noise_gradient_3D(float3(ara_at * 1.7 + 3.7, 0.5)) * 0.75 + noise_gradient_3D(float3(ara_at * 6, 9)) * 0.25);
+				retval *= lerp(1, 9 * lerp(1, 0.5, ara_seas) * (0.75 + 0.25 * sqrt(saturate(1 - dot(ara_at, ara_at)))), ara_moon);
+			}
+""", "skyAtmosphere")
+    text = replace(text, "float stars_visibility = pow(saturate(1 - sunDirection.y), 2);", "float stars_visibility = lerp(pow(saturate(1 - sunDirection.y), 2), 0.8, ara_moon);", "skyAtmosphere")
+    # A low sun is orange, but the light that comes through a closed cover has mixed with that of the whole sky.
+    return replace(text, "	return atmosphereTransmittance;\n}\n\nfloat3 GetSkyWorldCameraOrigin", "	return lerp(atmosphereTransmittance, dot(atmosphereTransmittance, half3(0.3, 0.55, 0.15)) * half3(0.96, 1, 1.06), 0.85 * GetWeather().rain_length);\n}\n\nfloat3 GetSkyWorldCameraOrigin", "skyAtmosphere")
+
+
+def sun_haze(text):
+    # Little sun reaches the air under a closed cover.
+    text = replace(text, "	float marchedDistance = 0;\n", """	// Below the surface of a lake, see Weather.Under: beams in the colour of the water, broken up by the waves above
+	const ShaderFog fog = GetWeather().fog;
+	const bool under = fog.height_end < 0;
+	const float3 tint = under ? GetHorizonColor() / max(0.001, max3(GetHorizonColor())) * 0.45 : 1;
+	if (under)
+	{
+		float dist = intersectPlaneClampInfiniteDist(GetCamera().position, -V, float3(0, 1, 0), fog.height_start);
+		if (dist > 0 && dist < cameraDistance)
+		{
+			P = GetCamera().position - V * dist;
+			cameraDistance = dist;
+		}
+	}
+
+	float marchedDistance = 0;
+""", "volumetricLight_Directional")
+    text = replace(text, "		accumulation += shadow;\n", """		[branch]
+		if (under)
+		{
+			const float2 top = P.xz + L.xz / max(0.2, L.y) * (fog.height_start - P.y);
+			shadow *= 0.35 + 2.2 * pow(saturate(noise_simplex_2D(top * 0.55 + GetTime() * 0.12) * 0.35 + noise_simplex_2D(top * 1.4 - GetTime() * 0.2) * 0.25 + 0.5), 4);
+		}
+		accumulation += shadow;
+""", "volumetricLight_Directional")
+    return replace(text, "* atmosphere_transmittance, 1)));", "* atmosphere_transmittance * (1 - 0.85 * AraOvercast()) * tint, 1)));", "volumetricLight_Directional")
+
+
+def sky_detail(text):
+    return "#define ARA_SKY_DETAIL\n"+text
+
+
+def emit(text):
+    # Velocity is relative to where a burst faces, so one emitter can spray in any direction.
+    text = replace(text, "float2((rng.next_float() - 0.5f) * xParticleRandomFactor * PI * 2,", "float2((rng.next_float() - 0.5f) * (EmitterGetMaterial().userdata.w >> 8) / 255.0 * PI * 2,", "emit")
+    # Scaling the node scales the whole effect. For a box of emission the scale is the size of the box instead.
+    text = replace(text, "float3 velocity = xParticleVelocity;", """float3x3 ara_turn = transpose((float3x3)worldMatrix);
+	float ara_scale = length(ara_turn[0]);
+	ara_turn = transpose(float3x3(normalize(ara_turn[0]), normalize(ara_turn[1]), normalize(ara_turn[2])));
+#if defined(EMITTER_VOLUME) || defined(EMIT_FROM_MESH)
+	ara_scale = 1;
+#endif
+	float3 velocity = mul(ara_turn, xParticleVelocity) * ara_scale;""", "emit")
+    text = replace(text, "* xParticleNormalFactor;", "* xParticleNormalFactor * ara_scale;", "emit")
+    return replace(text, "* (rng.next_float() - 0.5f) * xParticleRandomFactor;\n\n\t// create", "* (rng.next_float() - 0.5f) * xParticleRandomFactor;\n\tparticleStartingSize *= ara_scale;\n\n\t// create", "emit")
+
+
+def sheet_frame(text, elapsed="(particle.maxLife - particle.life)"):
+    # Looping sheets start every particle at another frame, or a row of fires would flicker as one.
+    return replace(text, f"((xEmitterFrameStart + {elapsed} * xEmitterFrameRate) % xEmitterFrameCount)",
+                   f"((xEmitterFrameStart + (particleIndex * 7) % xEmitterFrameCount + (particle.maxLife - particle.life) * xEmitterFrameRate) % xEmitterFrameCount)", "particle sheet")
+
+
+def simulate(text):
+    # Half of the sprites are mirrored, so the same sheet is not recognised twice.
+    text = replace(text, "quadPos.xy = mul(quadPos.xy, rot);", "if ((EmitterGetMaterial().userdata.w & 2) && (particleIndex & 1)) quadPos.x = -quadPos.x;\n\t\t\tquadPos.xy = mul(quadPos.xy, rot);", "simulate")
+    return sheet_frame(text)
+
+
+def haze_input(text):
+    return replace(text, "	nointerpolation uint color : PARTICLECOLOR;\n", "	nointerpolation uint color : PARTICLECOLOR;\n	half3 light : LIGHT;\n	half4 air : AIR;\n", "particle")
+
+
+def haze_corner(text, mesh=False):
+    """Light for thin haze, and how far in front of its picture a puff begins, see araHaze.hlsli."""
+    text = replace(text, '#include "emittedparticleHF.hlsli"\n', '#include "emittedparticleHF.hlsli"\n#include "araHaze.hlsli"\n', "particle")
+    if mesh:
+        text = replace(text, "	half2 unrotated_uv : UNROTATED_UV;\n", "	half2 unrotated_uv : UNROTATED_UV;\n	half3 light : LIGHT;\n	half4 air : AIR;\n", "particle")
+        return replace(text, "		verts[tig * BILLBOARD_VERTEXCOUNT + i] = Out;", "		AraHaze(EmitterGetMaterial(), lerp(position, particle.position, 0.3), Out.light, Out.air);\n	Out.pos.z = AraFront(EmitterGetMaterial(), position, size, Out.pos);\n		verts[tig * BILLBOARD_VERTEXCOUNT + i] = Out;", "particle")
+    return replace(text, "	Out.frameBlend = half(frameBlend);\n", "	Out.frameBlend = half(frameBlend);\n	AraHaze(EmitterGetMaterial(), lerp(position, particle.position, 0.3), Out.light, Out.air);\n	Out.pos.z = AraFront(EmitterGetMaterial(), position, size, Out.pos);\n", "particle")
+
+
+def ball_shadow(text):
+    """A puff casts the shadow of a ball. The flat picture that faces the sun sinks into the ground behind it, which cut the shadow off along a
+    straight line. So the picture stands at the front of the ball, and every texel remembers another depth inside it: seen through the soft
+    edge of the shadow they add up, and what lies deeper in the smoke gets less light."""
+    text = replace(text, "	VertextoPixel Out;\n", "	VertextoPixel Out;\n	Out.light = 0; Out.air = 0;\n", "particle")
+    return replace(text, "	Out.pos = mul(camera.view_projection, Out.pos);\n", """	Out.pos = mul(camera.view_projection, Out.pos);
+	float4 ara_front = mul(camera.view_projection, float4(position + mul(float3(0, 0, -0.45 * particleSize), (float3x3)camera.view), 1));
+	float ara_near = max(Out.pos.z / Out.pos.w, min(1, ara_front.z / max(ara_front.w, 0.05)));
+	Out.light.x = half(ara_near - Out.pos.z / Out.pos.w);
+	Out.pos.z = ara_near * Out.pos.w;
+""", "particle")
+
+
+def ball_depth(text):
+    text = replace(text, "	color.rgb = lerp(1, color.rgb, opacity);\n", "	if (material.userdata.w & 1) color.rgb = 1; // these hold light from three sides, not a colour\n	color.rgb = lerp(1, color.rgb, opacity);\n", "particle")
+    return replace(text, "	color.a = input.pos.z; // secondary depth\n", "	color.a = input.pos.z - input.light.x * 2.2 * InterleavedGradientNoise(input.pos.xy, 0); // secondary depth, see ball_shadow\n", "particle")
+
+
+def volume_sprites(text):
+    text = replace(text, "	[branch]\n	if (color.a > 0)\n	{\n		float3 N;", """	[branch]
+	if (material.userdata.w & 4)
+	{
+		color.a *= saturate((input.pos.w - camera.z_near) / (input.size * 0.5)); // thins out instead of slicing through the camera
+		color.rgb = lerp(color.rgb * input.light, input.air.rgb, input.air.a);
+		return max(0, color);
+	}
+	[branch]
+	if (color.a > 0)
+	{
+		float3 N;""", "particle")
+    text = replace(text, '#include "objectHF.hlsli"\n', '#include "objectHF.hlsli"\n#ifdef EMITTEDPARTICLE_LIGHTING\n#include "araVolumePS.hlsli"\n#endif\n', "particle")
+    return replace(text, "\tShaderMaterial material = EmitterGetMaterial();\n", "\tShaderMaterial material = EmitterGetMaterial();\n#ifdef EMITTEDPARTICLE_LIGHTING\n\t[branch] if (material.userdata.w & 1)\n\t\treturn AraVolume(input, material, pos3D, pixel, ScreenCoord, camera);\n#endif\n", "particle")
+
+
+def volume_light(text):
+    text = replace(text, '#include "surfaceHF.hlsli"\n', '#include "surfaceHF.hlsli"\n#include "araVolume.hlsli"\n', "brdf")
+    text = replace(text, "\t\tNdotL_sss = saturate(NdotL_sss);\n\t}", "\t\tNdotL_sss = saturate(NdotL_sss);\n#ifdef EMITTEDPARTICLE_LIGHTING\n\t\tif (ara_volume)\n\t\t{\n\t\t\tNdotL = 1;\n\t\t\tNdotL_sss = AraVolumeLight(L);\n\t\t\tF = 0;\n\t\t}\n#endif\n\t}", "brdf")
+    # The highlight of a lamp with a size is as large as the lamp, and only as bright as its light spread over that size.
+    text = replace(text, "	half3 F;		// fresnel term computed from VdotH\n", "	half3 F;		// fresnel term computed from VdotH\n	half spread;	// how much the size of the lamp widens a highlight\n", "brdf")
+    text = replace(text, "		F = F_Schlick(surface.f0, VdotH);\n", "		F = F_Schlick(surface.f0, VdotH);\n		spread = 0;\n", "brdf")
+    text = replace(text, "half3 BRDF_GetSpecular(", "inline half AraSpread(half a, half spread) { return sqr(a / saturate(a + spread)); }\nhalf3 BRDF_GetSpecular(", "brdf")
+    text = replace(text, "	half Vis = V_SmithGGXCorrelated_Anisotropic(", "	D *= AraSpread(sqrt(surface.aniso.at * surface.aniso.ab), surface_to_light.spread);\n	half Vis = V_SmithGGXCorrelated_Anisotropic(", "brdf")
+    text = replace(text, "	half Vis = V_SmithGGXCorrelated(roughnessBRDF,", "	D *= AraSpread(roughnessBRDF, surface_to_light.spread);\n	half Vis = V_SmithGGXCorrelated(roughnessBRDF,", "brdf")
+    return replace(text, "	Vis = V_Kelemen(", "	D *= AraSpread(clearcoat_roughnessBRDF, surface_to_light.spread);\n	Vis = V_Kelemen(", "brdf")
+
+
+def lamp_size(text):
+    text = replace(text, "		// Energy conservation for radius:\n		light_color /= max(1, sphere_volume(light.GetRadius()));\n", "", "lightingHF", 2)
+    text = replace(text, "		surface_to_light.create(surface, L); // recompute all surface-light vectors\n", "		surface_to_light.create(surface, L); // recompute all surface-light vectors\n		surface_to_light.spread = light.GetRadius() * rsqrt(dot(Lunnormalized, Lunnormalized)) / 3;\n", "lightingHF", 2)
+    return text
+
+
+def glow_in_gas(text):
+    # A flame lights its own smoke from its whole body, not from a point in the middle of it. A wall is never closer to a lamp than the lamp's own surface.
+    text = replace(text, "inline void light_point(", "#ifdef EMITTEDPARTICLE_LIGHTING\n#define AraNear(light, dist2) (dist2 + light.GetRadius() * light.GetRadius())\n#else\n#define AraNear(light, dist2) max(dist2, light.GetRadius() * light.GetRadius())\n#endif\ninline void light_point(", "lightingHF")
+    text = replace(text, "light_color *= attenuation_pointlight(dist2, range, light.GetRange2Rcp()); //", "light_color = AraReach(light_color, attenuation_pointlight(dist2, range, light.GetRange2Rcp())); //", "lightingHF")
+    return replace(text, "light_color *= attenuation_pointlight(dist2, range, light.GetRange2Rcp());", "light_color = AraReach(light_color, attenuation_pointlight(AraNear(light, dist2), range, light.GetRange2Rcp()));", "lightingHF")
+
+
+# Half floats end at 65504: a light could not be stronger than that, and none reached further than 256 m. Lamps are stored at 1/64 of their strength (see
+# far_lights in renderer.py), and distances are whole floats.
+def far_lights(text):
+    a, b = text.index("inline half attenuation_pointlight("), text.index("#ifdef EMITTEDPARTICLE_LIGHTING\n#define AraNear")
+    text = text[:a] + """inline float AraFalloff(float dist2, float range2_rcp)
+{
+	const float k = dist2 * range2_rcp;
+	return saturate(1 - k * k) / max(0.002, dist2);
+}
+inline float attenuation_pointlight(in float dist2, in half range, in float range2_rcp)
+{
+	return AraFalloff(dist2, range2_rcp) * 64;
+}
+inline half3 AraReach(float3 color, float falloff)
+{
+	color *= falloff;
+	return half3(color * min(1, 16000 / max(1, max(color.r, max(color.g, color.b)))));
+}
+""" + text[b:]
+    text = replace(text, "inline half attenuation_spotlight(in half dist2, in half range, in half range2_rcp,", "inline float attenuation_spotlight(in float dist2, in half range, in float range2_rcp,", "lightingHF")
+    text = replace(text, "half attenuation = attenuation_pointlight(dist2, range, range2_rcp);", "float attenuation = attenuation_pointlight(dist2, range, range2_rcp);", "lightingHF")
+    text = replace(text, "light_color *= attenuation_spotlight(dist2, range, light.GetRange2Rcp(), spot_factor, light.GetAngleScale(), light.GetAngleOffset());", "light_color = AraReach(light_color, attenuation_spotlight(AraNear(light, dist2), range, light.GetRange2Rcp(), spot_factor, light.GetAngleScale(), light.GetAngleOffset()));", "lightingHF")
+    return long_distances(text, 3)
+
+
+def long_distances(text, count=1):
+    text = replace(text, "const half dist2 = ", "const float dist2 = ", "light distance", count)
+    return replace(text, "const half range2 = range * range;", "const float range2 = float(range) * range;", "light distance", count)
+
+
+def figure_shade(text):
+    text = replace(text, "saturate(attenuation_pointlight(", "saturate(AraFalloff(", "shadingHF", 2)
+    return replace(text, ", range, entity.GetRange2Rcp())", ", entity.GetRange2Rcp())", "shadingHF", 2)
+
+
+def light_range(text):
+    return replace(text, "\tinline half GetRange2Rcp()\n\t{\n\t\treturn GetColor().a;", "\tinline float GetRange2Rcp()\n\t{\n\t\tconst float rcp = GetColor().a;\n\t\treturn rcp * rcp;", "ShaderInterop_Renderer")
+
+
+def contact_shadows(text):
+    # The size of the small mask arrives uninitialised, and the last column and row read outside it as full shadow.
+    text = replace(text, "const float2 lowres_size = postprocess.params1.xy;", "uint2 ara_low;\n\tinput.GetDimensions(ara_low.x, ara_low.y);\n\tconst float2 lowres_size = ara_low;", "rtshadow_upsample")
+    text = replace(text, "const float2 lowres_texel_size = postprocess.params1.zw;", "const float2 lowres_texel_size = 1.0 / lowres_size;", "rtshadow_upsample")
+    # It also blends the wrong four: every other row and column was off by one, and the upper two were swapped, so edges looked like combs.
+    for i, (offset, right) in enumerate((("0, 1",) * 2, ("1, 1",) * 2, ("0, 0", "1, 0"), ("1, 0", "0, 0"))):
+        text = replace(text, f"uint2 pixel{i} = DTid.xy / 2 + uint2({offset});", f"uint2 pixel{i} = clamp(int2(floor(sam_pixel)) + int2({right}), 0, int2(ara_low) - 1);", "rtshadow_upsample")
+    return text
+
+
+def contact_reach(text):
+    """Contact shadows end where a pixel covers more than they could show. Beyond, a surface only shadows itself in dots, and so does
+    one seen at a flat angle unless the depth it covers from one pixel to the next is allowed for."""
+    text = replace(text, "					[loop]\n					for (uint i = 0; i < samplecount; ++i)\n					{\n						float4 proj", "					const float ara_near = saturate(2 - ray.Origin.z / 150);\n					const float ara_facing = max(0.05, dot(N, normalize(camera.position - P)));\n					const float ara_step = 3 * ray.Origin.z / (camera.projection[1][1] * postprocess.resolution.y) * sqrt(1 - min(1, ara_facing * ara_facing)) / ara_facing;\n					[loop]\n					for (uint i = 0; i < samplecount && ara_near > 0; ++i)\n					{\n						float4 proj", "screenspaceshadow")
+    text = replace(text, "ray_depth_delta > 0.02 &&", "ray_depth_delta > max(max(0.02, ara_step), ray_depth_real * 0.0015) &&", "screenspaceshadow")
+    return replace(text, "float shadow = 1 - occlusion;", "float shadow = 1 - occlusion * ara_near;", "screenspaceshadow")
+
+
+def every_surface(text):
+    """Rays meet any surface, so these shaders carry all of them in a cheap form without fine detail."""
+    return "#ifndef ARA_EVERY_SURFACE\n#define ARA_EVERY_SURFACE\n#endif\n"+text
+
+
+def ray_part(text):
+    # Rays meet one lighter version of every mesh, see light_ray_scene in renderer.py, while the instance describes the version that is on screen.
+    return text+"""
+#ifndef ARA_RAY_PART
+#define ARA_RAY_PART
+inline uint AraRayPart(uint instance, uint part)
+{
+	ShaderMeshInstance inst = load_instance(instance);
+	uint per = max(1, inst.geometryCount), levels = max(1, inst.baseGeometryCount / per), level = min(levels > 6 ? 3 : 2, levels - 1);
+	return inst.baseGeometryOffset + level * per + part - inst.geometryOffset;
+}
+#endif
+"""
+
+
+def ray_parts(text):
+    for kind in ("Candidate", "Committed"):
+        text = text.replace(f"q.{kind}GeometryIndex()", f"AraRayPart(q.{kind}InstanceID(), q.{kind}GeometryIndex())")
+    return text
+
+
+def mirrored_once(text):
+    # What the screen or rays found replaces what the probe shows, inside each layer. Upstream put it in place of all layers together with
+    # the strength of the lowest one, so lacquer lost its reflections.
+    text = replace(text, "inline half3 EnvironmentReflection_Global(in Surface surface)\n", """static half4 ara_traced = 0;
+inline half3 AraMirrored(half3 probe) { return lerp(probe, ara_traced.rgb, ara_traced.a); }
+#ifdef CLEARCOAT
+#define ARA_UNDER(probe) (probe)
+#else
+#define ARA_UNDER(probe) AraMirrored(probe)
+#endif // CLEARCOAT
+inline half3 EnvironmentReflection_Global(in Surface surface)
+""", "lightingHF")
+    for way, coat in (("surface.R", "surface.clearcoat.R"), ("R_parallaxCorrected", "R_parallaxCorrected")):
+        text = replace(text, f"envColor = cubemap.SampleLevel(sampler_linear_clamp, {way}, MIP).rgb * surface.F;", f"envColor = ARA_UNDER(cubemap.SampleLevel(sampler_linear_clamp, {way}, MIP).rgb) * surface.F;", "lightingHF")
+        text = replace(text, f"envColor += cubemap.SampleLevel(sampler_linear_clamp, {coat}, MIP).rgb * surface.clearcoat.F;", f"envColor += AraMirrored(cubemap.SampleLevel(sampler_linear_clamp, {coat}, MIP).rgb) * surface.clearcoat.F;", "lightingHF")
+    return text
+
+
+def traced_first(where, light, uv):
+    """The traced reflections are read before the lighting instead of being laid over it."""
+    read = f"		half4 ssr = bindless_textures_half4[descriptor_index(camera.texture_ssr_index)].SampleLevel(sampler_linear_clamp, {uv}, 0);\n"
+    merge = "	[branch]\n	if (camera.texture_ssr_index >= 0)\n	{\n" + read + "		lighting.indirect.specular = lerp(lighting.indirect.specular, ssr.rgb * surface.F, ssr.a);\n	}\n"
+    guard = "#if !defined(CARTOON) && !defined(WATER) && !defined(ENVMAPRENDERING) && !defined(TRANSPARENT)\n"
+    def patch(text):
+        return replace(replace(text, merge, "", where), light, guard + "	[branch] if (camera.texture_ssr_index >= 0) ara_traced = bindless_textures_half4[descriptor_index(camera.texture_ssr_index)].SampleLevel(sampler_linear_clamp, " + uv + ", 0);\n#endif\n" + light, where)
+    return patch
+
+
+patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_first("objectHF", "	TiledLighting(surface, lighting, flat_tile_index, camera);\n", "ScreenCoord")(object_shader(t)),
+           "visibility_shadeCS.hlsl": traced_first("visibility_shadeCS", "	TiledLighting(surface, lighting, entity_flat_tile_index, camera);\n", "surface.screenUV"), "surfaceHF.hlsli": ray_surface, "skyHF.hlsli": sky,
+           "rtdiffuseCS.hlsl": emission_once, "ddgi_raytraceCS.hlsl": probes, "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
+           "emittedparticle_emitCS.hlsl": emit, "emittedparticle_simulateCS.hlsl": simulate, "emittedparticleHF.hlsli": haze_input, "emittedparticleVS_shadow.hlsl": ball_shadow, "emittedparticlePS_shadow.hlsl": ball_depth,
+           "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
+           "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
+           "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: film(dithering(t)), "volumetricCloud_reprojectCS.hlsl": clouds,
+           "fogHF.hlsli": fog, "lightingHF.hlsli": lambda t: lamp_size(mirrored_once(far_lights(glow_in_gas(sky_light(sun_shadow(t)))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": figure_shade, "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: sky_detail(emission_once(t))}
+for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "rtdiffuseCS", "raytraceCS", "raytraceCS_rtapi",
+             "renderlightmapPS", "renderlightmapPS_rtapi"):
+    patches[name+".hlsl"] = (lambda first: lambda text: every_surface(first(text) if first else text))(patches.get(name+".hlsl"))
+
+
+for name in ("ddgi_raytraceCS", "raytraceCS", "rtaoCS", "rtdiffuseCS", "rtreflectionCS", "screenspaceshadowCS", "surfel_raytraceCS", "renderlightmapPS"):
+    patches[name+".hlsl"] = (lambda first: lambda text: ray_parts(first(text) if first else text))(patches.get(name+".hlsl"))
+
+
+def picture_corner(text):
+    text = replace(text, "	Out.slice = data.x & 0xFFFFFF;\n", "	Out.slice = data.x & 0xFFF;\n	Out.turn = float((data.x >> 12u) & 0xFFF) / 4096.0 * 2 * PI;\n	Out.size = length(vb_pos[impostorID * 4u + 3].xyz - vb_pos[impostorID * 4u].xyz) * 0.35355339;\n", "impostorVS")
+    return text
+
+
+def picture_light(text):
+    """Flat pictures of far objects: they turn with the object, and leaves let light through as they do up close."""
+    a, b = text.index("	half4 baseColor = "), text.index("	float3 V = input.GetViewVector();")
+    text = text[:a]+"""	half4 baseColor = impostorTex.Sample(sampler_linear_clamp, uv_col);
+	half share = 1 / max(0.02, baseColor.a);
+	baseColor.rgb *= share * unpack_rgba(input.instanceColor).rgb * 2;
+	half3 N = normalize(impostorTex.Sample(sampler_linear_clamp, uv_nor).rgb * share * 2 - 1);
+	float ara_s, ara_c; sincos(input.turn, ara_s, ara_c);
+	N = half3(N.x * ara_c + N.z * ara_s, N.y, -N.x * ara_s + N.z * ara_c);
+	half4 surfaceparams = impostorTex.Sample(sampler_linear_clamp, uv_sur) * share;
+	half occlusion = surfaceparams.r, roughness = surfaceparams.g, metalness = 0, reflectance = surfaceparams.a;
+
+"""+text[b:]
+    # The picture that casts the shadow faces the sun and cuts through this one. Ask for the shadow in front of both.
+    text = replace(text, "	surface.P = input.GetPos3D();\n", "	surface.P = input.GetPos3D() + GetSunDirection() * input.size * 1.2;\n", "impostorPS")
+    text = replace(text, "ApplyAerialPerspective(ScreenCoord, surface.P, color);", "ApplyAerialPerspective(ScreenCoord, input.GetPos3D(), color);", "impostorPS")
+    # A crown shades itself: the side away from the sun is dark, and even the lit side is full of gaps.
+    text = replace(text, "	half4 color = 0;\n", """	float2 ara_at = float2(input.uv.x * 2 - 1, 1 - input.uv.y * 2);
+	float3 ara_front = normalize(float3(V.x, 0, V.z) + 1e-5), ara_side = float3(ara_front.z, 0, -ara_front.x);
+	float ara_lit = dot(normalize(ara_side * ara_at.x + float3(0, ara_at.y, 0) + ara_front * sqrt(saturate(1 - dot(ara_at, ara_at)) + 0.02)), GetSunDirection());
+	lighting.direct.diffuse *= lerp(1, lerp(0.1, 0.66, smoothstep(-0.3, 0.8, ara_lit)), saturate(surfaceparams.b * 2));
+
+	half4 color = 0;
+""", "impostorPS")
+    return replace(text, "	surface.pixel = input.pos.xy;\n", "	surface.pixel = input.pos.xy;\n	surface.sss = half4(0.8, 1, 0.24, 1) * surfaceparams.b; surface.sss_inv = 1 / sqr(1 + surface.sss);\n", "impostorPS")
+
+
+def picture_hole(text):
+    # Small ones cover part of a pixel. Showing them in that share of the frames adds up to a soft edge.
+    return text.replace("AlphaToCoverage(alpha, 0.75,", "AlphaToCoverage(alpha, 0.33,")
+
+
+patches["captureImpostorPS.hlsl"] = lambda text: (here/"shaders/araPicturePS.hlsl").read_text()
+patches["impostor_prepareCS.hlsl"] = lambda text: (here/"shaders/araPicturesCS.hlsl").read_text()
+patches["impostorHF.hlsli"] = lambda text: replace(text, "	uint instanceColor				: COLOR;\n", "	uint instanceColor				: COLOR;\n	nointerpolation float turn		: TURN;\n	nointerpolation float size		: SIZE;\n", "impostorHF")
+patches["impostorVS.hlsl"] = picture_corner
+patches["impostorPS.hlsl"] = picture_light
+patches["impostorPS_prepass.hlsl"] = patches["impostorPS_prepass_depthonly.hlsl"] = picture_hole
+patches["impostorPS_shadow.hlsl"] = lambda text: replace(text, "clip(alpha - 0.75);", "clip(alpha - 0.4);", "impostorPS_shadow")
+
+
+
+def sea_waves(text):
+    """Leaves out the waves longer than the height of this sea allows and scales the rest, see true_sea in renderer.py."""
+    text = replace(text, '#include "ShaderInterop_Ocean.h"\n', '#include "ShaderInterop_Ocean.h"\n#include "araSea.hlsli"\n', "oceanSimulatorCS")
+    return replace(text, "	float rsqr_k = 0;\n", "	ht *= xOceanWaveAmplitude * exp(-0.625 * AraSeaPeak() * AraSeaPeak() / max(1, sqr_k));\n	float rsqr_k = 0;\n", "oceanSimulatorCS")
+
+
+def sea_grid(text):
+    """Waves stay high until the grid gets too coarse for them, not just for the first 160 m."""
+    text = replace(text, '#include "oceanSurfaceHF.hlsli"\n', '#include "oceanSurfaceHF.hlsli"\n#include "araSea.hlsli"\n', "oceanSurfaceVS")
+    return replace(text, "		const half gradient_fade = smoothstep(0.08, 0.8, saturate(dist * 0.005));\n", """		const float cell = dist * dist / max(1, abs(unprojNEAR.y - xOceanWaterHeight)) * abs(camera.inverse_projection[1][1]) * 2 * invdim.y * max(1, xOceanSurfaceDisplacementTolerance);
+		const half gradient_fade = smoothstep(0.15, 0.6, max(cell, dist * 0.02) * max(1, AraSeaPeak()) * xOceanPatchSizeRecip);
+""", "oceanSurfaceVS")
+
+
+def under_water(text):
+    """Below the surface light is lost by the metre and colour by colour, as it is seen from above, see araSeaPS.hlsl."""
+    where = "underwaterCS"
+    text = replace(text, "const float ray_dist = min(surface_dist, ocean_dist) * 0.1;", "const float ray_dist = min(surface_dist, ocean_dist);", where)
+    text = replace(text, "		const float fog_distance = max(ray_dist, water_depth);\n", "", where)
+    text = replace(text, "		float fogAmount = 1 - saturate(exp(-fog_distance * ocean.water_color.a));\n		float3 transmittance = saturate(exp(-fog_distance * ocean.extinction_color.rgb * ocean.water_color.a));\n		half3 fogColor = ocean.water_color.rgb;\n", """		const float3 fogAmount = 1 - exp(-ray_dist * ocean.extinction_color.rgb);
+		const float3 transmittance = surface_dist < ocean_dist ? exp(-water_depth * ocean.extinction_color.rgb) : 1; // the light came down through it first
+		half3 fogColor = 0;
+""", where)
+    text = replace(text, "			// Apply phase function solely for directionality:\n", "			fogColor = ocean.water_color.rgb * (GetAmbient(float3(0, 1, 0)) + inscatteringColor * saturate(L.y) / PI) * exp(-camera_depth * 0.5 * ocean.extinction_color.rgb);\n\n			// Apply phase function solely for directionality:\n", where)
+    text = replace(text, "const float depth = texture_depth.SampleLevel(sampler_linear_clamp, uv, 0);", "const float depth = texture_depth.SampleLevel(sampler_point_clamp, uv, 0);", where)
+    text = replace(text, "inscatteringColor *= 1 - godray;", "inscatteringColor *= 1 - godray * 0.6;", where)
+    return replace(text, "(1 - ocean.extinction_color.rgb) * saturate(exp(-camera_depth * 0.25 * ocean.water_color.a));", "ocean.water_color.rgb / max(0.001, max3(ocean.water_color.rgb)) * exp(-camera_depth * 0.5 * ocean.extinction_color.rgb);", where)
+
+
+patches["underwaterCS.hlsl"] = under_water
+patches["oceanSurfacePS.hlsl"] = lambda text: (here/"shaders/araSeaPS.hlsl").read_text()
+patches["oceanUpdateGradientFoldingCS.hlsl"] = lambda text: (here/"shaders/araSeaFoldCS.hlsl").read_text()
+patches["oceanSimulatorCS.hlsl"] = sea_waves
+patches["oceanSurfaceVS.hlsl"] = sea_grid
+
+
+def upscaler_input(text):
+    """One endless or undefined pixel would spread through the whole picture and stay there."""
+    return replace(text, "    return r_input_color_jittered[iPxPos].rgb / PreExposure();\n", "    FfxFloat32x3 c = r_input_color_jittered[iPxPos].rgb;\n    return any(isnan(c)) ? FfxFloat32x3(0, 0, 0) : clamp(c, 0, 8192) / PreExposure();\n", "ffx_fsr2_callbacks_hlsl")
+
+
+patches["ffx-fsr2/ffx_fsr2_callbacks_hlsl.h"] = upscaler_input
+patches["temporalaaCS.hlsl"] = lambda text: (here/"shaders/araTemporalCS.hlsl").read_text()
+
+
+def functions(text):
+    """A surface may define only some of its functions."""
+    if "void Surface(" not in text:
+        text += "\nvoid Surface(inout AraSurface s) {}\n"
+    if "void Vertex(" not in text:
+        text += "\nvoid Vertex(inout AraVertex v) {}\n"
+    if "float4 Keep(" not in text:
+        text += "\nfloat4 Keep(float3 way) { return 0; }\n"
+    return text
+
+
+def table(names, folder):
+    """The engine's own surfaces. Shaders in core/Ara/App.cs writes the same table with a game's surfaces added."""
+    code = [f"#define ARA_SURFACE_FUNCTIONS {len(names)}"]
+    code += [f"namespace ara_{n}\n{{\n#include \"{folder}/{n}.hlsl\"\n}}" for n in names]
+    for signature, call in (("AraCall(uint id, inout AraSurface s)", "Surface(s)"), ("AraCallVertex(uint id, inout AraVertex v)", "Vertex(v)")):
+        code += [f"void {signature}\n{{\n\t[branch] switch (id)\n\t{{", *(f"\tcase {i+1}: ara_{n}::{call}; break;" for i, n in enumerate(names)), "\tdefault: break;\n\t}\n}"]
+    return "\n".join(code)+"\n"
+
+
+def publish(target, data):
+    """Write only real changes. Compiled shaders are rebuilt when a source is newer."""
+    if not target.exists() or target.read_bytes() != data:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return 1
+    return 0
+
+
+def run(sdk, engine):
+    source, target = sdk/"shaders", engine/"shaders"
+    changed = 0
+    for p in source.rglob("*"):
+        if p.is_file() and p.suffix in (".hlsl", ".hlsli", ".h"):
+            name = p.relative_to(source)
+            data = p.read_bytes()
+            if name.as_posix() in patches:
+                data = patches[name.as_posix()](data.decode()).encode()
+            changed += publish(target/name, data)
+    for p in (here/"shaders").glob("*.*"):
+        changed += publish(target/p.name, p.read_bytes())
+    names = sorted((p.stem for p in (here/"shaders/surfaces").glob("*.hlsl")), key=str.lower)
+    for n in names:
+        changed += publish(target/"surfaces"/f"{n}.hlsl", functions((here/f"shaders/surfaces/{n}.hlsl").read_text()).encode())
+    changed += publish(target/"araGame.hlsli", table(names, "surfaces").encode())
+    for name in ("libdxcompiler.so", "dxcompiler.dll"):
+        if (sdk/name).exists() and not (engine/name).exists():
+            shutil.copy2(sdk/name, engine/name)
+    for p in (here/"effects").glob("*"):
+        publish(engine/"assets/effects"/p.name, p.read_bytes())
+    for folder in ("models", "sounds"):
+        for p in (here/folder).glob("*"):
+            publish(engine/"assets"/folder/p.name, p.read_bytes())
+    for p in (here/"shaders/surfaces/previews").glob("*.png"):
+        publish(engine/"assets/surfaces"/p.name, p.read_bytes())
+    for p in (here/"fonts").glob("*"):
+        publish(engine/"fonts"/p.name, p.read_bytes())
+    if changed:
+        print(f"  staged {changed} shader files")

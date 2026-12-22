@@ -1,0 +1,257 @@
+# Guide
+
+Everything you need to make a game, in one read. [API.md](API.md) lists every type and method: search it, do not read it.
+
+```sh
+ara new MyGame                  # or: --from blank | start | bastion | coast | wilds | breach | void | splash
+cd MyGame
+ara edit                        # the editor. F5 plays, Esc comes back
+ara run                         # only the game
+ara shot . out.png --at 2       # a picture after two seconds, no window needed
+```
+
+A game is a folder with C# files, `Assets/` for models, sounds and scenes, and `Shaders/` for your own surfaces. There is no project setup beyond that. Save a `.cs` file while the editor is open and it rebuilds and comes back to where you were. The editor can also build without code: add nodes, components, land, roads and materials from its menus (Shift+A), and Ctrl+K finds every command.
+
+## The whole idea
+
+```csharp
+return App.Run(args, "My Game", () =>
+{
+    World.Weather = Weather.Clear;
+    World.Sun(heading: 130, height: 40);
+    World.Ground(200, Surfaces.Ground(Scan.Grass));
+    World.Box(at: new(0, 1, 4), size: new(2, 2, 2), Surfaces.Brick(), BodyKind.Dynamic);
+    World.Spawn<Player>(new(0, 0, 0));
+});
+
+public sealed class Player : Component
+{
+    [Range(1, 10)] public float Jump = 2;
+    public override void Start() { Node.Add<Character>().JumpHeight = Jump; Node.Add<FirstPerson>(); }
+    public override void Tick() { if (Input.Pressed(Key.F)) Fx.Explosion(Position + Node.Forward * 8); }
+    public override void Draw() => Ui.Text("Press F", 40, 40, 24);
+}
+```
+
+A `Node` has a name, a place and children. A `Component` gives it behaviour. Public fields of a component show up in the editor and are saved in scene files; `[Range]`, `[Section]`, `[Menu]` and `[Hide]` arrange them, and the `///` comment becomes the tooltip.
+
+| Override | When |
+|---|---|
+| `Start` | Once, before the first `Tick`. All fields are set. |
+| `Tick` | Game logic, exactly 60 times a second, whatever the frame rate. |
+| `LateTick` | After physics moved everything. |
+| `Frame`, `LateFrame` | Every drawn frame. Only for what is purely visual. `LateFrame` is for cameras that follow. |
+| `Draw` | The interface, with `Ui` and `Hud`. |
+| `Touch(Contact)`, `Leave(Contact)` | Solids that meet, zones that are entered. |
+| `Apply` | A field changed, in the editor or by code that calls `Changed()`. |
+| `Guide` | Lines from `Sketch` while selected in the editor. |
+| `Stop` | The component goes away. |
+
+Movement between ticks is smoothed for you. Use `Node.Teleport` when something should jump. `After`, `Every` and `Tween` on a component do things later and stop when it goes away. `App.Restart()` starts the program over.
+
+**Units and axes.** Metres, kilograms, seconds, degrees. Y is up, +Z is forward and north, +X is right. Positive pitch looks down, positive yaw turns right. Models should face +Z. Colours are sRGB like in design tools: `"#e8742a"`, `new Color(.9f, .4f, .1f)`.
+
+## Making a place
+
+**Land.** `World.Terrain(size, cells, (x, z) => height)` makes a landscape that is solid and drawn up to the horizon. `erode: 1` carves it with rain. `land.On(x, z)` is a point on it. `Level` cuts a road or a building plot into it, `Paint` puts paths on it. `World.Meadow()` and `World.Forest()` cover it; a `Scatter` with your own `Crop`s covers it with anything. `Road` and `River` follow the `Spline` on their node and shape the land themselves.
+
+**Sky and light.** `World.Weather` holds sky, clouds, fog, wind, rain, snow and the sea. Assign a preset (`Clear Overcast Drizzle Storm Winter Mist Indoors`) or set single fields; `World.ChangeWeather(target, seconds)` blends. `World.Sun` stands still, `World.Day(hour, minutes)` moves. `World.Lamp`, or a `Light` component for spots and panels. A `Probe` gives a room or a hangar its own reflections.
+
+**The sea.** `Weather.Ocean`, `SeaLevel` and `WaveHeight`, in metres from trough to crest: .3 is a calm day, 1 a fresh wind, 3 a storm. Longer waves, ripples and whitecaps follow from that. `WaterLoss` says how fast red, green and blue are lost with depth, so it decides how clear the water is, and `WaterColor` how deep water looks. `Floats` lets a body swim, `Boat` sails, `Dry` keeps the water out of a hull.
+
+**Lakes and pools.** A `Lake` is still water at the height of its node. On a terrain it digs its own bed with a shore, stones and reeds; with `Square` it fills the pool, tank or cellar you built. Move the node and the water rises. `Water` answers for the sea, rivers and lakes alike: `Water.Height(x, z)`, `Water.Over(point)` for metres of water above it, `Water.Flow`. A `Character` swims by itself where it cannot stand: it dives when `Wish` points down, climbs out over low edges, and says so with `Swimming` and `Deep`. Both player rigs steer that already; `Swims = false` turns it off.
+
+**Space, or any other sky.** `Weather.Space` with `World.Planet(at, radius, Surfaces.Planet(…))` for planets and moons, and `Physics.Gravity = default`. `Weather.Dome` puts any material around the world in place of the sky. `MeshView.Sky` marks something far away as part of it, so it shows in reflections.
+
+**Things.** `World.Show(mesh, material, at)`, with a `BodyKind` to make it solid. Meshes come from `Mesh.Box`, `RoundBox`, `Rock`…, from `Mesh.Build(b => …)` with a `MeshBuilder`, from `Flora`, from outlines with `MeshBuilder.Loft` for hulls and fuselages, or from a file: `World.Model("Models/car.glb", at)`. GLB, glTF, FBX and OBJ load directly. A `Swarm` draws thousands of copies that each move, such as rubble, birds or bullets. `ara find lantern` searches free CC0 models and `ara get MODEL` adds one to the game.
+
+**Materials.** `Surfaces` has ready ones that stay sharp up close: `Concrete Brick Wood Shingles Thatch Metal Paint Asphalt Cobbles Tiles Facade Panels Rock Ground Scanned CarPaint Lava Ice Fabric…`. `Scan` has 34 photographed grounds, rocks and walls. Or `new Material(color, roughness, metalness)` with your own maps.
+
+**Scenes.** Everything you can build in code you can also place in the editor and save as a `.scene` file: `World.Load("Level1.scene")`. `World.Place("Prefabs/Crate.scene", at)` adds a scene as one node.
+
+## Players and cameras
+
+| Game | Put on the player | Camera |
+|---|---|---|
+| First person | `Character`, `FirstPerson` | comes with it |
+| Third person | `Character`, `ThirdPerson` | comes with it |
+| From above, strategy | `Walker` on units | `MapCamera` |
+| Side view | `Character`, or a `Body` with `Flat` | `SideCamera` |
+| Driving | `Vehicle`, `Driver` | `Chase` |
+| Boats, planes, spaceships | `Floats` + `Boat`, or `Flyer` (`Style` is `Plane`, `Hover` or `Ship`); `Player = true` | `Chase` |
+| Anything else | your own code in `Tick` | a `Camera` you move in `LateFrame` |
+
+**People, monsters and animals** come with the engine, in `engine/models/`:
+
+![the figures by name](../docs/pictures/models.jpg)
+
+Add an `Animator` and a `Gait` and they walk without sliding, whatever moves them. Everyone on two legs also knows: `idle look walk run crouch talk listen wave cheer clap sit work jump fall land ride gallop aim glide swim tread strike hurt die`. Animals have `idle graze walk trot run die`. `ara show knight` lists the bones, materials and movements of a model. `ara find doctor` knows about 120 more people and animals, and `ara get medical_female_02` adds one that moves just like these.
+
+```csharp
+var knight = World.Model("engine/models/knight.glb", at);
+knight.Dress("cloth", new Material("#26447a", .9f));                      // team colours: another material for one part of this copy
+knight.Hold(Arms.Sword()); knight.Strap(Arms.Shield("#26447a"));           // in the fist, on the arm; hands close around it
+knight.Node.Add<Animator>().Overlay("strike", "Bip01 Spine1");           // strikes with the upper body while the legs go on
+```
+
+`Arms` makes swords, axes, spears, clubs, hammers, staffs, bows and shields. Your own mesh works the same way when its handle is at the origin with +Y out of the fist.
+
+```csharp
+var guard = World.Model("engine/models/guard.glb", at);
+guard.Node.Add<Animator>(); guard.Node.Add<Gait>(); guard.Node.Add<Character>(); guard.Node.Add<Walker>();
+guard.Node.Add<Health>(h => h.Team = 2); guard.Node.Add<Ragdoll>();     // falls over when its life runs out
+guard.Node.Get<Walker>()!.Go(target);                                    // finds its own way
+```
+
+What follows a fixed way, such as a train, a patrol or a wave of attackers, needs no `Walker`: put a `Spline` in the level and a `Traveller` on each of them. It is far cheaper, `Aside` keeps them from walking in single file, and `Ahead(seconds)` says where one will be, for whoever shoots at it.
+
+`Animator.Play` changes the movement, `Overlay` adds one on top, `Reach` puts a hand on something, `LookAt` turns the head, `Place` puts a hand somewhere and turns it. `Grip` holds an item with both hands: give it the `Item` and, for each hand, a `Hold` that says where the handle is, how it runs and how thick it is. Arms, wrists and fingers follow the item. `Nav.Path` and `Nav.Cover` answer where one can walk and hide. In the air, `Flyer.Steer` turns a ship towards a point and `Maths.Lead` says where to aim at something that moves.
+
+**Input.** `Input.Bind("Reload", Pad.X, Key.R)` names a control; then `Input.Pressed("Reload")`. Players can change every named control in the settings. `Input.Move` and `Input.Look` work for keyboard, mouse and gamepad.
+
+**The pointer.** `Ui.Mouse` is in interface units like everything in `Ui`. In a game seen from above, `land.Pick(Ui.Mouse, out var spot)` finds the point of the ground under it, `Physics.Ray(Camera.Ray(Ui.Mouse), …)` the thing, a `Ring` marks a place or a range on the ground, and `Hud.Life` draws the bar over somebody's head. `MapCamera` listens near the ground it looks at, not up in the sky, so sounds keep their loudness; other cameras can set `Camera.Ears`.
+
+## Physics, damage, destruction
+
+`Body` makes a node solid. It fits a shape to what the node looks like; add to `Shapes` for exact ones. `Joint` holds two together, `Zone` tells who is inside, `Physics.Ray`, `Sweep` and `Overlap` ask questions, `Layers` choose who meets whom.
+
+- `Breakable` comes apart where it is hit. `Supported` falls when what holds it up is gone, so whole buildings come down.
+- `Dents` bends metal where something hits it, `Loose` lets parts tear off. Only points of a mesh can move, so a large flat panel needs a few across it. `Cloth` for flags and curtains.
+- `Health` + `Damage` for anything that can be hurt, `Gun` and `Explosive` for what hurts it. `Explosive.Blast(at, radius)` is the whole explosion: fire, sound, harm, broken walls.
+- `Physics.Strike(hit, direction, speed, impulse)` is one blow against whatever a ray found.
+
+`Fx` has the effects in one line each: `Explosion Smoke Dust Sparks Muzzle Tracer Impact Splash Fire Jet…`. They bring light and sound. Without gravity an `Explosion` is a flash and a shell instead of a fireball that rises. `Particles` and `Trail` make your own.
+
+## Sound
+
+`Sound.Play("Sounds/door", at)` finds the file, picks one of several versions, and mutes it with distance. `SoundSource` stays on a node. Steps, knocks, breaking, rain, wind, thunder and engines play by themselves, chosen by what things are made of (`Material.Stuff`). Give a walking figure or animal `Steps`: it is heard, and leaves prints in snow, sand and bare earth (`Prints = false` for none). `Audio.Room` sets the echo. Put music on `Bus.Music` so the player's volume setting reaches it.
+
+## Interface
+
+Call `Ui` from `Draw`, every frame. The screen is always 1080 units high from the top left; `Ui.Width` is the width.
+
+```csharp
+public override void Draw()
+{
+    var panel = Ui.Screen.Middle(420, 260);
+    Ui.Glass(panel, "#10141a99", radius: 12); var inside = panel.Shrink(28);
+    Ui.Text("Paused", inside.CutTop(56), 40, font: Font.Bold);
+    if (Ui.Button(inside.CutTop(48, gap: 12), "Carry on", strong: true)) Close();
+}
+```
+
+Controls work with mouse, keyboard and gamepad: `Button Toggle Slider Choice Field Number Scroll`. `Ui.Theme` restyles all of them. `Hud` has a compass, crosshair, damage arcs, key prompts and marks in the world. Add a `PauseMenu` component to a node and Escape opens a menu with working picture, sound and control settings. A `Screen` component is the same `Ui` on a display inside the world.
+
+`Save.Write("progress", myObject)` and `Save.Read<Progress>("progress")` keep any plain object.
+
+## Your own surfaces
+
+A file `Shaders/Mossy.hlsl` with one function changes how a material looks, per pixel, in the main picture, in reflections and in bounced light:
+
+```hlsl
+void Surface(inout AraSurface s)
+{
+    float moss = saturate(Fbm(s.position * 2) * 4 - 1.8 + s.normal.y);   // more on top
+    s.color = lerp(s.color, float3(.05, .11, .02), moss);                   // linear colours
+    s.roughness = lerp(s.roughness, .95, moss);
+}
+```
+
+Use it with `new Material(color, .7f) { Surface = "Mossy" }.With(0, new Vector4(…))`; the shader reads `Param(0)`. A `void Vertex(inout AraVertex v)` in the same file moves the mesh. It reloads when you save.
+
+Is part of the pattern slow and the same for every frame, like a sky or a planet? Give the file a `float4 Keep(float3 way)`: it runs once for every direction when the material changes, and `Kept(way)` reads the result in `Surface`. Set `Look = Look.Unlit` on materials that only glow, and they skip all lighting.
+
+Fine bumps should fade out with distance or they sparkle. `Bumps(metres, slope)` says how much of a pattern of that size is still worth drawing, and turns the rest into roughness.
+
+The files in `core/shaders/surfaces` are the examples to copy from, and `core/shaders/araSurface.hlsli` lists what is available.
+
+## Picture and speed
+
+`World.Picture` holds the quality settings. A window chooses a quality for the graphics card and keeps looking at the clock in the first minutes; players change it in the pause menu. Captures use High. `World.Picture.Most` is how many million pixels are drawn at most, and larger screens are filled from those by the upscaler. `World.Picture.Exposure`, `Contrast`, `Saturation` and `Grade` on the weather set the look.
+
+`--stats` on any command prints times per pass, or press F3 in a game. The first line in the log says what the start took and which components spent it. What costs most, in order: lamps with shadows, extra cameras (`Mirror`, `Portal`, `Camera.Into`), grass density, many different materials. Copies of the same mesh and material are drawn together, so thousands are fine. Give trees a `Mesh.Impostor` or a `Crop.PictureFrom`. Use `World.Everything` and `World.All` once and keep the result rather than in every tick.
+
+In a window `--stats` also names every slow frame and what took the time, component by component: `A frame of 61 ms at 12.3 s: 48 for 1 ticks … Guard 44`. Hunt stutters with it. Images, sounds and models that a session loads while playing are written down in `.ara/cache/late.txt`, and the next start loads them behind the loading screen, so play once before you pack: the package carries the list.
+
+Water has three prices. A `Lake` costs next to nothing. The sea draws waves to the horizon and costs a few milliseconds. `Look.Water` on a material of your own draws the scene behind it once more, for each picture in which it can be seen.
+
+Measure one game at a time: two on the same graphics card halve each other's speed, and a build beside it makes stutters that are not yours.
+
+## Playing together
+
+One player hosts and plays along, up to seven others join: `Net.Host()`, `Net.Join("192.168.1.20")`, or pick from `Net.Nearby`, the games in the local network. Every machine runs the whole game. A node with a `Shared` component belongs to one player: that machine moves it and decides about it, and everyone else sees it a tenth of a second later, smoothly. Alone you own everything, so a game written this way also plays without a network and needs no second version.
+
+```csharp
+Net.Kind("Robot", n => { n.Add<Character>(); n.Add<Robot>(); n.Add<ThirdPerson>(); });   // how to make one, the same on every machine
+Net.Spawn("Robot", at, owner: peer.Number, setup: n => n.Get<Robot>()!.Name = peer.Name); // now everyone has it
+
+sealed class Robot : Component
+{
+    [Synced] public string Name = ""; [Synced] public int Hits;                 // the owner writes, all others read
+    public override void Start() => Hear<Shove>((s, from) => { if (Mine && Near(s.At)) Fly(s.Way); });
+    public override void Tick() { if (Mine && Input.Pressed(Key.F)) Net.Send(new Shove(Position, Node.Forward)); }
+}
+record struct Shove(Vector3 At, Vector3 Way);
+```
+
+- `Mine` on every component says whether this machine decides about it. `Net.Decides` is true for the host, and alone: put rounds, scores and monsters there. `[OwnerOnly]` on a component keeps it asleep everywhere else, which is right for input and for thinking.
+- `[Synced]` fields and properties hold numbers, text, colours, vectors, enums, arrays, records, and references to shared nodes. Only what changed is sent. `Net.Send(record)` reaches everyone, yourself too, in order and exactly once; `Net.Send(record, to)` reaches one.
+- `Shared` things in a level need no `Net.Spawn`: every machine loads the same level and they match by order. `Take()` makes one yours, such as a car you get into. `Stays` keeps it when its owner leaves.
+- Health, shots, explosions and breaking walls are shared by the engine. So are the bodies, characters, cars, boats and aircraft of nodes with `Shared`.
+- Try it on one machine: start the game twice. `Net.Trouble = (.1f, .05f)` adds 100 ms and loses every twentieth packet. `Net.Traffic` counts bytes.
+- Others must be able to reach the host's UDP port 7777. In one house or a virtual network that is so; over the internet the host opens the port in the router. There is no relay server and no protection against players who cheat with their own machine.
+
+`games/splash` is a whole game made like this, with a menu that hosts, lists and joins.
+
+## Checking your work
+
+Look at the game after every visual change. No window or display is needed.
+
+```sh
+ara shot . a.png --at 3 --input "W@0-3,Space@1.2,Mouse=4:0@1-2"    # hold W, jump, turn, then take the picture
+ara shot . a.png --at 1,5,20 --stats                                # several moments, with timings
+ara shot . a.png --eye 0,+20,-40,25,0,60                            # x,y,z,pitch,yaw,fov: from anywhere. +20 is above the ground there
+ara shot . a.png --at 4 --input "Click=Play@1,Click=Settings@2"      # click buttons by their names
+ara shot . a.png --at 4 --input "At=960:540@1-3,Mouse1@3"            # point at the middle of the screen, 1080 units high, and click
+ara shot . a.png --set Weather.Rain=1 --set Picture.Exposure=1.3    # try a setting
+ara shot . a.png --quality low --size 1280x720
+ara film . a.mp4 --seconds 10                                       # with sound
+ara test .                                                          # runs the [Test] methods
+```
+
+Words after the options reach the game as `App.Arguments`: let `level=3` or `hour=19` start where you want to look. Pictures, films and tests begin without saved progress and settings and leave the player's own alone; `--saves` uses those.
+
+```csharp
+static class Tests
+{
+    [Test] static void TheDoorOpens()
+    {
+        World.Clear(); Level.Make(); var door = World.Find<Door>()!;
+        door.Open(); App.Simulate(2);                  // two seconds of game time, at once
+        Check.That(door.Angle > 80, "it swings wide");
+    }
+}
+```
+
+A test can press buttons too. `Input.Script("Click=Play@.2")` then `App.Simulate(1)` clicks the button of that name as a player would, menus included, without drawing anything; that catches a button that is missing, covered or off the screen, and says which ones there are. `At=1700:980@.2-.4,Mouse1@.5` does the same at a place.
+
+The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` with a seed, instead of `System.Random`.
+
+## Shipping
+
+`ara pack` makes a folder and a zip that run on a PC without anything installed: shaders compiled, .NET inside, and only the engine models, sounds and scans that your code, scenes and materials name. `Assets/Loading.jpg` fills the screen while the game starts; long work in `Start` can report with `App.Loading("Growing trees", .4f)`. `--for windows` or `--for linux`; one machine can make both once the other library is built (`core/build.py --windows` on Linux). `icon.png` next to the project becomes the icon. Third-party licences are copied along; keep `engine/licenses` in what you ship.
+
+## Things that surprise people
+
+- The editor holds the game still, so a component that builds what one sees in its `Start` shows nothing there. `protected override bool InEditor => true;` lets it start in the editor as well.
+- Set a component up in the callback, `Node.Add<Light>(l => l.Range = 30)`, so its `Start` sees the values. `World.Ready(component)` starts one at once when the next lines need it.
+- `World.Model(path, at, scale)`: the third argument is the scale.
+- A static thing with a `Body` does not move. Use `BodyKind.Kinematic` for doors and lifts, and move it in `Tick`.
+- A lamp closer than about a metre to somebody, such as a lantern on a belt, needs `Shadows = true`, or it shines through them.
+- `Surface` colours in shaders are linear. Colours in C# are sRGB.
+- Only one `Light` of kind `Sun` drives the sky.
+- A scale of -1 mirrors a thing: `LocalScale = new(-1, 1, 1)` makes a left wheel of a right one. Text on it is mirrored too.
+- In shaders `line` is a reserved word, and `?:` on vectors is written `select(condition, a, b)`.
+- A class of yours with the name of an engine class wins inside your game. That is handy when you mean it, and puzzling when a `Tower` or a `Match` of yours and one of the engine's meet later: rename yours.
+- Something looks wrong? `--buffer ao`, `gi`, `shadow`, `reflections`, `velocity`, `depth` or `hdr` saves a part of the picture alone, `--flaws` reports pixels that are not a number, and `--validate` prints what Vulkan's checking layer complains about (for changes to the renderer or a shader).
+- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network. Copy from them freely.

@@ -1,0 +1,7 @@
+<Project>
+  <!-- Generated files of the engine library go to out/. This must be known before the SDK loads, so it cannot live in Ara.csproj.
+       Programs under core/ (tests, tools) set their own folder in Game.props. In a shared one they would overwrite each other. -->
+  <PropertyGroup Condition="'$(BaseIntermediateOutputPath)' == ''">
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)../out/core/dotnet/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

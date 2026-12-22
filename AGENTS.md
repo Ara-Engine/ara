@@ -1,0 +1,30 @@
+# Ara
+
+A game engine in C# with a thin C++ layer over Wicked Engine and Jolt. Read [README.md](README.md) for the map and [core/GUIDE.md](core/GUIDE.md) before you write a game or change the engine. Search [core/API.md](core/API.md) instead of reading it.
+
+## Making a game
+
+- Start from the example closest to the idea: `./ara new NAME --from wilds`. Copy from the examples freely.
+- Look at the game after every visual change: `./ara shot . out.png --at 2`. Open the picture. "It builds" says nothing about how it looks. Use `--input` to play, `--eye` to look from elsewhere, `--stats` for times.
+- Write `[Test]` methods for rules that matter and run `./ara test`. They play the real game at full speed.
+- Missing something in the engine? Add it to `core/Ara` where every game gets it. Do not work around it in the game.
+
+## Changing the engine
+
+- `core/Ara/*.cs` builds with any game. After a change in `core/native`, `core/shaders`, `core/stage.py`, `core/renderer.py`, `core/models` or `core/sounds` run `python3 core/build.py`.
+- `core/native/api.h` is the only border between C# and C++. `core/bind.py` writes `Native.g.cs` from it. Never edit that file.
+- Everything on this machine that is being built with the engine reads `core/Ara` directly. Try larger changes on a copy of the folder and bring them back when they build.
+- The figures in `core/models` are made, not drawn: `core/tools/cast.py` from Rocketbox avatars, `core/tools/forge.py` (knight, raider, ogre, goblin) from the same bodies, and `core/tools/moves.py` gives them all their movements. `core/tools/figures.txt` lists what `ara get` can make. Change those, not the .glb.
+- The renderer in `out/wicked/upstream` stays as downloaded. Changes to it are text patches in `core/stage.py` (shaders) and `core/renderer.py` (C++), and each fails loudly when its place is gone. Struct layouts in its headers must not change.
+- Run `./ara test core/tests` and the tests of the games you touched. After a change to light or materials capture `wilds`, `breach`, `coast`, `void`, `splash` and `bastion` by day and at night, and compare with before.
+- Adding a public type or method: write its `///` sentence, then `dotnet run --project core/tools/api` writes API.md again. Mention it in GUIDE.md if a game maker should know it.
+- Keep names plain and short. Comments say what the code cannot.
+
+## Rules
+
+- `out/` holds everything generated, `.tools/` local SDKs. Both are ignored by Git.
+- Pin what you download, keep its licence in `licenses/`, and use only content that may be shipped.
+- Keep measurement inputs identical, verify the output and record device, settings, sample count and spread. Never run two measurements at once: use an exclusive flock on `out/measure.lock`, as `core/build.py` does itself. At most two compilation jobs.
+- New work has no compatibility requirement.
+- Questions are read-only. Do not start a server, publish anything or schedule more work without an explicit request.
+- The transcript in `.local/` stays private.

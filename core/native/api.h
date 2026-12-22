@@ -1,0 +1,482 @@
+#pragma once
+// The whole boundary between C# and the engine. core/bind.py turns this file into core/Ara/Native.g.cs,
+// so keep to plain structs and functions. Left-handed, Y up, +Z forward, metres, seconds, radians, linear colour.
+#include <cstdint>
+
+#if defined(_WIN32)
+#define ARA extern "C" __declspec(dllexport)
+#else
+#define ARA extern "C" __attribute__((visibility("default")))
+#endif
+
+struct vec2 {float x,y;};
+struct vec3 {float x,y,z;};
+struct vec4 {float x,y,z,w;};
+struct quat {float x,y,z,w;};
+struct mat4 {float m[16];};
+
+// ---- application
+struct AraInit {
+    const char* title;
+    const char* shaders;    // folder with this game's shaders/ and spirv/, the engine folder when it has none of its own
+    int width,height;       // window size, or image size without a window
+    int window;             // 0 renders offscreen for shots, tests and films
+    int fullscreen;
+    int vsync;
+    int audio;              // open the output device
+    int validate;           // Vulkan validation layers
+    const char* log;        // file for the renderer's own messages
+};
+struct AraPad {
+    int connected;
+    uint32_t buttons;       // SDL_GameControllerButton bits
+    vec2 left,right;        // -1..1, up is positive
+    vec2 triggers;          // 0..1, left then right
+};
+struct AraInput {
+    uint8_t keys[512];      // SDL scancodes. 1 = down
+    uint8_t taps[512];      // presses since the previous poll, so a fast tap is never lost
+    vec2 mouse,mouse_delta,wheel;
+    uint32_t mouse_buttons; // bit 0 left, 1 right, 2 middle, 3 and 4 side buttons
+    uint32_t mouse_taps;
+    AraPad pads[4];
+    char text[64];          // UTF-8 typed since the previous poll
+    int width,height;       // drawable size in pixels
+    int focused,closed;
+};
+struct AraStats {
+    float cpu_ms,gpu_ms,update_ms,render_ms;
+    int objects,lights,draws,bodies,voices;
+    uint64_t vram,vram_budget;
+};
+ARA int ara_init(const AraInit* init);          // 0 on success, otherwise see ara_error
+ARA const char* ara_error();
+ARA void ara_shutdown();
+ARA const AraInput* ara_poll();
+ARA void ara_icon(const uint8_t* rgba,int side);
+ARA void ara_render_ui();                                                  // the interface alone, over the whole window: loading screens
+ARA void ara_tidy();                                                       // give memory that loading used back to the system
+ARA void ara_settle();                                                     // forget earlier frames and gather light and exposure anew
+ARA void ara_render(float dt);                                             // update the scene, draw, composite the UI, present
+ARA int ara_pending();                                                     // shaders still being prepared for something that was drawn
+ARA void ara_surface(int id,const char* name,const char* file,int traits); // one surface function. Ids start at 1. traits: 1 has a Vertex function, 2 a Keep function, 4 reflects no light
+ARA void ara_surface_reload(int id);
+ARA int ara_cook();                                                        // compile every surface function for a shipped game. Returns how many failed
+ARA int ara_capture(const char* path);          // write the last frame as PNG, JPG or TGA
+ARA int ara_capture_buffer(const char* name,const char* path);
+ARA int ara_flaws(int* x,int* y);  // undefined or endless pixels in the last picture before the lens effects, and where the first one is
+ARA const uint8_t* ara_pixels(int* width,int* height); // RGBA of the last frame, valid until the next call
+ARA void ara_window(int width,int height,int fullscreen,int vsync);
+ARA void ara_viewport(int x,int y,int width,int height); // part of the output that shows the 3D view, all zero fills it
+ARA void ara_title(const char* title);
+ARA void ara_cursor(int captured,int visible);
+ARA void ara_cursor_shape(int shape);           // 0 arrow, 1 text, 2 hand, 3 sideways, 4 up and down, 5 move, 6 crosshair
+ARA const char* ara_clipboard();
+ARA void ara_clipboard_set(const char* text);
+ARA const char* ara_dropped();                 // files dropped on the window since the previous call, one per line
+ARA void ara_rumble(int pad,float low,float high,float seconds);
+ARA void ara_stats(AraStats* out);
+ARA const char* ara_profile();                  // per-pass CPU and GPU times as text lines
+ARA const char* ara_adapter();
+ARA int ara_adapter_shared();                              // 1 for graphics that are part of the processor
+ARA void ara_wait_gpu();
+ARA int ara_shader_errors();
+ARA const char* ara_log_drain();                // engine messages since the previous call
+
+// ---- textures
+ARA uint32_t ara_texture_load(const char* path,int srgb,int stream);
+ARA uint32_t ara_texture_create(int width,int height,const uint8_t* rgba,int srgb,int mips,int nearest);
+ARA uint32_t ara_texture_canvas(int width,int height,int hdr); // an image that is drawn into: hdr by ara_eye, otherwise by ara_canvas
+ARA void ara_texture_update(uint32_t texture,const uint8_t* rgba);
+ARA void ara_texture_size(uint32_t texture,int* width,int* height);
+ARA void ara_texture_free(uint32_t texture);
+// Scanned materials. Cook packs five images (only colour is needed) into one file; size is the width of the scan in metres. Needs no window.
+// cutout: height is the opacity of leaves, which stay as dense far away as they are up close.
+ARA int ara_scan_cook(const char* color,const char* height,const char* normal,const char* rough,const char* occlusion,float size,int cutout,const char* path);
+ARA int ara_scan_load(const char* path,int skip,uint32_t* color,uint32_t* detail,float* size); // skip leaves out the largest levels
+
+// ---- materials
+struct AraMaterial {
+    vec4 color;             // rgb multiplies the base map, w is opacity
+    vec4 emissive;          // rgb, w is strength
+    vec4 uv;                // scale.xy, offset.zw
+    vec4 subsurface;        // rgb, w is amount
+    vec4 sheen;             // rgb, w is roughness
+    float roughness,metalness,reflectance,normal;
+    float cutoff;           // alpha test threshold, 0 disables
+    float transmission,refraction,parallax;
+    float clearcoat,clearcoat_roughness,anisotropy,anisotropy_angle;
+    float saturation,terrain_blend,mesh_blend,cloak;
+    float weathering;       // how much rain, puddles and snow affect it
+    int type;               // 0 pbr, 1 planar reflection, 2 parallax, 3 anisotropic, 4 water, 5 cartoon, 6 unlit, 7 cloth, 8 clearcoat, 9 cloth+clearcoat, 10 terrain blended, 11 interior
+    int blend;              // 0 opaque, 1 alpha, 2 premultiplied, 3 additive, 4 alpha without z, 5 multiply
+    int surface;            // custom surface function, 0 = none
+    uint32_t flags;         // 1 double sided, 2 no shadow cast, 4 no shadow received, 8 vertex colours, 16 wind, 32 outline, 64 packed occlusion
+    uint32_t maps[8];       // base, normal, surface (o r m), emissive, height, occlusion, clearcoat normal, transparency
+    uint32_t extra[8];      // textures for the surface function
+    vec4 params[8];         // values for the surface function
+    uint32_t scans[16];     // pairs from ara_scan_load for the surface function
+    float scan_scale[8];    // repeats per metre
+};
+ARA uint64_t ara_material_create();
+ARA void ara_material_set(uint64_t material,const AraMaterial* value);
+ARA void ara_material_get(uint64_t material,AraMaterial* out);
+
+// ---- meshes
+struct AraMeshPart {int first,count; uint64_t material;};
+struct AraMeshData {
+    int vertices,indices,parts,levels; // parts of all levels in order, the most detailed first
+    uint32_t flags;         // 1 dynamic, 2 double sided shadow, 4 generate levels of detail, 8 cluster detail, 16 keep exact positions, 32 keep the border at every level
+    const vec3* position;
+    const vec3* normal;     // optional, smooth normals are computed when null
+    const vec4* tangent;    // optional
+    const vec2* uv;
+    const vec2* uv2;
+    const uint32_t* color;  // RGBA8, optional
+    const uint8_t* wind;    // sway weight per vertex, optional
+    const uint32_t* index;
+    const AraMeshPart* part;
+};
+struct AraBounds {vec3 min,max;};
+ARA uint64_t ara_mesh_create(const AraMeshData* data);
+ARA void ara_kept(const char* ready,const char* fresh); // files with detail levels made earlier: one that came with the game or "", and one to write to
+ARA void ara_kept_save(); // the game has started: write what was new, and from here on keep only large meshes
+ARA void ara_mesh_replace(uint64_t mesh,const AraMeshData* data);
+ARA void ara_mesh_material(uint64_t mesh,int part,uint64_t material);
+ARA uint64_t ara_mesh_variant(uint64_t mesh,const uint64_t* swaps,int count); // the same triangles in other materials: pairs of old and new, old 0 for every part
+ARA void ara_mesh_dress(uint64_t mesh,uint64_t from,uint64_t to); // the same in place, for everything that shows this mesh
+// A copy whose surface can move. It shares the triangles, texture coordinates and levels of detail of the original.
+ARA uint64_t ara_mesh_own(uint64_t mesh);
+ARA void ara_mesh_shape(uint64_t mesh,const vec3* position,const vec3* normal); // as many as ara_mesh_read gives
+ARA void ara_mesh_bounds(uint64_t mesh,AraBounds* out);
+// Counts with null pointers first, then copy. Level 0 only.
+ARA void ara_mesh_read(uint64_t mesh,int* vertices,int* indices,vec3* position,vec3* normal,vec2* uv,uint32_t* index);
+ARA void ara_mesh_parts(uint64_t mesh,int* count,AraMeshPart* out);
+ARA void ara_mesh_impostor(uint64_t mesh,float distance);
+// A forest to the horizon: a copy of the mesh that keeps its own list of places, each x y z, turn in radians, size. Only flat pictures are drawn there,
+// from the impostor distance on. Whoever puts real ones near the camera uses the returned mesh, so the two take turns.
+struct AraPlace {vec3 at;float turn;float size;};
+ARA uint64_t ara_crowd(uint64_t mesh,float distance);
+ARA void ara_crowd_places(uint64_t crowd,int count,const AraPlace* places);
+ARA void ara_mesh_remove(uint64_t mesh);
+
+// ---- scene. Every id is an entity. World matrices are owned by the caller.
+struct AraObject {
+    vec4 color;             // multiplies the material
+    vec4 emissive;
+    vec4 rim;               // rgb strength, w falloff
+    float draw_distance;    // 0 = unlimited
+    float lod_bias;
+    float fade;             // 0 solid, 1 invisible, dithered
+    uint32_t flags;         // 1 hidden, 2 no shadow, 4 foreground (weapons), 8 hidden from reflections, 32 only shadows, 64 part of the sky
+    int stencil;
+};
+ARA uint64_t ara_object_create(uint64_t mesh);
+ARA void ara_object_set(uint64_t object,const AraObject* value);
+ARA void ara_object_mesh(uint64_t object,uint64_t mesh);
+ARA void ara_remove(uint64_t entity);
+// Many copies of one mesh at once, for forests and rubble. They never move.
+ARA void ara_scatter(uint64_t mesh,int count,const mat4* world,const AraObject* look,uint64_t* out);
+ARA void ara_remove_many(int count,const uint64_t* entities);
+ARA void ara_transforms(int count,const uint64_t* ids,const mat4* world);
+ARA void ara_transform_get(uint64_t entity,mat4* world);
+
+struct AraLight {
+    int type;               // 0 sun, 1 point, 2 spot, 3 rectangle
+    vec3 color;
+    float intensity,range;
+    float inner,outer;      // cone half angles in radians
+    float radius,width,height;
+    float volumetric;       // extra glow in fog
+    uint32_t flags;         // 1 shadows, 2 volumetric, 4 visible source, 8 lights clouds, 16 lens flare
+    uint32_t mask;          // projected texture for spots and rectangles
+};
+ARA uint64_t ara_light_create();
+ARA void ara_light_set(uint64_t light,const AraLight* value);
+
+struct AraDecal {
+    vec4 color;
+    float emissive,normal,slope,parallax;
+    vec4 uv;
+    uint32_t maps[4];       // base, normal, surface, height
+    uint32_t flags;         // 1 = the base map only supplies alpha
+};
+ARA uint64_t ara_decal_create();
+ARA void ara_decal_set(uint64_t decal,const AraDecal* value); // unit box, projects along local Z
+
+struct AraEmitter {
+    int max;
+    float rate,life,life_random,size,random;
+    float stretch_x,stretch_y,spin,motion_blur;
+    float mass,drag,bounce,color_random;
+    float fade_in,fade_out; // opacity peak as a fraction of life
+    vec3 velocity,gravity;
+    float normal_speed;     // speed along the emitting surface or outwards from the point
+    int shader;             // 0 soft, 1 distortion, 2 simple, 3 lit, 4 distortion lit
+    uint32_t flags;         // 1 collide with depth, 2 sort, 4 fluid, 8 volume, 16 blend sheet frames, 32 paused, 64 baked gas, 128 mirror half of them
+    float turn;             // random angle at birth, 1 = any
+    int columns,rows,frames;
+    float frame_rate;
+    uint64_t mesh;          // emit from this mesh, or 0
+    uint64_t material;
+};
+ARA uint64_t ara_emitter_create(const AraEmitter* value);
+ARA void ara_emitter_set(uint64_t emitter,const AraEmitter* value);
+ARA void ara_emitter_burst(uint64_t emitter,int count,const mat4* world,vec4 color);
+
+struct AraGrass {
+    int strands,segments,billboards,seed;
+    float length,width,stiffness,drag,gravity,random,uniformity,distance;
+    uint64_t mesh,material;
+    int atlas_columns,atlas_rows;
+    uint32_t flags;         // 1 = bend towards the camera
+};
+ARA uint64_t ara_grass_create(const AraGrass* value,const float* lengths,int count);
+ARA void ara_grass_set(uint64_t grass,const AraGrass* value,const float* lengths,int count);
+
+ARA uint64_t ara_probe_create(vec3 position,vec3 extent,int resolution,int realtime);
+ARA void ara_probe_refresh(uint64_t probe);
+ARA uint64_t ara_force_create(int kind,float strength,float range); // 0 point, 1 plane
+ARA uint64_t ara_collider_create(int shape,float radius,vec3 offset,vec3 tail); // 0 sphere, 1 capsule, 2 plane. For particles, grass and soft shadows
+
+struct AraRibbonPoint {vec3 position; float width; vec4 color;};
+// Drawn once in the coming frame. Points of one ribbon are consecutive.
+ARA void ara_ribbon(const AraRibbonPoint* points,int count,uint32_t texture,int additive,float soften,vec4 uv);
+ARA void ara_line(vec3 a,vec3 b,vec4 color,int depth);
+
+// ---- camera, sky and picture
+struct AraCamera {
+    vec3 position; quat rotation;
+    float fov;              // vertical, radians
+    float near_plane,far_plane;
+    float ortho;            // vertical size in metres, 0 = perspective
+    float focus,aperture;   // depth of field, aperture 0 disables
+    int cut;                // forget the previous frame after a teleport
+};
+ARA void ara_camera(const AraCamera* value);
+// A second camera that draws into an image: mirrors, monitors, maps, portals.
+struct AraEye {
+    uint32_t canvas;        // from ara_texture_canvas with hdr, 0 pauses it
+    vec3 position; quat rotation;
+    float fov,near_plane,far_plane,ortho;
+    vec4 window;            // left, right, bottom, top of the view at the near plane. All zero uses fov
+    float every;            // seconds between pictures, 0 draws one in every frame
+};
+ARA uint64_t ara_eye_create();
+ARA void ara_eye_set(uint64_t id,const AraEye* value);
+ARA void ara_project(int count,const vec3* world,vec3* screen); // pixels, z = distance ahead (negative behind)
+ARA void ara_unproject(vec2 pixel,vec3* origin,vec3* direction);
+
+struct AraWeather {
+    int sky;                // 0 colours, 1 physical atmosphere, 2 panorama
+    uint32_t panorama; float panorama_angle;
+    vec3 horizon,zenith,ambient;
+    float exposure,stars;
+    vec3 fog_color; int fog_tinted;
+    float fog_start,fog_density,fog_bottom,fog_top; int fog_height;
+    float haze;             // multiplies the aerosol part of the atmosphere
+    vec3 wind; float gust,gust_size;
+    int clouds;             // 0 none, 1 volumetric
+    float cloud_cover,cloud_type,cloud_height,cloud_thickness,cloud_density,cloud_speed,cloud_scale;
+    int cloud_shadows;
+    float rain; vec4 rain_color;
+    int ocean;
+    float sea_level,wave_height,wave_length,wave_chop,wave_speed;
+    vec4 water_color; vec3 water_extinction;
+    uint32_t grade;         // 256x16 colour lookup strip
+    float wetness,puddles,snow,ripples; // surface weathering, 0..1
+    vec4 flash;             // lightning in the clouds: direction from the camera, strength
+};
+ARA void ara_weather(const AraWeather* value);
+ARA void ara_globals(const vec4* values,int count); // Global(0..31) in surface functions
+ARA void ara_dry(const vec4* boxes,int count);       // spaces without sea, four rows each, up to 12
+ARA void ara_shallows(const vec4* water);             // the nearest water, two rows, see AraShallows in araSurface.hlsli. Null for none
+ARA int ara_ocean_height(int count,const vec3* at,vec3* surface);
+
+struct AraPicture {
+    float scale;            // internal resolution, 0.5..1
+    int upscale;            // 0 none, 1 FSR, 2 FSR2 temporal
+    int aa;                 // 0 off, 1 FXAA, 2 TAA, or MSAA sample count when above 2
+    int ao;                 // 0 off, 1 SSAO, 2 HBAO, 3 MSAO, 4 ray traced
+    float ao_strength,ao_range;
+    int reflections;        // 0 probes, 1 screen, 2 ray traced
+    int bounce;             // 0 sky and probes, 1 screen, 2 ray traced screen, 3 surfels, 4 DDGI
+    int shadows;            // 0 off, 1 maps, 2 ray traced
+    int shadow_size,contact_shadows;
+    int tonemap;            // 0 film, 1 ACES, 2 Uchimura, 3 none
+    float exposure,brightness,contrast,saturation;
+    int auto_exposure; float exposure_key,exposure_rate;
+    float bloom;            // strength, 0 disables
+    float motion_blur,sharpen,aberration,vignette,grain;
+    int light_shafts,volumetric,lens_flare,dither;
+    float shafts_strength;
+    float lod;              // cluster and mesh detail multiplier
+    vec4 outline;           // rgb, thickness in w
+    float gi_boost;
+    int vrs,occlusion;
+};
+ARA void ara_picture(const AraPicture* value);
+ARA int ara_ray_tracing();
+ARA uint64_t ara_pick(vec3 origin,vec3 direction,float distance,vec3* point,vec3* normal,float* hit);
+
+// ---- 2D. Pixels from the top left, colours are sRGB with straight alpha
+struct AraQuad {
+    vec4 rect;              // x, y, width, height
+    vec4 color,color2;      // top and bottom of a gradient
+    vec4 uv;                // image rectangle, or start angle, sweep, thickness for arcs
+    vec4 radius;            // corner radii: top left, top right, bottom right, bottom left
+    vec4 clip;              // x0, y0, x1, y1
+    float border,soft,angle; // outline width, edge blur in pixels, rotation in radians
+    uint32_t kind;          // 0 box, 1 image, 2 glyph, 3 arc, 4 line, 5 blurred scene behind the box, 6 outline of the highlighted objects
+    uint32_t texture;
+    uint32_t additive;
+    float pad0,pad1;
+};
+ARA void ara_highlight(const uint64_t* objects,int count); // objects that a quad of kind 6 outlines, until the next call
+ARA void ara_wireframe(int on);
+ARA int ara_image_small(const char* path,int side,uint8_t* rgba,int* width,int* height); // square preview of an image file, any thread
+ARA void ara_ui(const AraQuad* quads,int count);  // adds to this frame, null starts over
+ARA void ara_canvas(uint32_t texture,vec4 clear,const AraQuad* quads,int count); // replace what is on a canvas, before the next picture
+ARA uint32_t ara_font_load(const char* path);
+struct AraGlyph {float x,y,w,h,advance; vec4 uv; uint32_t texture;}; // offsets from the pen on the baseline
+ARA int ara_glyph(uint32_t font,float size,uint32_t codepoint,AraGlyph* out);
+ARA void ara_font_metrics(uint32_t font,float size,float* ascent,float* descent,float* line);
+ARA float ara_kerning(uint32_t font,float size,uint32_t left,uint32_t right);
+
+// ---- models: glTF, GLB, FBX and OBJ
+struct AraModelInfo {int nodes,meshes,materials,clips,bones,triangles; AraBounds bounds;};
+struct AraNode {int parent,mesh,skinned; vec3 position; quat rotation; vec3 scale;};
+// Reading a file runs on any thread, adding the result to the scene runs on the main thread.
+ARA int ara_model_parse(const char* path,float scale,uint32_t flags); // <0 on failure. 1 generate detail levels, 2 cluster detail, 4 keep full textures, 8 no textures and no clips, 16 clips after all
+ARA int ara_model_picture(const char* path,int side,uint8_t* rgba); // a small lit picture, for file browsers; safe on any thread
+ARA int ara_model_commit(int model); // 1 when it is ready to use
+ARA int ara_model_scaled(int model,float scale); // the same model at another size. Shares meshes and materials
+ARA void ara_model_info(int model,AraModelInfo* out);
+ARA const char* ara_model_node(int model,int index,AraNode* out);
+ARA const char* ara_model_material(int model,int index,uint64_t* material);
+ARA const char* ara_model_clip(int model,int index,float* seconds);
+ARA float ara_model_stride(int model,int clip); // ground speed in m/s at which the feet of a clip do not slide, 0 when they stay in place
+ARA uint64_t ara_model_mesh(int model,int index);
+ARA int ara_model_append(int model,const char* path); // add the clips of another file, matched by bone name
+ARA int ara_model_export(int model,const char* path); // write a parsed model as one GLB, without its images; needs no window with flags 8 | 16
+ARA uint64_t ara_instance_create(int model);     // a root entity, removed with ara_remove
+ARA uint64_t ara_instance_part(uint64_t instance,int node); // entity of a node
+ARA int ara_instance_objects(uint64_t instance,uint64_t* out,int max);
+ARA void ara_instance_dress(uint64_t instance,const uint64_t* swaps,int count); // the same for this copy of a model, replacing earlier calls
+ARA void ara_instance_local(uint64_t instance,int node,vec3 position,quat rotation,vec3 scale);
+ARA void ara_instance_node(uint64_t instance,int node,mat4* model_space); // current pose of a node relative to the root
+ARA void ara_instance_morph(uint64_t instance,const char* name,float weight);
+struct AraClipState {int clip; float time,weight; int additive; int mask;}; // mask: first bone of an upper-body layer, -1 = all
+// Blend up to 16 clips in order into the instance's skeleton. Later non-additive entries replace earlier ones by weight.
+ARA void ara_instance_pose(uint64_t instance,const AraClipState* clips,int count,vec3* root_motion);
+ARA void ara_instance_ik(uint64_t instance,int node,vec3 target,vec3 pole,vec4 turn,int exact,float weight); // target and pole in the world. Bends the two bones above the node, after the pose. The node itself is turned further by a quaternion, zero for none. exact: the quaternion is how it stands in the world
+ARA void ara_instance_turn(uint64_t instance,const int* nodes,const quat* rotations,int count,float weight); // mixes local rotations into the pose of this frame, for fingers
+ARA void ara_instance_look(uint64_t instance,int node,vec3 target,float weight,float limit);
+ARA void ara_instance_hide(uint64_t instance,int node,int hidden); // shrinks a bone and all that hangs on it to nothing
+struct AraHeld {int node; vec3 position; quat rotation;}; // relative to the root of the instance
+ARA void ara_instance_hold(uint64_t instance,const AraHeld* nodes,int count,float weight); // puts bones in places after the pose, for bodies that carry them. 0 nodes lets go
+struct AraBone {vec3 min,max; int points;}; // what a bone moves, in its own space
+ARA int ara_model_bones(int model,AraBone* out,int max);
+
+// ---- physics
+struct AraShape {
+    int kind;               // 0 box, 1 sphere, 2 capsule, 3 cylinder, 4 convex hull, 5 triangles, 6 heightfield
+    vec3 size;              // full box size, or x = radius and y = total height
+    vec3 offset; quat rotation;
+    uint64_t mesh;          // source for 4 and 5
+    const vec3* points; int count;          // or explicit points, row-major heights in y for 6
+    const uint32_t* index; int index_count;
+    vec3 scale;             // mesh scale, or cell size for 6
+    int material;           // returned by hits
+};
+struct AraBody {
+    vec3 position; quat rotation;
+    vec3 velocity,spin;
+    float mass;             // 0 = from volume
+    float friction,bounce,drag,spin_drag,gravity;
+    int motion;             // 0 static, 1 kinematic, 2 dynamic
+    int layer; uint32_t mask; // layer 0..31 collides where both masks allow it
+    uint32_t flags;         // 1 sensor, 2 continuous, 4 lock rotation, 8 never sleep, 16 start asleep, 32 planar, 64 report contacts
+    vec3 center;            // centre of mass offset
+    vec3 inertia;           // multiplier, 0 = 1
+    uint64_t user;
+};
+struct AraBodyState {uint32_t body; uint32_t asleep; uint64_t user; vec3 position; quat rotation; vec3 velocity,spin;};
+struct AraHit {uint32_t body; int material; uint64_t user; vec3 point,normal; float distance;};
+struct AraContact {uint32_t a,b; uint64_t user_a,user_b; vec3 point,normal; float speed,impulse; int phase,sensor;}; // 0 begin, 1 stay, 2 end. Normal points from a to b
+ARA void ara_physics_world(vec3 gravity,int substeps);
+ARA void ara_physics_step(float dt);
+ARA void ara_physics_reset();
+ARA uint32_t ara_body_create(const AraBody* body,const AraShape* shapes,int count);
+ARA void ara_body_remove(uint32_t body);
+ARA int ara_bodies_moved(const AraBodyState** out);  // awake movable bodies after the last step
+ARA void ara_body_get(uint32_t body,AraBodyState* out);
+ARA void ara_body_pose(uint32_t body,vec3 position,quat rotation,int wake);
+ARA void ara_body_follow(uint32_t body,vec3 position,quat rotation,float dt); // kinematic target with velocity
+ARA void ara_body_velocity(uint32_t body,vec3 velocity,vec3 spin);
+ARA void ara_body_push(uint32_t body,int mode,vec3 value,vec3 point); // 0 force, 1 force at point, 2 impulse, 3 impulse at point, 4 torque, 5 spin impulse
+ARA void ara_body_tune(uint32_t body,float friction,float bounce,float drag,float spin_drag,float gravity,float mass);
+ARA void ara_body_motion(uint32_t body,int motion,int layer,uint32_t mask,int enabled);
+ARA float ara_body_mass(uint32_t body,vec3* center,vec3* inverse_inertia);
+ARA int ara_contacts(const AraContact** out);
+ARA int ara_ray(vec3 origin,vec3 direction,float distance,uint32_t mask,uint32_t ignore,AraHit* out);
+ARA int ara_rays(int count,const vec3* origin,const vec3* direction,float distance,uint32_t mask,uint32_t ignore,AraHit* out);
+ARA int ara_ray_all(vec3 origin,vec3 direction,float distance,uint32_t mask,AraHit* out,int max);
+ARA int ara_sweep(const AraShape* shape,vec3 position,quat rotation,vec3 travel,uint32_t mask,uint32_t ignore,AraHit* out);
+ARA int ara_overlap(const AraShape* shape,vec3 position,quat rotation,uint32_t mask,uint32_t ignore,AraHit* out,int max);
+
+struct AraJoint {
+    int kind;               // 0 fixed, 1 ball, 2 hinge, 3 slider, 4 distance, 5 cone and twist
+    uint32_t a,b;           // b = 0 joins to the world
+    vec3 anchor,anchor_b;   // world space. anchor_b is used by 4
+    vec3 axis,normal;
+    float min,max;          // radians for 2, metres for 3 and 4
+    float swing,twist;
+    float frequency,damping; // soft limits
+    float motor_force;
+    float break_force;
+    float friction;         // newton metres that resist turning
+};
+ARA void ara_bodies_group(const uint32_t* bodies,int count); // parts of one thing: joined ones, and those that touch now, never collide
+ARA uint32_t ara_joint_create(const AraJoint* joint);
+ARA void ara_joint_motor(uint32_t joint,int mode,float target); // 0 off, 1 velocity, 2 position
+ARA float ara_joint_value(uint32_t joint);
+ARA void ara_joint_remove(uint32_t joint);
+ARA int ara_joints_broken(uint32_t* out,int max);
+
+struct AraCharacter {float radius,height,slope,step,mass,push; int layer; uint32_t mask; uint64_t user;};
+struct AraCharacterState {vec3 position,velocity,ground_normal,ground_velocity; int ground; uint32_t ground_body; uint64_t ground_user; int material;}; // ground: 0 air, 1 walkable, 2 too steep, 3 touching
+ARA uint32_t ara_character_create(const AraCharacter* value,vec3 position);
+ARA void ara_character_move(uint32_t character,vec3 velocity,float dt,AraCharacterState* out);
+ARA void ara_character_place(uint32_t character,vec3 position);
+ARA int ara_character_resize(uint32_t character,float height);
+ARA void ara_character_remove(uint32_t character);
+
+struct AraCloth {uint64_t mesh; mat4 world; const uint8_t* pinned; float mass,compliance,bend,damping,pressure,gravity; int layer; uint32_t mask; uint64_t user;};
+ARA uint32_t ara_cloth_create(const AraCloth* cloth,uint64_t* mesh_out);
+ARA void ara_cloth_pin(uint32_t cloth,int vertex,vec3 world);
+ARA void ara_cloth_wind(uint32_t cloth,vec3 wind);  // air speed in m/s, for one tick
+ARA void ara_cloth_sync();                      // copy simulated vertices into their meshes, once per frame
+
+// ---- audio
+struct AraVoice {
+    uint32_t sound; int bus; int loop; int spatial;
+    vec3 position,velocity;
+    float gain,pitch,range,near_range;
+    float lowpass;          // 0 open, 1 muffled
+    float reverb;
+    float pan;              // when not spatial
+    float start;            // seconds
+};
+ARA uint32_t ara_sound_load(const char* path);
+ARA uint32_t ara_sound_create(const float* samples,int frames,int channels,int rate);
+ARA float ara_sound_length(uint32_t sound);
+ARA uint32_t ara_voice_play(const AraVoice* voice);
+ARA void ara_voice_set(uint32_t id,const AraVoice* voice);
+ARA void ara_voice_stop(uint32_t id,float fade); // 0 stops everything
+ARA int ara_voice_active(uint32_t id);
+ARA void ara_bus(int bus,float gain,float lowpass);
+ARA void ara_listener(vec3 position,quat rotation,vec3 velocity);
+ARA void ara_reverb(float size,float damping,float wet);
+ARA void ara_audio_pause(int paused);
+ARA int ara_audio_render(float* stereo,int frames); // offscreen mix at 48 kHz for films and tests

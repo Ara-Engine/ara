@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The engine's command line. "ara help" lists what it does.
+exec python3 "$(dirname "$(readlink -f "$0")")/core/cli.py" "$@"

@@ -1,0 +1,1258 @@
+// Window, input, frame loop, scene objects, weather and picture settings.
+#include <iostream>
+#include "ara.hpp"
+#include <thread>
+#include "Utility/stb_image.h"
+#include "wiGraphicsDevice_Vulkan.h"
+#include <SDL.h>
+#include <SDL_syswm.h>
+#include <SDL_vulkan.h>
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#ifndef _WIN32
+#include <malloc.h>
+#endif
+using namespace wi::graphics;
+using namespace wi::scene;
+using namespace wi::enums;
+
+namespace ara {
+void forget_material(Entity id);
+void forget_shape(Entity id);
+std::string profile_text(float* gpu_ms);
+
+std::string error_text;
+static std::string log_text;
+static std::mutex log_lock;
+void log_line(const std::string& text,wi::backlog::LogLevel level) {wi::backlog::post(text,level);}
+void fail(const std::string& text) {error_text=text;wi::backlog::post(text,wi::backlog::LogLevel::Error);}
+
+Scene* scene;
+CameraComponent camera;
+int out_width,out_height;
+Rect frame;                     // where the 3D picture sits in the output
+static bool docked=false;       // the editor placed it, otherwise it fills the output
+float frame_dt=1/60.f;
+
+struct View final : wi::RenderPath3D {
+    bool cut=false;
+    float exposure_rate=1.2f;
+    int retake=0;           // frames until the probes look again, as they looked before everything had arrived
+    int settle=0;           // frames in which the exposure follows at once: after a cut, and while the light of a new level gathers
+    void ResizeBuffers() override {RenderPath3D::ResizeBuffers();cut=true;}
+};
+
+// Interop with the SDL window is the only platform code here.
+static wi::platform::window_type native_window(SDL_Window* w) {
+#ifdef _WIN32
+    SDL_SysWMinfo info;
+    SDL_VERSION(&info.version);
+    return SDL_GetWindowWMInfo(w,&info)?info.info.win.window:nullptr;
+#else
+    return w;
+#endif
+}
+
+static std::unique_ptr<GraphicsDevice_Vulkan> device;
+static std::unique_ptr<View> view;
+static SDL_Window* window;
+static SwapChain swap;
+static gpu::Texture final_image;
+static std::string dropped;
+static AraInput input;
+static SDL_GameController* pads[4];
+static AraPicture picture{};
+static bool picture_set=false;
+static AraCamera lens{};
+static Entity weather_entity;
+static std::vector<std::unique_ptr<wi::TrailRenderer>> ribbons,ribbons_drawn;
+static wi::Resource grade_lut;
+static uint32_t grade_id=~0u,panorama_id=~0u;
+static AraStats stats{};
+static Sampler default_sampler;
+static double elapsed_time;
+static size_t log_read;
+static std::vector<Entity> highlighted;
+static gpu::Texture highlight_mask;     // white where a highlighted object is visible
+constexpr uint8_t highlight_stencil=15;
+
+bool ray_tracing() {return device->CheckCapability(GraphicsDeviceCapability::RAYTRACING);}
+
+static void make_final() {
+    TextureDesc desc;
+    desc.width=uint32_t(out_width);desc.height=uint32_t(out_height);
+    desc.format=Format::R8G8B8A8_UNORM;
+    desc.bind_flags=BindFlag::RENDER_TARGET|BindFlag::SHADER_RESOURCE;
+    desc.layout=ResourceState::SHADER_RESOURCE;
+    device->CreateTexture(&desc,nullptr,&final_image);
+    device->SetName(&final_image,"ara_final");
+}
+
+static void make_swapchain(int w,int h,bool vsync) {
+    SwapChainDesc desc;
+    desc.allow_hdr=false;
+    desc.width=uint32_t(w);desc.height=uint32_t(h);
+    desc.buffer_count=3;
+    desc.vsync=vsync;
+    if (!device->CreateSwapChain(&desc,native_window(window),&swap)) fail("Cannot create the swapchain");
+}
+
+static void dock(int x,int y,int w,int h) {
+    w=std::max(16,w);h=std::max(16,h);
+    bool changed=w!=frame.right-frame.left || h!=frame.bottom-frame.top;
+    frame={x,y,x+w,y+h};
+    if (!changed) return;
+    device->WaitForGPU();
+    view->init(uint32_t(w),uint32_t(h));
+}
+static float frame_width() {return float(frame.right-frame.left);}
+static float frame_height() {return float(frame.bottom-frame.top);}
+
+static void resize(int w,int h) {
+    if (w<=0 || h<=0 || (w==out_width && h==out_height)) return;
+    device->WaitForGPU();
+    out_width=w;out_height=h;
+    make_final();
+    if (!docked) dock(0,0,w,h);
+}
+
+static void open_pads() {
+    for (auto& p:pads) if (p && !SDL_GameControllerGetAttached(p)) {SDL_GameControllerClose(p);p=nullptr;}
+    for (int i=0;i<SDL_NumJoysticks();++i) {
+        if (!SDL_IsGameController(i)) continue;
+        auto id=SDL_JoystickGetDeviceInstanceID(i);
+        bool open=false;
+        for (auto* p:pads) open|=p && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(p))==id;
+        if (open) continue;
+        for (auto& p:pads) if (!p) {p=SDL_GameControllerOpen(i);break;}
+    }
+}
+} // namespace ara
+using namespace ara;
+
+// ---- application
+ARA int ara_init(const AraInit* init) {
+    // Warnings and errors reach the game's log through ara_log_drain. The rest is only for the file.
+    std::cout.rdbuf(nullptr);std::clog.rdbuf(nullptr);std::cerr.rdbuf(nullptr);
+    wi::backlog::SetLogFile(init->log);
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS,"0");
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS,"permonitorv2");
+    uint32_t systems=SDL_INIT_EVENTS;
+    if (init->window) systems|=SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER;
+    if (SDL_Init(systems)) {fail(std::string("SDL: ")+SDL_GetError());return 1;}
+    out_width=init->width;out_height=init->height;
+    if (init->window) {
+        uint32_t flags=SDL_WINDOW_VULKAN|SDL_WINDOW_RESIZABLE|SDL_WINDOW_ALLOW_HIGHDPI;
+        if (init->fullscreen) flags|=SDL_WINDOW_FULLSCREEN_DESKTOP;
+        window=SDL_CreateWindow(init->title,SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,init->width,init->height,flags);
+        if (!window) {fail(std::string("Window: ")+SDL_GetError());return 1;}
+        SDL_Vulkan_GetDrawableSize(window,&out_width,&out_height);
+        open_pads();
+    }
+    device=std::make_unique<GraphicsDevice_Vulkan>(window?native_window(window):wi::platform::window_type{},
+        init->validate?ValidationMode::Enabled:ValidationMode::Disabled);
+    GetDevice()=device.get();
+    if (window) make_swapchain(out_width,out_height,init->vsync);
+    std::string shaders=init->shaders;
+    wi::renderer::SetShaderSourcePath(shaders+"/shaders/");
+    wi::renderer::SetShaderPath(shaders+"/spirv/");
+
+    wi::jobsystem::Initialize(~0u);
+    wi::physics::SetEnabled(false);
+    {
+        wi::jobsystem::context work;
+        wi::jobsystem::Execute(work,[](wi::jobsystem::JobArgs) {wi::renderer::Initialize();});
+        wi::texturehelper::Initialize();
+        wi::image::Initialize();
+        wi::gpusortlib::Initialize();
+        wi::GPUBVH::Initialize();
+        wi::jobsystem::Execute(work,[](wi::jobsystem::JobArgs) {wi::EmittedParticleSystem::Initialize();});
+        wi::jobsystem::Execute(work,[](wi::jobsystem::JobArgs) {wi::HairParticleSystem::Initialize();});
+        wi::jobsystem::Execute(work,[](wi::jobsystem::JobArgs) {wi::Ocean::Initialize();});
+        wi::jobsystem::Execute(work,[](wi::jobsystem::JobArgs) {wi::TrailRenderer::Initialize();});
+        wi::jobsystem::Wait(work);
+    }
+    init_ui();
+    scene=&wi::scene::GetScene();
+    init_materials();
+    view=std::make_unique<View>();
+    view->camera=&camera;
+    view->scene=scene;
+    default_sampler=*wi::renderer::GetSampler(SAMPLER_OBJECTSHADER);
+    make_final();
+    frame={0,0,out_width,out_height};
+    view->init(uint32_t(out_width),uint32_t(out_height));
+    view->Load();
+    view->Start();
+    weather_entity=wi::ecs::CreateEntity();
+    scene->weathers.Create(weather_entity);
+    make_plain_look();
+    wi::profiler::SetEnabled(true);
+    init_physics();
+    init_audio(init->audio);
+    while (wi::renderer::IsPipelineCreationActive()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    // The ray shaders load in the background. A frame drawn without them would leave wrong light behind in every history buffer.
+    while (wi::renderer::IsPipelineCreationActive()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    if (wi::renderer::GetShaderErrorCount()) {fail("Some shaders failed to compile");return 2;}
+    return 0;
+}
+
+ARA const char* ara_error() {return error_text.c_str();}
+
+ARA void ara_shutdown() {
+    if (!device) return;
+    shutdown_audio();
+    device->WaitForGPU();
+    shutdown_physics();
+    shutdown_models();
+    view->Stop();
+    scene->Clear();
+    view.reset();
+    wi::jobsystem::ShutDown();
+    for (auto& p:pads) if (p) SDL_GameControllerClose(p);
+    if (window) SDL_DestroyWindow(window);
+    SDL_Quit();
+    // Process exit releases the device. Global engine objects still refer to it.
+    device.release();
+}
+
+ARA const AraInput* ara_poll() {
+    std::memset(input.taps,0,sizeof input.taps);
+    input.mouse_taps=0;input.closed=0;
+    input.mouse_delta=input.wheel={};
+    input.text[0]=0;
+    input.width=out_width;input.height=out_height;
+    if (!window) {input.focused=1;return &input;}
+    static SDL_Event next;
+    static bool waiting=false; // the event that ended the last poll
+    SDL_Event e;
+    size_t typed=0;
+    auto take=[&] {
+        if (waiting) {e=next;waiting=false;return true;}
+        if (!SDL_PollEvent(&e)) return false;
+        // With a pointer, a click that comes with a move or right after another waits for the next frame, so that controls see each step.
+        bool button=e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP;
+        if (button && !SDL_GetRelativeMouseMode() && (input.mouse_taps || input.mouse_delta.x!=0 || input.mouse_delta.y!=0)) {next=e;waiting=true;return false;}
+        return true;
+    };
+    while (take()) switch (e.type) {
+    case SDL_QUIT: input.closed=1;break;
+    case SDL_KEYDOWN:
+        input.keys[e.key.keysym.scancode]=1;
+        if (!e.key.repeat) ++input.taps[e.key.keysym.scancode];
+        else if (e.key.keysym.scancode==SDL_SCANCODE_BACKSPACE || (e.key.keysym.scancode>=SDL_SCANCODE_RIGHT && e.key.keysym.scancode<=SDL_SCANCODE_UP))
+            ++input.taps[e.key.keysym.scancode];
+        break;
+    case SDL_KEYUP: input.keys[e.key.keysym.scancode]=0;break;
+    case SDL_TEXTINPUT: {
+        size_t n=std::strlen(e.text.text);
+        if (typed+n<sizeof input.text) {std::memcpy(input.text+typed,e.text.text,n+1);typed+=n;}
+        break;
+    }
+    case SDL_MOUSEMOTION: {
+        int w,h;
+        SDL_GetWindowSize(window,&w,&h);
+        float sx=float(out_width)/std::max(1,w),sy=float(out_height)/std::max(1,h);
+        input.mouse={e.motion.x*sx,e.motion.y*sy};
+        input.mouse_delta.x+=e.motion.xrel;input.mouse_delta.y+=e.motion.yrel;
+        break;
+    }
+    case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
+        static constexpr int order[]={0,0,2,1,3,4};
+        if (e.button.button>5) break;
+        uint32_t bit=1u<<order[e.button.button];
+        if (e.type==SDL_MOUSEBUTTONDOWN) {input.mouse_buttons|=bit;input.mouse_taps|=bit;}
+        else input.mouse_buttons&=~bit;
+        break;
+    }
+    case SDL_MOUSEWHEEL: input.wheel.x+=e.wheel.preciseX;input.wheel.y+=e.wheel.preciseY;break;
+    case SDL_DROPFILE: dropped+=std::string(e.drop.file)+"\n";SDL_free(e.drop.file);break;
+    case SDL_CONTROLLERDEVICEADDED: case SDL_CONTROLLERDEVICEREMOVED: open_pads();break;
+    case SDL_WINDOWEVENT:
+        if (e.window.event==SDL_WINDOWEVENT_FOCUS_LOST) {
+            std::memset(input.keys,0,sizeof input.keys);
+            input.mouse_buttons=0;
+        }
+        break;
+    default: break;
+    }
+    input.focused=(SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS)!=0;
+    for (int i=0;i<4;++i) {
+        auto& out=input.pads[i];
+        out={};
+        auto* p=pads[i];
+        if (!p) continue;
+        out.connected=1;
+        for (int b=0;b<SDL_CONTROLLER_BUTTON_MAX;++b)
+            if (SDL_GameControllerGetButton(p,SDL_GameControllerButton(b))) out.buttons|=1u<<b;
+        auto axis=[&](SDL_GameControllerAxis a) {return std::clamp(SDL_GameControllerGetAxis(p,a)/32767.f,-1.f,1.f);};
+        out.left={axis(SDL_CONTROLLER_AXIS_LEFTX),-axis(SDL_CONTROLLER_AXIS_LEFTY)};
+        out.right={axis(SDL_CONTROLLER_AXIS_RIGHTX),-axis(SDL_CONTROLLER_AXIS_RIGHTY)};
+        out.triggers={axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT),axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT)};
+    }
+    int w,h;
+    SDL_Vulkan_GetDrawableSize(window,&w,&h);
+    if (w>0 && h>0 && (w!=out_width || h!=out_height)) {
+        device->WaitForGPU();
+        make_swapchain(w,h,swap.desc.vsync);
+        resize(w,h);
+    }
+    input.width=out_width;input.height=out_height;
+    return &input;
+}
+
+ARA void ara_window(int width,int height,int fullscreen,int vsync) {
+    if (!window) {resize(width,height);return;}
+    SDL_SetWindowFullscreen(window,fullscreen?SDL_WINDOW_FULLSCREEN_DESKTOP:0);
+    if (!fullscreen && width>0) SDL_SetWindowSize(window,width,height);
+    if (bool(vsync)!=swap.desc.vsync) {device->WaitForGPU();make_swapchain(out_width,out_height,vsync);}
+}
+ARA void ara_viewport(int x,int y,int width,int height) {
+    docked=width>0 && height>0;
+    if (docked) dock(x,y,width,height); else dock(0,0,out_width,out_height);
+}
+ARA void ara_title(const char* title) {if (window) SDL_SetWindowTitle(window,title);}
+ARA void ara_icon(const uint8_t* rgba,int side) {
+    if (!window) return;
+    auto* s=SDL_CreateRGBSurfaceWithFormatFrom((void*)rgba,side,side,32,side*4,SDL_PIXELFORMAT_RGBA32);
+    SDL_SetWindowIcon(window,s);
+    SDL_FreeSurface(s);
+}
+ARA void ara_cursor(int captured,int visible) {
+    if (!window) return;
+    SDL_SetRelativeMouseMode(captured?SDL_TRUE:SDL_FALSE);
+    SDL_ShowCursor(visible && !captured?SDL_ENABLE:SDL_DISABLE);
+}
+ARA void ara_cursor_shape(int shape) {
+    static SDL_Cursor* made[7]={};
+    static constexpr SDL_SystemCursor kinds[7]={SDL_SYSTEM_CURSOR_ARROW,SDL_SYSTEM_CURSOR_IBEAM,SDL_SYSTEM_CURSOR_HAND,SDL_SYSTEM_CURSOR_SIZEWE,
+        SDL_SYSTEM_CURSOR_SIZENS,SDL_SYSTEM_CURSOR_SIZEALL,SDL_SYSTEM_CURSOR_CROSSHAIR};
+    if (!window) return;
+    shape=std::clamp(shape,0,6);
+    if (!made[shape]) made[shape]=SDL_CreateSystemCursor(kinds[shape]);
+    SDL_SetCursor(made[shape]);
+}
+ARA const char* ara_clipboard() {
+    static std::string text;
+    if (!window) return text.c_str();
+    char* t=SDL_GetClipboardText();
+    text=t?t:"";
+    SDL_free(t);
+    return text.c_str();
+}
+ARA void ara_clipboard_set(const char* text) {if (window) SDL_SetClipboardText(text);}
+ARA const char* ara_dropped() {
+    static std::string text;
+    text.swap(dropped);
+    dropped.clear();
+    return text.c_str();
+}
+ARA void ara_rumble(int pad,float low,float high,float seconds) {
+    if (pad>=0 && pad<4 && pads[pad])
+        SDL_GameControllerRumble(pads[pad],uint16_t(std::clamp(low,0.f,1.f)*65535),uint16_t(std::clamp(high,0.f,1.f)*65535),uint32_t(seconds*1000));
+}
+
+// ---- frame
+static void place_camera() {
+    auto r=XMLoadFloat4((const XMFLOAT4*)&lens.rotation);
+    if (XMVectorGetX(XMQuaternionLengthSq(r))<.5f) r=XMQuaternionIdentity();
+    camera.Eye=xm(lens.position);
+    XMStoreFloat3(&camera.At,XMVector3Rotate(XMVectorSet(0,0,1,0),r));
+    XMStoreFloat3(&camera.Up,XMVector3Rotate(XMVectorSet(0,1,0,0),r));
+    float w=frame_width(),h=frame_height();
+    float near_plane=std::max(.005f,lens.near_plane),far_plane=std::max(near_plane+1,lens.far_plane);
+    if (lens.ortho>0) camera.CreateOrtho(w,h,near_plane,far_plane,lens.ortho);
+    else camera.CreatePerspective(w,h,near_plane,far_plane,lens.fov>0?lens.fov:1.f);
+    camera.focal_length=std::max(.1f,lens.focus);
+    camera.aperture_size=lens.aperture;
+    if (view->getDepthOfFieldEnabled()!=(lens.aperture>0)) view->setDepthOfFieldEnabled(lens.aperture>0);
+    view->setDepthOfFieldStrength(lens.aperture>0?10.f:0.f);
+    camera.UpdateCamera();
+}
+
+// ---- cameras that draw into images
+static std::unordered_map<uint64_t,AraEye> eyes;
+ARA uint64_t ara_eye_create() {
+    auto e=wi::ecs::CreateEntity();
+    scene->cameras.Create(e);
+    return e;
+}
+ARA void ara_eye_set(uint64_t id,const AraEye* v) {
+    auto* c=scene->cameras.GetComponent(id);
+    auto* t=v->canvas?texture(v->canvas):nullptr;
+    if (!c) return;
+    eyes[id]=*v;
+    if (!t) {c->render_to_texture.resolution={0,0};return;}
+    auto r=XMLoadFloat4((const XMFLOAT4*)&v->rotation);
+    if (XMVectorGetX(XMQuaternionLengthSq(r))<.5f) r=XMQuaternionIdentity();
+    c->Eye=xm(v->position);
+    XMStoreFloat3(&c->At,XMVector3Rotate(XMVectorSet(0,0,1,0),r));
+    XMStoreFloat3(&c->Up,XMVector3Rotate(XMVectorSet(0,1,0,0),r));
+    float w=float(t->width),h=float(t->height),n=std::max(.005f,v->near_plane),f=std::max(n+1,v->far_plane);
+    c->SetCustomProjectionEnabled(false);
+    if (v->ortho>0) c->CreateOrtho(w,h,n,f,v->ortho);
+    else c->CreatePerspective(w,h,n,f,v->fov>0?v->fov:1.f);
+    if (v->window.y>v->window.x) {
+        c->SetCustomProjectionEnabled(true);
+        // Reverse depth: the near plane is at 1. Swapping the planes scales the window, so it is given at the far one.
+        float k=f/n;
+        XMStoreFloat4x4(&c->Projection,XMMatrixPerspectiveOffCenterLH(v->window.x*k,v->window.y*k,v->window.z*k,v->window.w*k,f,n));
+    }
+    c->UpdateCamera();
+    c->render_to_texture.resolution={uint32_t(t->width),uint32_t(t->height)};
+    c->render_to_texture.sample_count=4;
+    c->render_to_texture.update_interval=v->every;
+}
+// Keep what the extra cameras drew in images with a fixed name, which materials can hold on to.
+static void keep_eyes(CommandList cmd) {
+    for (auto& [id,eye]:eyes) {
+        auto* c=scene->cameras.GetComponent(id);
+        auto* t=texture(eye.canvas);
+        if (!c || !t || c->render_to_texture.time_accumulator!=0 || !c->render_to_texture.rendertarget_render.IsValid()) continue;
+        auto& from=c->render_to_texture.rendertarget_render;
+        auto& to=t->resource.GetTexture();
+        if (from.desc.width!=to.desc.width || from.desc.height!=to.desc.height || from.desc.mip_levels!=to.desc.mip_levels || from.desc.format!=to.desc.format) continue;
+        GPUBarrier before[]={GPUBarrier::Image(&from,from.desc.layout,ResourceState::COPY_SRC),GPUBarrier::Image(&to,to.desc.layout,ResourceState::COPY_DST)};
+        GPUBarrier after[]={GPUBarrier::Image(&from,ResourceState::COPY_SRC,from.desc.layout),GPUBarrier::Image(&to,ResourceState::COPY_DST,to.desc.layout)};
+        device->Barrier(before,2,cmd);
+        device->CopyResource(&to,&from,cmd);
+        device->Barrier(after,2,cmd);
+    }
+}
+
+// Defined in the engine's version of wiRenderer.cpp, see core/renderer.py
+namespace wi::graphics {bool LightRaysArrived();}
+namespace wi::renderer {
+void SetSurfaceFunction(int id,const char* name,const char* file,bool moves,bool keeps,bool glows);
+void ReloadSurfaceFunction(int id);
+int CookSurfaceFunctions();
+void SetSkyBeat(int beat);
+}
+ARA int ara_pending() {return wi::renderer::IsPipelineCreationActive();}
+ARA void ara_tidy() {
+#ifdef _WIN32
+    HeapCompact(GetProcessHeap(),0);
+#else
+    malloc_trim(0);
+#endif
+}
+ARA void ara_settle() {
+    view->cut=true;view->settle=40;scene->ddgi.ray_buffer={};
+    view->retake=30;
+}
+ARA void ara_surface(int id,const char* name,const char* file,int traits) {wi::renderer::SetSurfaceFunction(id,name,file,traits&1,traits&2,traits&4);}
+ARA int ara_cook() {return wi::renderer::CookSurfaceFunctions();}
+ARA void ara_surface_reload(int id) {wi::renderer::ReloadSurfaceFunction(id);keep_again(id);}
+
+static void draw_highlight(CommandList cmd) {
+    auto* depth=view->GetDepthStencil();
+    auto& size=depth->GetDesc();
+    if (size.sample_count>1) return;
+    if (!highlight_mask.IsValid() || highlight_mask.desc.width!=size.width || highlight_mask.desc.height!=size.height) {
+        TextureDesc desc;
+        desc.width=size.width;desc.height=size.height;
+        desc.format=Format::R8_UNORM;
+        desc.bind_flags=BindFlag::RENDER_TARGET|BindFlag::SHADER_RESOURCE;
+        desc.layout=ResourceState::SHADER_RESOURCE;
+        device->CreateTexture(&desc,nullptr,&highlight_mask);
+        device->SetName(&highlight_mask,"ara_highlight");
+    }
+    RenderPassImage targets[]={RenderPassImage::RenderTarget(&highlight_mask,RenderPassImage::LoadOp::CLEAR),RenderPassImage::DepthStencil(depth)};
+    device->RenderPassBegin(targets,arraysize(targets),cmd);
+    Viewport port;
+    port.width=float(size.width);port.height=float(size.height);
+    device->BindViewports(1,&port,cmd);
+    Rect all{0,0,int(size.width),int(size.height)};
+    device->BindScissorRects(1,&all,cmd);
+    wi::image::Params fx;
+    fx.enableFullScreen();
+    fx.stencilRefMode=wi::image::STENCILREFMODE_USER;
+    fx.stencilComp=wi::image::STENCILMODE_EQUAL;
+    fx.stencilRef=highlight_stencil;
+    wi::image::Draw(wi::texturehelper::getWhite(),fx,cmd);
+    device->RenderPassEnd(cmd);
+}
+
+struct Rain {float amount=0; vec3 speed{0,-8.5f,0}; uint32_t color=0;};
+static Rain rain;
+
+// Drops fall relative to the camera, so driving through rain makes it come at you.
+static void rain_pass(float dt,bool jumped) {
+    static XMFLOAT3 last;
+    static XMFLOAT3 moving{};
+    static double travel;
+    auto eye=camera.Eye;
+    if (jumped) moving={};
+    else if (dt>0) {
+        XMVECTOR v=XMVector3ClampLength((XMLoadFloat3(&eye)-XMLoadFloat3(&last))/dt,0,150);
+        XMStoreFloat3(&moving,XMVectorLerp(XMLoadFloat3(&moving),v,1-std::exp(-dt*20)));
+    }
+    last=eye;
+    auto& passes=view->custom_post_processes;
+    static Shader shader;
+    if (rain.amount<=0) {passes.clear();return;}
+    if (!shader.IsValid() && !wi::renderer::LoadShader(ShaderStage::CS,shader,"araRainCS.cso")) return;
+    if (passes.empty()) {
+        passes.resize(1);
+        passes[0].name="Rain";
+        passes[0].stage=wi::RenderPath3D::CustomPostprocess::Stage::BeforeTonemap;
+        passes[0].computeshader=shader;
+    }
+    XMFLOAT3 fall{rain.speed.x-moving.x,rain.speed.y-moving.y,rain.speed.z-moving.z};
+    travel=std::fmod(travel+dt*XMVectorGetX(XMVector3Length(XMLoadFloat3(&fall))),1126.4);
+    passes[0].params0={fall.x,fall.y,fall.z,float(travel)};
+    float color;
+    std::memcpy(&color,&rain.color,sizeof color);
+    passes[0].params1={rain.amount,float(std::fmod(elapsed_time,600.)),color,0};
+}
+
+ARA void ara_render(float dt) {
+    using Clock=std::chrono::steady_clock;
+    auto start=Clock::now();
+    auto since=[&] {return std::chrono::duration<float,std::milli>(Clock::now()-start).count();};
+    frame_dt=dt;
+    elapsed_time+=dt;
+    wi::renderer::SetGameSpeed(1);
+    wi::profiler::BeginFrame();
+    wi::eventhandler::FireEvent(wi::eventhandler::EVENT_THREAD_SAFE_POINT,0);
+    if (LightRaysArrived()) ara_settle(); // what was gathered without them is darkness
+    flush_meshes();
+    update_instances();
+    place_camera();
+    view->PreUpdate();
+    static wi::scene::CameraComponent drawn; // the game has already moved the camera, so the last picture's is kept here
+    if (!lens.cut && !view->cut) view->camera_previous=drawn;
+    globals.time=float(std::fmod(elapsed_time,3600.));
+    globals.dt=dt;
+    globals.eye=lv(camera.Eye);
+    globals.pixel=2*std::tan(camera.fov*.5f)/frame_height()/std::max(.1f,view->resolutionScale);
+    rain_pass(dt,lens.cut || view->cut);
+    view->setEyeAdaptionRate(view->settle>0 ? 1000.f : view->exposure_rate);
+    {
+        static int beat=0;
+        auto& flash=scene->weather.rain_color;
+        bool flashing=flash.x+flash.y+flash.z>0;
+        wi::renderer::SetSkyBeat(view->settle>0 || lens.cut || view->cut || flashing || view->retake>0 ? -1 : ++beat&0xffff);
+    }
+    if (view->settle>0) --view->settle;
+    if (view->retake>0 && --view->retake==0) for (size_t i=0;i<scene->probes.GetCount();++i) scene->probes[i].SetDirty();
+    if (lens.cut || view->cut) {
+        view->temporalAAResources.frame=0;
+        view->volumetriccloudResources.frame=0;
+        view->fsr2Resources.fsr2_constants.frameIndex=0;
+        view->cut=false;
+        lens.cut=0;
+        view->settle=std::max(view->settle,3);
+    }
+    {
+        auto cmd=device->BeginCommandList();
+        upload_textures(cmd);
+        upload_materials(cmd);
+        draw_canvases(cmd);
+    }
+    ribbons_drawn=std::move(ribbons);
+    ribbons.clear();
+    for (auto& r:ribbons_drawn) wi::renderer::DrawTrail(r.get());
+    view->Update(std::max(dt,1e-6f)); // the renderer takes no notice of new objects when no time passes at all
+    view->PostUpdate();
+    stats.update_ms=since();
+    view->PreRender();
+    view->Render();
+    view->PostRender();
+    drawn=camera;
+
+    auto cmd=device->BeginCommandList();
+    wi::renderer::ProcessDeferredTextureRequests(cmd);
+    keep_eyes(cmd);
+    wi::image::SetCanvas(*view);
+    auto blit=[&](const gpu::Texture& image,Rect to,wi::image::QUALITY quality) {
+        Viewport port;
+        port.top_left_x=float(to.left);port.top_left_y=float(to.top);
+        port.width=float(to.right-to.left);port.height=float(to.bottom-to.top);
+        device->BindViewports(1,&port,cmd);
+        device->BindScissorRects(1,&to,cmd);
+        wi::image::Params fx;
+        fx.blendFlag=BLENDMODE_OPAQUE;
+        fx.quality=quality;
+        fx.enableFullScreen();
+        wi::image::Draw(&image,fx,cmd);
+    };
+    {
+        auto range=wi::profiler::BeginRangeGPU("Interface",cmd);
+        if (!highlighted.empty()) draw_highlight(cmd);
+        GetDevice()->RenderPassBegin(&final_image,cmd);
+        blit(view->GetRenderResult3D(),frame,wi::image::QUALITY_LINEAR);
+        device->RenderPassEnd(cmd);
+        draw_ui(cmd,view->GetGUIBlurredBackground(),highlighted.empty()?nullptr:&highlight_mask);
+        wi::profiler::EndRange(range);
+    }
+    if (window) {
+        device->RenderPassBegin(&swap,cmd);
+        blit(final_image,{0,0,out_width,out_height},wi::image::QUALITY_NEAREST);
+        device->RenderPassEnd(cmd);
+    }
+    wi::profiler::EndFrame(cmd);
+    device->SubmitCommandLists();
+    wi::renderer::UpdateGPUSuballocator();
+    wi::resourcemanager::UpdateStreamingResources(dt);
+    clear_ui();
+    stats.render_ms=since()-stats.update_ms;
+    stats.cpu_ms=since();
+}
+
+ARA void ara_render_ui() {
+    auto cmd=device->BeginCommandList();
+    upload_textures(cmd);
+    wi::image::SetCanvas(*view);
+    draw_ui(cmd,nullptr,nullptr);
+    if (window) {
+        Viewport port;
+        port.width=float(out_width);port.height=float(out_height);
+        Rect all={0,0,out_width,out_height};
+        device->RenderPassBegin(&swap,cmd);
+        device->BindViewports(1,&port,cmd);
+        device->BindScissorRects(1,&all,cmd);
+        wi::image::Params fx;
+        fx.blendFlag=BLENDMODE_OPAQUE;
+        fx.enableFullScreen();
+        wi::image::Draw(&final_image,fx,cmd);
+        device->RenderPassEnd(cmd);
+    }
+    device->SubmitCommandLists();
+    clear_ui();
+}
+
+namespace ara {const gpu::Texture& target_image() {return final_image;}}
+
+// A small RGBA copy of an image file for previews. Safe on any thread.
+namespace ara {
+bool small_image(const uint8_t* file,size_t size,int side,bool fit,uint8_t* rgba,int* width,int* height) {
+    int w,h,n;
+    auto* pixels=stbi_load_from_memory(file,int(size),&w,&h,&n,4);
+    if (!pixels) return false;
+    *width=w;*height=h;
+    float sx=w/float(side),sy=h/float(side);
+    if (fit) sx=sy=std::max(sx,sy);
+    for (int y=0;y<side;++y) for (int x=0;x<side;++x) {
+        // Centred, average of the covered pixels
+        float left=(x-(side-w/sx)*.5f)*sx,top=(y-(side-h/sy)*.5f)*sy;
+        int x0=int(std::floor(left)),y0=int(std::floor(top)),x1=std::max(x0+1,int(left+sx)),y1=std::max(y0+1,int(top+sy));
+        uint32_t sum[4]={},count=0;
+        int skip=std::max(1,int(std::min(sx,sy)/4));
+        for (int j=std::max(0,y0);j<std::min(h,y1);j+=skip) for (int i=std::max(0,x0);i<std::min(w,x1);i+=skip,++count)
+            for (int c=0;c<4;++c) sum[c]+=pixels[(size_t(j)*w+i)*4+c];
+        for (int c=0;c<4;++c) rgba[(y*side+x)*4+c]=uint8_t(count?sum[c]/count:0);
+    }
+    stbi_image_free(pixels);
+    return true;
+}
+}
+ARA int ara_image_small(const char* path,int side,uint8_t* rgba,int* width,int* height) {
+    wi::vector<uint8_t> file;
+    return wi::helper::FileRead(path,file) && small_image(file.data(),file.size(),side,true,rgba,width,height);
+}
+
+ARA void ara_highlight(const uint64_t* objects,int count) {
+    for (auto id:highlighted) if (auto* o=scene->objects.GetComponent(id)) o->SetUserStencilRef(0);
+    highlighted.assign(objects,objects+count);
+    for (auto id:highlighted) if (auto* o=scene->objects.GetComponent(id)) o->SetUserStencilRef(highlight_stencil);
+}
+ARA void ara_wireframe(int on) {wi::renderer::SetWireframeMode(on?wi::renderer::WIREFRAME_OVERLAY:wi::renderer::WIREFRAME_DISABLED);}
+
+ARA int ara_capture(const char* path) {
+    device->WaitForGPU();
+    wi::vector<uint8_t> data;
+    if (!wi::helper::saveTextureToMemory(final_image,data)) return 0;
+    auto format=final_image.desc.format;
+    if (format==gpu::Format::R8G8B8A8_UNORM || format==gpu::Format::B8G8R8A8_UNORM) for (size_t i=3;i<data.size();i+=4) data[i]=255;
+    return wi::helper::saveTextureToFile(data,final_image.desc,path)?1:0;
+}
+
+ARA int ara_capture_buffer(const char* name,const char* path) {
+    std::string n=name;
+    const gpu::Texture* t=nullptr;
+    if (n=="hdr") t=&view->rtMain;
+    else if (n=="depth") t=&view->depthBuffer_Copy;
+    else if (n=="ao") t=&view->rtAO;
+    else if (n=="velocity") t=&view->rtVelocity;
+    else if (n=="gi") t=&view->rtSSGI;
+    else if (n=="shadow") t=&view->rtShadow;
+    else if (n=="reflections") t=&view->rtSSR;
+    if (!t || !t->IsValid()) {fail("No such buffer in this frame: "+n);return 0;}
+    device->WaitForGPU();
+    return wi::helper::saveTextureToFile(*t,path)?1:0;
+}
+
+ARA int ara_flaws(int* x,int* y) {
+    const auto& t=view->rtMain;
+    *x=*y=-1;
+    if (!t.IsValid() || t.desc.format!=gpu::Format::R16G16B16A16_FLOAT) return 0;
+    wi::vector<uint8_t> data;
+    device->WaitForGPU();
+    if (!wi::helper::saveTextureToMemory(t,data)) return 0;
+    auto* p=reinterpret_cast<const uint16_t*>(data.data());
+    int bad=0;
+    for (size_t i=0,n=size_t(t.desc.width)*t.desc.height;i<n;++i)
+        if (((p[i*4]&0x7c00)==0x7c00 || (p[i*4+1]&0x7c00)==0x7c00 || (p[i*4+2]&0x7c00)==0x7c00) && ++bad==1) {*x=int(i%t.desc.width);*y=int(i/t.desc.width);}
+    return bad;
+}
+
+ARA const uint8_t* ara_pixels(int* width,int* height) {
+    static wi::vector<uint8_t> data;
+    data.clear();
+    device->WaitForGPU();
+    *width=out_width;*height=out_height;
+    return wi::helper::saveTextureToMemory(final_image,data)?data.data():nullptr;
+}
+
+ARA void ara_stats(AraStats* out) {
+    stats.gpu_ms=0;
+    profile_text(&stats.gpu_ms);
+    stats.objects=int(view->visibility_main.visibleObjects.size());
+    stats.lights=int(view->visibility_main.visibleLights.size());
+    stats.bodies=active_bodies();
+    stats.voices=active_voices();
+    auto memory=device->GetMemoryUsage();
+    stats.vram=memory.usage;stats.vram_budget=memory.budget;
+    *out=stats;
+}
+ARA const char* ara_profile() {static std::string text;text=profile_text(nullptr);return text.c_str();}
+ARA int ara_adapter_shared() {return device->GetAdapterType()==AdapterType::IntegratedGpu;}
+ARA const char* ara_adapter() {static std::string n;n=device->GetAdapterName();return n.c_str();}
+ARA void ara_wait_gpu() {device->WaitForGPU();}
+ARA int ara_shader_errors() {return int(wi::renderer::GetShaderErrorCount());}
+ARA const char* ara_log_drain() {
+    std::scoped_lock hold(log_lock);
+    auto all=wi::backlog::getText();
+    log_text=all.size()>log_read?all.substr(log_read):std::string{};
+    log_read=all.size();
+    return log_text.c_str();
+}
+
+// ---- objects
+static Entity make_entity() {
+    auto e=wi::ecs::CreateEntity();
+    scene->transforms.Create(e);
+    scene->layers.Create(e);
+    return e;
+}
+
+ARA uint64_t ara_object_create(uint64_t mesh) {
+    auto e=make_entity();
+    scene->objects.Create(e).meshID=mesh;
+    return e;
+}
+// What has a negative size shows its mesh turned round, see turned_round. This remembers the mesh it was given.
+static std::unordered_map<uint64_t,uint64_t> inverted;
+void ara::set_mesh(uint64_t id,uint64_t mesh) {
+    auto* o=scene->objects.GetComponent(id);
+    if (!o) return;
+    if (auto it=inverted.find(id);it!=inverted.end()) {it->second=mesh;mesh=turned_round(mesh);}
+    o->meshID=mesh;o->lod=0;
+}
+void ara::face(uint64_t id,const XMFLOAT4X4& w) {
+    bool negative=w._11*(w._22*w._33-w._23*w._32)-w._12*(w._21*w._33-w._23*w._31)+w._13*(w._21*w._32-w._22*w._31)<0;
+    auto it=inverted.find(id);
+    if (negative==(it!=inverted.end())) return;
+    auto* o=scene->objects.GetComponent(id);
+    if (!o) return;
+    if (negative) {inverted[id]=o->meshID;o->meshID=turned_round(o->meshID);}
+    else {o->meshID=it->second;inverted.erase(it);}
+    o->lod=0;
+}
+ARA void ara_object_mesh(uint64_t id,uint64_t mesh) {set_mesh(id,mesh);}
+static float lod_shift;
+ARA void ara_object_set(uint64_t id,const AraObject* v) {
+    auto* o=scene->objects.GetComponent(id);
+    if (!o) return;
+    o->color=xm(v->color);
+    o->color.w*=1-std::clamp(v->fade,0.f,1.f);
+    o->emissiveColor=xm(v->emissive);
+    o->rimHighlightColor={v->rim.x,v->rim.y,v->rim.z,1};
+    o->rimHighlightFalloff=v->rim.w>0?v->rim.w:8;
+    o->draw_distance=v->draw_distance>0?v->draw_distance:std::numeric_limits<float>::max();
+    o->lod_bias=v->lod_bias+lod_shift;
+    o->SetRenderable(!(v->flags&1));
+    o->SetCastShadow(!(v->flags&2));
+    o->SetForeground(v->flags&4);
+    o->SetNotVisibleInReflections(v->flags&8);
+    o->SetWetmapEnabled(false); // AraWeather wets surfaces
+    o->SetNotVisibleInMainCamera(v->flags&32);
+    o->_flags=v->flags&64?o->_flags|1u<<29:o->_flags&~(1u<<29); // see sky_probe in renderer.py
+    o->SetUserStencilRef(uint8_t(v->stencil));
+}
+
+ARA void ara_remove(uint64_t id) {
+    if (!id) return;
+    if (scene->objects.Contains(id)) {inverted.erase(id);scene->Entity_Remove(id,false,false);return;} // order only matters for lights
+    forget_twin(id);
+    release_instance(id);
+    forget_material(id);
+    forget_shape(id);
+    eyes.erase(id);
+    scene->Entity_Remove(id,true,true);
+}
+ARA void ara_remove_many(int count,const uint64_t* ids) {
+    for (int i=0;i<count;++i) {inverted.erase(ids[i]);scene->objects.Remove(ids[i]);scene->transforms.Remove(ids[i]);scene->layers.Remove(ids[i]);}
+}
+ARA void ara_scatter(uint64_t mesh,int count,const mat4* world,const AraObject* look,uint64_t* out) {
+    for (int i=0;i<count;++i) {
+        out[i]=ara_object_create(mesh);
+        ara_object_set(out[i],look);
+        auto* t=scene->transforms.GetComponent(out[i]);
+        t->world=xm(world[i]);
+        t->SetDirty(false);
+        face(out[i],t->world);
+    }
+}
+
+ARA void ara_transforms(int count,const uint64_t* ids,const mat4* world) {
+    for (int i=0;i<count;++i) if (auto* t=scene->transforms.GetComponent(ids[i])) {
+        auto& w=t->world;
+        w=xm(world[i]);
+        t->SetDirty(false);
+        face(ids[i],w);
+        // The renderer's decals reach one unit to each side, ours are unit boxes
+        if (scene->decals.Contains(ids[i])) for (int r=0;r<3;++r) for (int c=0;c<3;++c) w.m[r][c]*=.5f;
+        if (scene->lights.Contains(ids[i])) { // the renderer's lights shine along -Y, everything here faces +Z
+            XMFLOAT4X4 m=w;
+            w._21=-m._31;w._22=-m._32;w._23=-m._33;
+            w._31=m._21;w._32=m._22;w._33=m._23;
+        }
+    }
+}
+ARA void ara_transform_get(uint64_t id,mat4* world) {
+    if (auto* t=scene->transforms.GetComponent(id)) std::memcpy(world,&t->world,sizeof *world);
+}
+
+// Clouds dim the sun and take its colour: what it is on a clear day, and the share that comes through now.
+struct Sun {float power;XMFLOAT3 color;};
+static std::unordered_map<uint64_t,Sun> suns;
+static float sun_share=1;
+static void veil(LightComponent& l,const Sun& sun) {
+    float grey=sun.color.x*.3f+sun.color.y*.55f+sun.color.z*.15f,k=(1-sun_share)*.9f;
+    l.color={wi::math::Lerp(sun.color.x,grey,k),wi::math::Lerp(sun.color.y,grey,k),wi::math::Lerp(sun.color.z,grey,k)};
+    l.intensity=sun.power*sun_share;
+}
+static void dim_suns(float share) {
+    sun_share=share;
+    for (auto& [id,sun]:suns) if (auto* l=scene->lights.GetComponent(id)) veil(*l,sun);
+}
+ARA uint64_t ara_light_create() {
+    auto e=make_entity();
+    scene->lights.Create(e);
+    return e;
+}
+ARA void ara_light_set(uint64_t id,const AraLight* v) {
+    auto* l=scene->lights.GetComponent(id);
+    if (!l) return;
+    static constexpr LightComponent::LightType types[]={LightComponent::DIRECTIONAL,LightComponent::POINT,LightComponent::SPOT,LightComponent::RECTANGLE};
+    l->type=types[std::clamp(v->type,0,3)];
+    l->color=xm(v->color);l->intensity=v->intensity;l->range=v->range;
+    l->innerConeAngle=v->inner;l->outerConeAngle=v->outer;
+    l->radius=v->radius;l->length=v->width;l->height=v->height;
+    l->volumetric_boost=v->volumetric;
+    l->SetCastShadow(v->flags&1);l->SetVolumetricsEnabled(v->flags&2);l->SetVisualizerEnabled(v->flags&4);l->SetVolumetricCloudsEnabled(v->flags&8);
+    if (l->type==LightComponent::DIRECTIONAL) { l->cascade_distances={10,40,150,700};veil(*l,suns[id]={v->intensity,l->color}); }
+    else suns.erase(id);
+    auto* m=scene->materials.GetComponent(id);
+    if (v->mask) {
+        if (!m) m=&scene->materials.Create(id);
+        if (auto* t=texture(v->mask)) m->textures[MaterialComponent::BASECOLORMAP].resource=t->resource;
+        m->SetDirty();
+    } else if (m) scene->materials.Remove(id);
+}
+
+ARA uint64_t ara_decal_create() {
+    auto e=make_entity();
+    scene->decals.Create(e);
+    scene->materials.Create(e);
+    return e;
+}
+ARA void ara_decal_set(uint64_t id,const AraDecal* v) {
+    auto* d=scene->decals.GetComponent(id);
+    auto* m=scene->materials.GetComponent(id);
+    if (!d || !m) return;
+    d->SetBaseColorOnlyAlpha(v->flags&1);
+    d->slopeBlendPower=v->slope;
+    m->baseColor=xm(v->color);
+    m->emissiveColor={v->color.x,v->color.y,v->color.z,v->emissive};
+    m->texMulAdd=xm(v->uv);
+    m->normalMapStrength=v->normal;
+    m->displacementMapping=v->parallax;
+    static constexpr int slot[]={MaterialComponent::BASECOLORMAP,MaterialComponent::NORMALMAP,MaterialComponent::SURFACEMAP,MaterialComponent::DISPLACEMENTMAP};
+    for (int i=0;i<4;++i) {auto* t=texture(v->maps[i]);m->textures[slot[i]].resource=t?t->resource:wi::Resource{};}
+    m->SetDirty();
+}
+
+// ---- particles and grass
+ARA uint64_t ara_emitter_create(const AraEmitter* v) {
+    auto e=make_entity();
+    auto& p=scene->emitters.Create(e);
+    p.SetMaxParticleCount(uint32_t(std::max(1,v->max)));
+    p.count=0;
+    scene->materials.Create(e);
+    ara_emitter_set(e,v);
+    return e;
+}
+ARA void ara_emitter_set(uint64_t id,const AraEmitter* v) {
+    auto* p=scene->emitters.GetComponent(id);
+    if (!p) return;
+    if (p->GetMaxParticleCount()!=uint32_t(v->max)) p->SetMaxParticleCount(uint32_t(std::max(1,v->max)));
+    p->count=v->rate;p->life=v->life;p->random_life=v->life_random;
+    p->size=v->size;p->random_factor=v->random;
+    p->scaleX=v->stretch_x;p->scaleY=v->stretch_y;p->rotation=v->spin;p->motionBlurAmount=v->motion_blur;
+    p->mass=v->mass;p->drag=v->drag;p->restitution=v->bounce;p->random_color=v->color_random;
+    if (p->opacityCurveControlPeakStart!=v->fade_in || p->opacityCurveControlPeakEnd!=v->fade_out) p->SetOpacityCurveControl(v->fade_in,v->fade_out);
+    p->velocity=xm(v->velocity);p->gravity=xm(v->gravity);p->normal_factor=v->normal_speed;
+    static constexpr wi::EmittedParticleSystem::PARTICLESHADERTYPE types[]={wi::EmittedParticleSystem::SOFT,wi::EmittedParticleSystem::SOFT_DISTORTION,
+        wi::EmittedParticleSystem::SIMPLE,wi::EmittedParticleSystem::SOFT_LIGHTING};
+    p->shaderType=types[std::clamp(v->shader,0,3)];
+    p->SetDepthCollisionEnabled(v->flags&1);p->SetSorted(v->flags&2);p->SetSPHEnabled(v->flags&4);
+    p->SetVolumeEnabled(v->flags&8);p->SetFrameBlendingEnabled(v->flags&16);p->SetPaused(v->flags&32);
+    p->framesX=uint32_t(std::max(1,v->columns));p->framesY=uint32_t(std::max(1,v->rows));
+    p->frameCount=uint32_t(std::max(1,v->frames));p->frameRate=v->frame_rate;
+    p->meshID=v->mesh;
+    if (auto* m=scene->materials.GetComponent(id)) {
+        copy_material(v->material,*m);
+        // Lit pictures without a relief are haze and get their light at the corners, see araHaze.hlsli.
+        bool haze=v->shader==3 && !(v->flags&64) && !m->textures[MaterialComponent::NORMALMAP].resource.IsValid();
+        m->userdata.w=(v->flags>>6&3)|(haze?4u:0)|uint32_t(std::clamp(v->turn,0.f,1.f)*255)<<8; // read by the particle shaders
+        m->shadingRate=haze || (v->flags&64) ? ShadingRate::RATE_2X2 : ShadingRate::RATE_1X1; // both are soft: nobody can see that four pixels share their light
+    }
+}
+ARA void ara_emitter_burst(uint64_t id,int count,const mat4* world,vec4 color) {
+    if (auto* p=scene->emitters.GetComponent(id)) p->Burst(count,xm(*world),wi::Color::fromFloat4(xm(color)));
+}
+
+static void apply_grass(Entity e,const AraGrass* v,const float* lengths,int count) {
+    auto* h=scene->hairs.GetComponent(e);
+    if (!h) return;
+    bool rebuild=h->strandCount!=uint32_t(v->strands) || h->segmentCount!=uint32_t(v->segments) || h->billboardCount!=uint32_t(v->billboards);
+    h->strandCount=uint32_t(v->strands);h->segmentCount=uint32_t(std::max(1,v->segments));h->billboardCount=uint32_t(std::max(1,v->billboards));
+    h->randomSeed=uint32_t(v->seed);h->length=v->length;h->width=v->width;h->stiffness=v->stiffness;h->drag=v->drag;
+    h->gravityPower=v->gravity;h->randomness=v->random;h->uniformity=v->uniformity;h->viewDistance=v->distance;h->meshID=v->mesh;
+    h->SetCameraBendEnabled(v->flags&1);
+    if (lengths) {h->vertex_lengths.assign(lengths,lengths+count);rebuild=true;}
+    h->atlas_rects.clear();
+    int columns=std::max(1,v->atlas_columns),rows=std::max(1,v->atlas_rows);
+    if (columns*rows>1) for (int y=0;y<rows;++y) for (int x=0;x<columns;++x) {
+        auto& r=h->atlas_rects.emplace_back();
+        r.texMulAdd={1.f/columns,1.f/rows,float(x)/columns,float(y)/rows};
+    }
+    if (rebuild) h->SetDirty();
+    if (auto* m=scene->materials.GetComponent(e)) copy_material(v->material,*m);
+}
+ARA uint64_t ara_grass_create(const AraGrass* v,const float* lengths,int count) {
+    flush_meshes();
+    auto e=make_entity();
+    scene->hairs.Create(e);
+    scene->materials.Create(e);
+    apply_grass(e,v,lengths,count);
+    return e;
+}
+ARA void ara_grass_set(uint64_t id,const AraGrass* v,const float* lengths,int count) {apply_grass(id,v,lengths,count);}
+
+ARA uint64_t ara_probe_create(vec3 position,vec3 extent,int resolution,int realtime) {
+    auto e=make_entity();
+    auto& t=*scene->transforms.GetComponent(e);
+    t.translation_local=xm(position);
+    t.scale_local=xm(extent); // half of the size
+    t.UpdateTransform();
+    auto& p=scene->probes.Create(e);
+    p.resolution=uint32_t(resolution);
+    p.SetRealTime(realtime);
+    p.SetMSAA(!realtime);
+    p.CreateRenderData();
+    return e;
+}
+ARA void ara_probe_refresh(uint64_t id) {if (auto* p=scene->probes.GetComponent(id)) p->SetDirty();}
+ARA uint64_t ara_force_create(int kind,float strength,float range) {
+    auto e=make_entity();
+    auto& f=scene->forces.Create(e);
+    f.type=kind?ForceFieldComponent::Type::Plane:ForceFieldComponent::Type::Point;
+    f.gravity=strength;f.range=range;
+    return e;
+}
+ARA uint64_t ara_collider_create(int shape,float radius,vec3 offset,vec3 tail) {
+    auto e=make_entity();
+    auto& c=scene->colliders.Create(e);
+    static constexpr ColliderComponent::Shape shapes[]={ColliderComponent::Shape::Sphere,ColliderComponent::Shape::Capsule,ColliderComponent::Shape::Plane};
+    c.shape=shapes[std::clamp(shape,0,2)];
+    c.radius=radius;c.offset=xm(offset);c.tail=xm(tail);
+    c.SetGPUEnabled(true);c.SetCPUEnabled(true);
+    return e;
+}
+
+ARA void ara_ribbon(const AraRibbonPoint* points,int count,uint32_t image,int additive,float soften,vec4 uv) {
+    if (count<2) return;
+    auto r=std::make_unique<wi::TrailRenderer>();
+    r->points.reserve(size_t(count));
+    // The curve through the points falls apart where two of them share a place, so the later one stands for both
+    for (int i=0;i<count;++i) {
+        const auto& p=points[i];
+        if (!r->points.empty()) {
+            const auto& q=r->points.back().position;
+            const float x=p.position.x-q.x,y=p.position.y-q.y,z=p.position.z-q.z,near_by=std::max(.002f,p.width*.02f);
+            if (x*x+y*y+z*z<near_by*near_by) {if (i==count-1&&r->points.size()>1) r->points.pop_back(); else continue;}
+        }
+        r->AddPoint(xm(p.position),p.width,xm(p.color));
+    }
+    if (r->points.size()<2) return;
+    r->subdivision=count>100?2:4;
+    r->blendMode=additive?BLENDMODE_ADDITIVE:BLENDMODE_ALPHA;
+    r->depth_soften=soften;
+    r->texMulAdd=xm(uv);
+    if (auto* t=texture(image)) r->texture=t->resource.GetTexture();
+    ribbons.push_back(std::move(r));
+}
+ARA void ara_line(vec3 a,vec3 b,vec4 color,int depth) {
+    wi::renderer::RenderableLine l;
+    l.start=xm(a);l.end=xm(b);l.color_start=l.color_end=xm(color);
+    wi::renderer::DrawLine(l,depth);
+}
+
+// ---- camera
+ARA void ara_camera(const AraCamera* v) {
+    int cut=lens.cut|v->cut;
+    lens=*v;
+    lens.cut=cut;
+    place_camera();
+}
+ARA void ara_project(int count,const vec3* world,vec3* screen) {
+    auto matrix=camera.GetViewProjection();
+    auto flat=camera.GetView();
+    for (int i=0;i<count;++i) {
+        auto p=XMVectorSet(world[i].x,world[i].y,world[i].z,1);
+        auto c=XMVector4Transform(p,matrix);
+        float w=XMVectorGetW(c),depth=XMVectorGetZ(XMVector4Transform(p,flat));
+        float d=std::abs(w)>1e-6f?1/w:0;
+        screen[i]={frame.left+(XMVectorGetX(c)*d*.5f+.5f)*frame_width(),frame.top+(.5f-XMVectorGetY(c)*d*.5f)*frame_height(),depth};
+    }
+}
+ARA void ara_unproject(vec2 pixel,vec3* origin,vec3* direction) {
+    float x=(pixel.x-frame.left)/frame_width()*2-1,y=1-(pixel.y-frame.top)/frame_height()*2;
+    auto inverse=camera.GetInvViewProjection();
+    auto a=XMVector3TransformCoord(XMVectorSet(x,y,1,1),inverse),b=XMVector3TransformCoord(XMVectorSet(x,y,.0001f,1),inverse);
+    XMFLOAT3 o,d;
+    XMStoreFloat3(&o,a);
+    XMStoreFloat3(&d,XMVector3Normalize(b-a));
+    *origin=lv(o);*direction=lv(d);
+}
+
+// ---- weather
+ARA void ara_weather(const AraWeather* v) {
+    auto& w=*scene->weathers.GetComponent(weather_entity);
+    w.SetRealisticSky(v->sky==1);
+    w.SetRealisticSkyAerialPerspective(v->sky==1);
+    w.SetRealisticSkyHighQuality(v->sky==1);
+    w.SetRealisticSkyReceiveShadow(false);
+    if (panorama_id!=(v->sky==2?v->panorama:0)) {
+        panorama_id=v->sky==2?v->panorama:0;
+        auto* t=texture(panorama_id);
+        w.skyMap=t?t->resource:wi::Resource{};
+        w.skyMapName=t?"panorama":"";
+    }
+    w.sky_rotation=v->panorama_angle;
+    w.horizon=xm(v->horizon);w.zenith=xm(v->zenith);w.ambient=xm(v->ambient);
+    w.skyExposure=v->exposure;w.stars=v->stars;
+    w.SetOverrideFogColor(v->fog_tinted);
+    if (v->fog_tinted) w.horizon=xm(v->fog_color);
+    w.fogStart=v->fog_start;w.fogDensity=v->fog_density;
+    w.SetHeightFog(v->fog_height);
+    w.fogHeightStart=v->fog_bottom;w.fogHeightEnd=v->fog_top;
+    AtmosphereParameters air;
+    float haze=std::max(0.f,v->haze);
+    for (auto* c:{&air.mieScattering,&air.mieExtinction,&air.mieAbsorption}) *c={c->x*haze,c->y*haze,c->z*haze};
+    // Under a closed cover the air below the clouds gets no sun, so it shines neither blue nor white.
+    float cover=v->clouds?std::clamp((v->cloud_cover-.78f)/.12f,0.f,1.f):0,lit=1-cover*.86f;cover=cover*cover*(3-2*cover);
+    w.rain_length=cover;w.rain_speed=v->cloud_density;w.rain_color=xm(v->flash); // for araDeck.hlsli, which draws the closed cover; the volumetric clouds dissolve into it
+    dim_suns(1-.7f*cover);
+    air.rayleighScattering={air.rayleighScattering.x*lit,air.rayleighScattering.y*(1-cover+cover*lit*.75f),air.rayleighScattering.z*(1-cover+cover*lit*.45f)};
+    air.mieScattering={air.mieScattering.x*lit,air.mieScattering.y*lit,air.mieScattering.z*lit};
+    w.atmosphereParameters=air;
+    w.windDirection=xm(v->wind);
+    w.windSpeed=std::max(.01f,std::sqrt(v->wind.x*v->wind.x+v->wind.y*v->wind.y+v->wind.z*v->wind.z));
+    w.windRandomness=v->gust;w.windWaveSize=v->gust_size;
+    bool shapes=v->clouds && cover<.999f;
+    w.SetVolumetricClouds(shapes);
+    w.SetVolumetricCloudsCastShadow(shapes && v->cloud_shadows);
+    w.SetVolumetricCloudsReceiveShadow(shapes && v->cloud_shadows);
+    if (v->clouds) {
+        VolumetricCloudParameters c;
+        c.cloudStartHeight=v->cloud_height;c.cloudThickness=v->cloud_thickness;
+        auto& l=c.layerFirst;
+        l.coverageAmount=1.6f;
+        l.coverageMinimum=v->cloud_cover*1.6f-.9f;
+        l.typeAmount=1;l.typeMinimum=v->cloud_type;
+        l.windSpeed=v->cloud_speed;l.coverageWindSpeed=v->cloud_speed*1.4f;
+        l.windAngle=l.coverageWindAngle=std::atan2(v->wind.z,v->wind.x);
+        l.weatherScale*=1/std::max(.05f,v->cloud_scale);
+        l.totalNoiseScale*=1/std::max(.05f,v->cloud_scale);
+        for (float* e:{&l.extinctionCoefficient.x,&l.extinctionCoefficient.y,&l.extinctionCoefficient.z}) *e*=v->cloud_density*(1-cover);
+        w.volumetricCloudParameters=c;
+    }
+    else w.volumetricCloudParameters={};
+    w.rain_amount=v->rain; // keeps the map of what is under a roof; the drops are drawn by araRainCS
+    rain={v->rain,{v->wind.x*.55f,-8.5f,v->wind.z*.55f},wi::Color::fromFloat4(xm(v->rain_color)).rgba};
+    auto old=w.oceanParameters;
+    auto& o=w.oceanParameters;
+    bool was=w.IsOceanEnabled();
+    w.SetOceanEnabled(v->ocean);
+    o.waterHeight=v->sea_level;
+    o.wave_amplitude=v->wave_height;o.patch_length=v->wave_length;o.choppy_scale=v->wave_chop;o.time_scale=v->wave_speed;
+    float speed=std::hypot(v->wind.x,v->wind.z);
+    o.wind_dir=speed>.01f?XMFLOAT2(v->wind.x/speed,v->wind.z/speed):XMFLOAT2(.8f,.6f);
+    o.waterColor=xm(v->water_color);
+    o.extinctionColor={1-v->water_extinction.x,1-v->water_extinction.y,1-v->water_extinction.z,1}; // the renderer takes what is left
+    // Only another length of waves or a wind from elsewhere needs a new sea. A wind that merely shifts leaves the waves as they run.
+    if (old.wind_dir.x*o.wind_dir.x+old.wind_dir.y*o.wind_dir.y>.94f && was) o.wind_dir=old.wind_dir;
+    bool changed=old.patch_length!=o.patch_length || old.wind_dir.x!=o.wind_dir.x || old.wind_dir.y!=o.wind_dir.y;
+    if (v->ocean && was && changed && scene->ocean.IsValid()) scene->ocean.Create(o);
+    if (grade_id!=v->grade) {
+        grade_id=v->grade;
+        auto* t=texture(grade_id);
+        w.colorGradingMap=t?t->resource:wi::Resource{};
+        w.colorGradingMapName=t?"grade":"";
+    }
+    w.rain_scale=float(surface_blocks()+1); // for araDry.hlsli
+    scene->weather=w;
+    globals.wetness=v->wetness;globals.puddles=v->puddles;globals.snow=v->snow;
+    globals.ripples=v->ripples;globals.rain=v->rain;globals.sea_level=v->sea_level;
+    globals.wind={v->wind.x,v->wind.y,v->wind.z,v->gust};
+}
+ARA void ara_globals(const vec4* values,int count) {std::memcpy(globals.user,values,sizeof(vec4)*size_t(std::clamp(count,0,32)));}
+ARA void ara_dry(const vec4* boxes,int count) {
+    count=std::clamp(count,0,12);uint32_t n=uint32_t(count);
+    std::memcpy(&globals.dry_count,&n,4);std::memcpy(globals.dry,boxes,sizeof(vec4)*4*size_t(count));
+}
+ARA void ara_shallows(const vec4* water) {
+    if (water) std::memcpy(globals.water,water,sizeof(vec4)*2);else globals.water[1]={};
+}
+ARA int ara_ocean_height(int count,const vec3* at,vec3* surface) {
+    if (!scene->weather.IsOceanEnabled() || !scene->ocean.IsValid()) return 0;
+    for (int i=0;i<count;++i) surface[i]=lv(scene->GetOceanPosAt(xm(at[i])));
+    return 1;
+}
+
+// ---- picture
+ARA int ara_ray_tracing() {return ray_tracing();}
+ARA void ara_picture(const AraPicture* p) {
+    AraPicture v=*p;
+    bool rt=ray_tracing();
+    if (!rt) {
+        if (v.reflections==2) v.reflections=1;
+        if (v.bounce==2 || v.bounce==4) v.bounce=1;
+        if (v.shadows==2) v.shadows=1;
+        if (v.ao==4) v.ao=3;
+    }
+    if (picture_set && !std::memcmp(&picture,&v,sizeof v)) return;
+    // Each switch below recreates render targets, so touch only what differs.
+    auto changed=[&](auto AraPicture::* field) {return !picture_set || picture.*field!=v.*field;};
+    auto toggled=[&](auto AraPicture::* field) {return !picture_set || (picture.*field>0)!=(v.*field>0);};
+    bool resolution=changed(&AraPicture::scale) || changed(&AraPicture::upscale);
+    bool rebuild=resolution || changed(&AraPicture::aa) || changed(&AraPicture::ao) || changed(&AraPicture::reflections)
+        || changed(&AraPicture::bounce) || changed(&AraPicture::shadows) || changed(&AraPicture::shadow_size);
+    if (rebuild) device->WaitForGPU();
+    if (resolution) {
+        view->init(0,0);
+        view->setFSREnabled(false);
+        if (view->getFSR2Enabled() && v.upscale!=2) {view->setFSR2Enabled(false);wi::renderer::ModifyObjectSampler(default_sampler.desc);}
+        view->resolutionScale=std::clamp(v.scale,.25f,1.f);
+        if (v.upscale==1) view->setFSREnabled(true);
+        if (v.upscale==2) {
+            view->setFSR2Enabled(true);
+            SamplerDesc sampler=default_sampler.desc;
+            sampler.mip_lod_bias=std::log2(std::max(.25f,v.scale))-1;
+            wi::renderer::ModifyObjectSampler(sampler);
+        }
+        view->init(uint32_t(frame_width()),uint32_t(frame_height()));
+    }
+    if (changed(&AraPicture::aa)) {
+        wi::renderer::SetTemporalAAEnabled(v.aa==2 && v.upscale!=2);
+        view->setFXAAEnabled(v.aa==1);
+        view->setMSAASampleCount(v.aa>2?uint32_t(v.aa):1);
+    }
+    if (changed(&AraPicture::ao)) {
+        static constexpr wi::RenderPath3D::AO modes[]={wi::RenderPath3D::AO_DISABLED,wi::RenderPath3D::AO_SSAO,wi::RenderPath3D::AO_HBAO,
+            wi::RenderPath3D::AO_MSAO,wi::RenderPath3D::AO_RTAO};
+        view->setAO(modes[std::clamp(v.ao,0,4)]);
+    }
+    view->setAOPower(v.ao_strength);
+    view->setAORange(v.ao_range);
+    if (changed(&AraPicture::reflections)) {
+        view->setRaytracedReflectionsEnabled(v.reflections==2);
+        view->setSSREnabled(v.reflections==1);
+    }
+    if (changed(&AraPicture::bounce)) {
+        view->setSSGIEnabled(v.bounce==1);
+        view->setRaytracedDiffuseEnabled(v.bounce==2);
+        wi::renderer::SetSurfelGIEnabled(v.bounce==3);
+        wi::renderer::SetDDGIEnabled(v.bounce==4);
+        wi::renderer::SetDDGIRayCount(128); // half of what the renderer starts with: twice as fast, and the pictures are as steady
+    }
+    wi::renderer::SetGIBoost(v.gi_boost>0?v.gi_boost:1);
+    if (changed(&AraPicture::shadows) || changed(&AraPicture::shadow_size)) {
+        view->setShadowsEnabled(v.shadows>0);
+        wi::renderer::SetShadowsEnabled(v.shadows>0);
+        wi::renderer::SetRaytracedShadowsEnabled(v.shadows==2);
+        wi::renderer::SetShadowProps2D(std::max(256,v.shadow_size));
+        wi::renderer::SetShadowPropsCube(std::max(128,v.shadow_size/4));
+    }
+    wi::renderer::SetScreenSpaceShadowsEnabled(v.contact_shadows);
+    static constexpr wi::renderer::Tonemap tones[]={wi::renderer::Tonemap::Reinhard,wi::renderer::Tonemap::ACES,
+        wi::renderer::Tonemap::Uchimura,wi::renderer::Tonemap::Clamp};
+    view->setTonemap(tones[std::clamp(v.tonemap,0,3)]);
+    view->setExposure(v.exposure);
+    view->setBrightness(v.brightness);
+    view->setContrast(v.contrast);
+    view->setSaturation(v.saturation);
+    if (toggled(&AraPicture::auto_exposure)) view->setEyeAdaptionEnabled(v.auto_exposure);
+    view->setEyeAdaptionKey(v.exposure_key);
+    view->exposure_rate=v.exposure_rate;
+    if (toggled(&AraPicture::bloom)) view->setBloomEnabled(v.bloom>0);
+    view->setBloomThreshold(v.bloom);
+    if (toggled(&AraPicture::motion_blur)) view->setMotionBlurEnabled(v.motion_blur>0);
+    view->setMotionBlurStrength(v.motion_blur);
+    view->setSharpenFilterEnabled(v.sharpen>0 && v.upscale==0); // both upscalers sharpen by themselves
+    view->setSharpenFilterAmount(v.sharpen);
+    view->setFSRSharpness(std::max(0.f,2-v.sharpen*4));
+    view->setFSR2Sharpness(std::clamp(v.sharpen,0.f,1.f));
+    if (toggled(&AraPicture::aberration)) view->setChromaticAberrationEnabled(v.aberration>0);
+    view->setChromaticAberrationAmount(v.aberration);
+    if (toggled(&AraPicture::light_shafts)) view->setLightShaftsEnabled(v.light_shafts);
+    view->setLightShaftsStrength(v.shafts_strength);
+    if (toggled(&AraPicture::volumetric)) view->setVolumeLightsEnabled(v.volumetric);
+    if (toggled(&AraPicture::lens_flare)) view->setLensFlareEnabled(v.lens_flare);
+    view->setDitherEnabled(v.dither);
+    view->setColorGradingEnabled(true);
+    if (!picture_set || (picture.outline.w>0)!=(v.outline.w>0)) view->setOutlineEnabled(v.outline.w>0);
+    view->setOutlineThickness(v.outline.w);
+    view->setOutlineColor({v.outline.x,v.outline.y,v.outline.z,1});
+    view->setOcclusionCullingEnabled(v.occlusion);
+    wi::renderer::SetOcclusionCullingEnabled(v.occlusion);
+    wi::renderer::SetVariableRateShadingClassification(v.vrs);
+    wi::renderer::SetClusterLODErrorThreshold(v.lod>0?1/v.lod:1);
+    float shift=-std::log2(std::max(.1f,v.lod)*std::max(.3f,frame_height()/1080));
+    if (shift!=lod_shift) {
+        for (size_t i=0;i<scene->objects.GetCount();++i) scene->objects[i].lod_bias+=shift-lod_shift;
+        lod_shift=shift;
+    }
+    if (rebuild) view->cut=true;
+    picture=v;
+    picture_set=true;
+}
+
+ARA uint64_t ara_pick(vec3 origin,vec3 direction,float distance,vec3* point,vec3* normal,float* hit) {
+    // The renderer also finds what is hidden: go on behind it
+    for (float from=0;from<distance;) {
+        auto r=wi::scene::Pick(wi::primitive::Ray(xm(origin),xm(direction),from,distance),FILTER_OPAQUE|FILTER_TRANSPARENT,~0u,*scene);
+        if (r.entity==wi::ecs::INVALID_ENTITY) return 0;
+        auto* o=scene->objects.GetComponent(r.entity);
+        if (o && (!o->IsRenderable() || o->IsNotVisibleInMainCamera())) {from=r.distance+1e-4f*std::max(1.f,r.distance);continue;}
+        *point=lv(r.position);*normal=lv(r.normal);*hit=r.distance;
+        return r.entity;
+    }
+    return 0;
+}

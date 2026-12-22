@@ -1,0 +1,54 @@
+<Project>
+  <!-- Everything a game project needs. A game's .csproj only imports this file:
+       <Project><Import Project="path/to/core/Game.props" /></Project> -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildProjectDirectory)/.ara/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Optimize>true</Optimize>
+    <DebugType>portable</DebugType>
+    <TieredPGO>true</TieredPGO>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AraRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</AraRoot>
+    <AraEngine Condition="'$(AraEngine)' == ''">$(AraRoot)out/core/engine</AraEngine>
+    <AraOutput Condition="'$(AraOutput)' == ''">$(MSBuildProjectDirectory)/.ara/bin/</AraOutput>
+    <OutputPath>$(AraOutput)</OutputPath>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573;CS1587</NoWarn>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
+  <!-- ara pack -->
+  <PropertyGroup Condition="'$(AraPack)' != ''">
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <OutputType Condition="'$(AraPack)' == 'windows'">WinExe</OutputType>
+    <ApplicationIcon Condition="'$(AraIcon)' != ''">$(AraIcon)</ApplicationIcon>
+  </PropertyGroup>
+  <!-- Hot code is optimised as soon as it is known, instead of after start-up has gone quiet. Levels are made in that time. -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountingDelayMs" Value="0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="**/*.cs" Exclude=".ara/**;bin/**;obj/**" />
+    <Using Include="Ara" />
+    <Using Include="System.Numerics" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Ara/Ara.csproj" />
+    <AssemblyMetadata Include="AraEngine" Value="$(AraEngine)" />
+    <AssemblyMetadata Include="AraProject" Value="$(MSBuildProjectDirectory)" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

@@ -1,0 +1,146 @@
+{
+  "Models/Barrel_01": {
+    "from": "https://polyhaven.com/a/Barrel_01",
+    "by": [
+      "Jorge Camacho"
+    ],
+    "licence": "CC0"
+  },
+  "Models/barrel_03": {
+    "from": "https://polyhaven.com/a/barrel_03",
+    "by": [
+      "Serhii Khromov"
+    ],
+    "licence": "CC0"
+  },
+  "Models/cement_bag": {
+    "from": "https://polyhaven.com/a/cement_bag",
+    "by": [
+      "PierreB3D"
+    ],
+    "licence": "CC0"
+  },
+  "Models/concrete_road_barrier": {
+    "from": "https://polyhaven.com/a/concrete_road_barrier",
+    "by": [
+      "Amal Kumar"
+    ],
+    "licence": "CC0"
+  },
+  "Models/covered_car": {
+    "from": "https://polyhaven.com/a/covered_car",
+    "by": [
+      "MP"
+    ],
+    "licence": "CC0"
+  },
+  "Models/exterior_aircon_unit": {
+    "from": "https://polyhaven.com/a/exterior_aircon_unit",
+    "by": [
+      "Monsta3D"
+    ],
+    "licence": "CC0"
+  },
+  "Models/medical_box": {
+    "from": "https://polyhaven.com/a/medical_box",
+    "by": [
+      "Ulan Cabanilla"
+    ],
+    "licence": "CC0"
+  },
+  "Models/metal_jerrycan_green": {
+    "from": "https://polyhaven.com/a/metal_jerrycan_green",
+    "by": [
+      "Ulan Cabanilla"
+    ],
+    "licence": "CC0"
+  },
+  "Models/metal_office_desk": {
+    "from": "https://polyhaven.com/a/metal_office_desk",
+    "by": [
+      "Ulan Cabanilla"
+    ],
+    "licence": "CC0"
+  },
+  "Models/namaqualand_boulder_02": {
+    "from": "https://polyhaven.com/a/namaqualand_boulder_02",
+    "by": [
+      "Greg Zaal",
+      "Rico Cilliers"
+    ],
+    "licence": "CC0"
+  },
+  "Models/namaqualand_boulder_05": {
+    "from": "https://polyhaven.com/a/namaqualand_boulder_05",
+    "by": [
+      "Dario Barresi",
+      "Jenelle van Heerden"
+    ],
+    "licence": "CC0"
+  },
+  "Models/namaqualand_cliff_02": {
+    "from": "https://polyhaven.com/a/namaqualand_cliff_02",
+    "by": [
+      "Dario Barresi",
+      "Rico Cilliers"
+    ],
+    "licence": "CC0"
+  },
+  "Models/old_military_crate": {
+    "from": "https://polyhaven.com/a/old_military_crate",
+    "by": [
+      "Jack Mava"
+    ],
+    "licence": "CC0"
+  },
+  "Models/old_tyre": {
+    "from": "https://polyhaven.com/a/old_tyre",
+    "by": [
+      "MP"
+    ],
+    "licence": "CC0"
+  },
+  "Models/portable_generator": {
+    "from": "https://polyhaven.com/a/portable_generator",
+    "by": [
+      "James Ray Cock"
+    ],
+    "licence": "CC0"
+  },
+  "Models/power_box_01": {
+    "from": "https://polyhaven.com/a/power_box_01",
+    "by": [
+      "Rico Cilliers",
+      "Yann Kervran"
+    ],
+    "licence": "CC0"
+  },
+  "Models/security_light": {
+    "from": "https://polyhaven.com/a/security_light",
+    "by": [
+      "Maximilian Schuster"
+    ],
+    "licence": "CC0"
+  },
+  "Models/utility_box_01": {
+    "from": "https://polyhaven.com/a/utility_box_01",
+    "by": [
+      "James Ray Cock"
+    ],
+    "licence": "CC0"
+  },
+  "Models/vintage_radio_transceiver": {
+    "from": "https://polyhaven.com/a/vintage_radio_transceiver",
+    "by": [
+      "Mateusz Sadek"
+    ],
+    "licence": "CC0"
+  },
+  "Models/wooden_military_crate": {
+    "from": "https://polyhaven.com/a/wooden_military_crate",
+    "by": [
+      "Prabhjinder Singh"
+    ],
+    "licence": "CC0"
+  }
+}

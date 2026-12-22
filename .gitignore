@@ -1,0 +1,6 @@
+/.tools/
+/.local/
+/out/
+**/__pycache__/
+.ara/
+log.txt

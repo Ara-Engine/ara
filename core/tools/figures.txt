@@ -1,0 +1,127 @@
+business_female_01 black suit trousers short hair office
+business_female_02 red jacket glasses office teacher
+business_female_03 brown suit skirt office
+business_female_04 black striped suit office
+business_male_01 black suit red tie office
+business_male_02 dark suit tie office
+business_male_03 dark suit green tie office
+business_male_04 waistcoat grey bald barkeeper
+business_male_05 dark suit purple shirt
+business_male_06 white shirt black trousers waiter
+business_male_07 white shirt tie jeans office
+chef_female_01 cook kitchen white apron hat
+construction_female_01 builder yellow vest helmet
+construction_male_01 plaid shirt tool belt visor helmet carpenter
+construction_male_02 blue overall helmet old builder
+construction_male_03 blue overall tool belt helmet builder
+construction_male_04 blue dungarees tool belt helmet builder
+construction_male_05 blue overall helmet builder mechanic
+construction_male_06 blue overall tool belt helmet builder
+construction_male_07 orange vest helmet builder road
+construction_male_08 yellow vest helmet builder
+delivery_male_01 beard woollen hat red plaid shirt boots lumberjack
+female_adult_01 pink shirt jeans ponytail
+female_adult_02 white pullover denim skirt
+female_adult_03 purple top black trousers
+female_adult_04 leather jacket cargo trousers boots explorer adventurer
+female_adult_05 pink jacket jeans
+female_adult_06 white headscarf long brown dress
+female_adult_07 brown jacket jeans boots
+female_adult_08 grey shirt jeans long hair
+female_adult_09 long cardigan black trousers
+female_adult_10 black abaya robe
+female_adult_11 brown knitted dress boots
+female_adult_12 black hoodie shorts ponytail
+female_adult_13 waistcoat jeans short blond hair
+female_adult_14 beige cardigan black trousers
+female_adult_15 blue shirt black skirt boots
+female_adult_16 blue burqa robe
+female_adult_17 green shirt pale jeans
+female_child_01 girl child pink shirt jeans
+female_child_02 girl child headscarf green dress
+female_party_01 white top shorts boots blond
+female_party_02 patterned top black skirt curly hair
+fire_female_01 firefighter brown breathing mask helmet
+fire_female_02 firefighter yellow breathing mask helmet
+fire_female_03 firefighter dark breathing mask helmet
+fire_male_01 firefighter dark yellow helmet
+fire_male_02 firefighter yellow visor
+fire_male_03 firefighter brown white helmet
+fire_male_04 firefighter brown breathing mask
+fire_male_05 firefighter dark visor
+fire_male_06 firefighter brown leather helmet
+fire_male_07 firefighter dark breathing mask yellow helmet
+gardener_male_01 brown jacket yellow rubber boots beard farmer
+male_adult_01 striped polo shirt shorts
+male_adult_02 beige pullover dark trousers
+male_adult_03 tweed jacket grey hair old gentleman
+male_adult_04 leather jacket curly hair beard
+male_adult_05 beige vest beard hunter fisher
+male_adult_06 red shirt jeans
+male_adult_07 dark jacket jeans
+male_adult_08 pale blue shirt black trousers
+male_adult_09 black shirt jeans ponytail
+male_adult_10 red tracksuit jacket
+male_adult_11 dark short sleeved shirt jeans
+male_adult_12 denim jacket jeans
+male_adult_13 argyle sweater jeans
+male_adult_14 grey shirt beige trousers belt
+male_adult_15 white shalwar kameez cap beard sandals
+male_adult_16 blue shirt jeans blond
+male_adult_17 blue white sports jacket jeans
+male_adult_18 grey hoodie hood up
+male_adult_19 white thobe robe red headscarf beard sandals
+male_adult_20 brown hoodie jeans
+male_adult_21 white thobe robe red headscarf
+male_child_01 boy child blue pullover jeans
+male_child_02 boy child orange shirt shorts glasses
+medical_female_01 nurse white
+medical_female_02 doctor white coat stethoscope
+medical_female_03 paramedic blue
+medical_male_01 doctor white coat scientist
+medical_male_02 paramedic blue
+medical_male_03 doctor white coat stethoscope old scientist
+medical_male_04 surgeon green mask
+medical_male_05 surgeon blue apron mask
+military_female_01 soldier camouflage helmet vest
+military_female_02 soldier camouflage helmet vest
+military_male_01 soldier camouflage helmet vest goggles
+military_male_02 soldier camouflage cap officer
+military_male_03 soldier camouflage helmet vest glasses
+military_male_04 soldier camouflage helmet vest night vision
+military_male_05 soldier camouflage cap
+military_male_06 soldier camouflage cap
+pilot_female_01 captain white shirt cap ship
+pilot_female_02 captain white shirt cap ship
+pilot_male_01 airline black uniform cap
+pilot_male_02 airline captain black uniform cap
+pilot_male_03 captain white shirt cap ship
+police_female_01 riot police armour visor helmet
+police_male_01 blue uniform cap
+police_male_02 swat black mask helmet armour
+police_male_03 black uniform cap british
+police_male_04 black uniform red beret
+police_male_05 navy white uniform cap
+police_male_06 police vest jeans detective
+police_male_07 police vest tie detective
+security_female_01 black uniform cap
+security_male_01 grey uniform cap tie sheriff
+sports_female_01 bikini swimmer beach
+sports_female_02 grey top runner climber
+sports_male_01 swimmer trunks bare chest beach
+sports_male_02 football soccer player
+sports_male_03 football soccer player dreadlocks
+sports_male_04 runner tank top shorts
+wood_male_01 denim shirt cap jeans trucker lumberjack
+bull_brown_01 animal cattle farm horns
+camel_onehump_01 animal desert dromedary
+camel_twohump_01 animal desert
+cow_black_01 animal cattle farm
+cow_brown_01 animal cattle farm
+dog_beagle_01 animal pet
+donkey_grey_01 animal farm
+goat_white_01 animal farm
+horse_brown_01 animal wild
+horse_lightbrown_01 animal wild
+horse_lightbrown_saddle_01 animal riding
+pig_pink_01 animal farm
