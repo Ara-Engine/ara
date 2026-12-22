@@ -32,7 +32,7 @@ static unsafe class Stage
         if (Studio.OwnCamera) { World.EditorCamera = Send; Fly(); } else { World.EditorCamera = null; Studio.Flying = false; cut = true; }
         App.Capture();
     }
-    static void Send() { Camera.Send(At, Turn, Fov, .05f, 20000, Flat, 10, 0, cut); cut = false; }
+    static void Send() { if (Timeline.Lens is { } l) { Camera.Send(l.At, l.Turn, l.Fov, .05f, 20000, 0, l.Focus, l.Aperture, l.Shot != shot); shot = l.Shot; cut = true; return; } shot = -1; Camera.Send(At, Turn, Fov, .05f, 20000, Flat, 10, 0, cut); cut = false; }
     static void Fly()
     {
         float dt = App.FrameStep;
@@ -70,7 +70,7 @@ static unsafe class Stage
             if (Vector3.Distance(At, g.at) < .002f * g.away && MathF.Abs(Pitch - g.pitch) < .02f) Goal = null;
         }
     }
-    static Vector3 drift;
+    static Vector3 drift; static int shot = -1;
     static (Vector3 at, float yaw, float pitch, float away)? Goal;
     static float PerPixel(float distance) => (Flat > 0 ? Flat : 2 * distance * MathF.Tan(Fov * .5f * Maths.Degrees)) / MathF.Max(1, View.H * Studio.Zoom);
     /// <summary>World length of some editor units at a point.</summary>
@@ -147,7 +147,7 @@ static unsafe class Stage
             if (Studio.State.Grid) Grid();
             Guides();
             Ui.Highlight(r, Skin.Accent, 1.6f);
-            Labels(r);
+            Labels(r); Timeline.Guide(r);
         }
         bool busy = own && Toolbar(r);
         if (!own) { PlayFrame(r); return; }

@@ -12,6 +12,7 @@ static class History
     public static bool Dirty => Now != saved;
     public static string? Next => done.Count > 0 ? done[^1].Label : null;
     public static string? Again => undone.Count > 0 ? undone[^1].Label : null;
+    public static int Count => done.Count;
     public static void Saved() => saved = Now;
     public static void Clear() { done.Clear(); undone.Clear(); saved = 0; }
     /// <summary>A drag of the mouse counts as one step. Call when the button goes up.</summary>

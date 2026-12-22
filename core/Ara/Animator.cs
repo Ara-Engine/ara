@@ -129,15 +129,16 @@ public sealed unsafe class Animator : Component
     (Vector3, float) Way(in Playing p, double before, bool loop) { Vector3 m; float length = Model!.Clips[p.clip].Seconds; float turn = Native.ara_model_travel(Model!.Id, p.clip, loop ? 1 : 0, loop ? (float)before : (float)Math.Min(before, length), loop ? (float)p.time : (float)Math.Min(p.time, length), &m); return (m, turn); }
     static float Wrap(double t, float length, bool loop) => length <= 0 ? 0 : loop ? (float)(t >= 0 ? t % length : length + t % length) : (float)Math.Clamp(t, 0, length);
 
-    /// <summary>Set by a film: it shows these clips in the next frame instead of its own.</summary>
-    internal readonly List<(int clip, float time, float weight)> Shown = [];
+    /// <summary>Set by a film: it shows these clips in the next frame, over its own as far as they leave room.</summary>
+    internal readonly List<(int clip, float time, float weight, float[]? bones, int path)> Shown = [];
+    /// <summary>Show them now, while nothing plays. The pose of the model itself when there are none.</summary>
+    internal void Show() { if (Model == null || Root == 0) return; var f = new Frames(stackalloc AraClipState[16]); foreach (var (clip, time, weight, bones, path) in Shown) f.Add(clip, time, weight, bones, path: path); Shown.Clear(); fixed (AraClipState* s = f.List) Native.ara_instance_pose(Root, s, f.Count, 0); }
     public override void Frame()
     {
         if (Model is not { } model || view!.Root == 0) return;
         var f = new Frames(stackalloc AraClipState[16]); float back = (1 - Time.Blend) * Time.Step * Speed;
         int Path(in Playing p) => p.loop ? 1 : RootMotion || model.Clips[p.clip].Travel > model.Bounds.Size.Y * .35f ? 2 : 0;
-        if (Shown.Count > 0) { foreach (var (clip, time, weight) in Shown) f.Add(clip, time, weight, path: 1); Shown.Clear(); }
-        else
+        if (!Shown.Exists(s => s.bones == null && s.weight >= 1))
         {
             if (main.on) f.Add(main.clip, Wrap(Math.Max(0, main.time - back * main.speed), model.Clips[main.clip].Seconds, main.loop), 1, path: Path(main));
             else if (mix != null) mix.Fill(ref f, 1, null, false, false, RootMotion, back);
@@ -145,6 +146,7 @@ public sealed unsafe class Animator : Component
             player?.Fill(ref f, back, 1, 99);
             if (over.on) f.Add(over.clip, Wrap(Math.Max(0, over.time - back * over.speed), model.Clips[over.clip].Seconds, false), 1, over.bones, over.additive, path: Path(over));
         }
+        foreach (var (clip, time, weight, bones, path) in Shown) f.Add(clip, time, weight, bones, path: path); Shown.Clear();
         fixed (AraClipState* s = f.List) Native.ara_instance_pose(view.Root, s, f.Count, Time.Delta);
         feet?.Solve(this, view, model);
         foreach (var (bone, r) in reach) Send(bone, r);

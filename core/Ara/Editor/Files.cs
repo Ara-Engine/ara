@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 namespace Ara.Editor;
 
-enum Kind { Other, Folder, Scene, Material, Model, Texture, Sound, Code, Shader }
+enum Kind { Other, Folder, Scene, Material, Model, Texture, Sound, Code, Shader, Film, Moves }
 
 /// <summary>The game's Assets folder: browsing, importing, and what can be done with each kind of file.</summary>
 static class Files
@@ -12,9 +12,9 @@ static class Files
     public static Kind Kind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".scene" => Editor.Kind.Scene, ".mat" => Editor.Kind.Material, ".glb" or ".gltf" or ".vrm" or ".fbx" or ".obj" => Editor.Kind.Model, ".png" or ".jpg" or ".jpeg" or ".tga" or ".bmp" or ".hdr" or ".dds" or ".ktx2" => Editor.Kind.Texture,
-        ".wav" or ".ogg" or ".mp3" or ".flac" => Editor.Kind.Sound, ".cs" => Editor.Kind.Code, ".hlsl" or ".hlsli" => Editor.Kind.Shader, _ => Editor.Kind.Other
+        ".wav" or ".ogg" or ".mp3" or ".flac" => Editor.Kind.Sound, ".cs" => Editor.Kind.Code, ".hlsl" or ".hlsli" => Editor.Kind.Shader, ".film" => Editor.Kind.Film, ".moves" => Editor.Kind.Moves, _ => Editor.Kind.Other
     };
-    public static string Icon(string path) => Kind(path) switch { Editor.Kind.Scene => "clapperboard", Editor.Kind.Material => "palette", Editor.Kind.Model => "component", Editor.Kind.Texture => "image", Editor.Kind.Sound => "music", Editor.Kind.Code => "file-code", Editor.Kind.Shader => "sparkles", _ => "file" };
+    public static string Icon(string path) => Kind(path) switch { Editor.Kind.Scene => "clapperboard", Editor.Kind.Material => "palette", Editor.Kind.Model => "component", Editor.Kind.Texture => "image", Editor.Kind.Sound => "music", Editor.Kind.Code => "file-code", Editor.Kind.Shader => "sparkles", Editor.Kind.Film => "film", Editor.Kind.Moves => "workflow", _ => "file" };
     public static void Refresh() => stale = true;
     static void Look()
     {
@@ -141,6 +141,7 @@ static class Files
             case Editor.Kind.Sound: Sound.Load(path)?.Play(); break;
             case Editor.Kind.Model: if (Instance(path) is { } n) { n.Position += Stage.Center(); World.Settle(n); History.Made($"add {n.Name}", [n]); } break;
             case Editor.Kind.Material: break;
+            case Editor.Kind.Film: Timeline.Show(path); break; case Editor.Kind.Moves: Graph.Show(path); break;
             default: Outside(Assets.Full(path)); break;
         }
     }
@@ -150,6 +151,7 @@ static class Files
         void Make(string title, string start, string end, Action<string, string> write) => Skin.AskText(title, start, "Create", name => { if (name == "") return; var path = At(name + end); if (File.Exists(Assets.Full(path))) { Skin.Say("That name is taken", "triangle-alert", Skin.Accent); return; } Directory.CreateDirectory(Path.GetDirectoryName(Assets.Full(path))!); write(name, path); Refresh(); picked = path; Studio.Asset = path; });
         return [new("New scene", "clapperboard", Do: () => Make("Name of the scene", "level", ".scene", (_, p) => File.WriteAllText(Assets.Full(p), "{\n  \"nodes\": [\n    { \"name\": \"Sun\", \"at\": [0, 10, 0], \"turn\": [0.34, -0.28, 0.108, 0.89],\n      \"parts\": [\n        { \"type\": \"Light\", \"Kind\": \"Sun\", \"Power\": 8, \"Shadows\": true }\n      ] }\n  ]\n}\n"))),
             new("New material", "palette", Do: () => Make("Name of the material", "material", ".mat", (n, p) => new Material("#b9bdc2", .6f) { Name = n }.Save(p))),
+            new("New film", "film", Do: () => Make("Name of the film", "intro", ".film", (_, p) => { new Film().Save(p); Timeline.Show(p); })), new("New movements", "workflow", Do: () => Make("Name of the movements", "hero", ".moves", (_, p) => { var m = new Moves(); m.State("stand", "idle"); m.Save(p); Graph.Show(p); })),
             new("New script", "file-code", Do: () => Skin.AskText("Name of the component", "Spinner", "Create", n => Studio.NewScript(n))), new("New folder", "folder-plus", Do: () => Skin.AskText("Name of the folder", "Folder", "Create", n => { if (n != "") Directory.CreateDirectory(Assets.Full(At(n))); })),
             Skin.Item.Break, new("Show in the file manager", "external-link", Do: () => Outside(Assets.Full(folder)))];
     }

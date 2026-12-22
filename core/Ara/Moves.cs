@@ -46,7 +46,7 @@ public sealed class State
     /// <summary>The movement moves the figure over the ground, instead of the code.</summary>
     public bool Travel;
     /// <summary>Its place in the graph of the editor.</summary>
-    [Hide] public Vector2 Spot { get; set; }
+    public Vector2 Spot;
     internal Func<float>? by, along;
 }
 
@@ -105,7 +105,7 @@ public sealed class Layer
     /// <summary>Change from one state to another when something is so, such as "speed > .5 and not low". From * is from any. After is the share of the movement that has to be over first.</summary>
     public Link Go(string from, string to, string when = "", float fade = .2f, float after = 0) { var l = new Link { From = from, To = to, When = when, Fade = fade, After = after }; Links.Add(l); return l; }
     public Link Go(string from, string to, Func<bool> when, float fade = .2f, float after = 0) { var l = Go(from, to, "", fade, after); l.when = when; return l; }
-    State Add(State s) { s.Spot = new(60 + States.Count % 4 * 220, 60 + States.Count / 4 * 130); States.Add(s); return s; }
+    State Add(State s) { States.Add(s); return s; }
     public State? Find(string name) => States.Find(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 }
 
@@ -328,7 +328,7 @@ unsafe ref struct Frames(Span<AraClipState> list)
 sealed class Player
 {
     public readonly Moves Of; public readonly int Version; readonly Animator on; readonly Model model;
-    readonly Dictionary<string, int> places = new(StringComparer.OrdinalIgnoreCase); public readonly List<float> Values = []; readonly List<double> fired = [];
+    readonly Dictionary<string, int> places = new(StringComparer.OrdinalIgnoreCase); public readonly List<float> Values = []; public IReadOnlyDictionary<string, int> Names => places; readonly List<double> fired = [];
     public readonly Part[] Parts;
     static readonly string[] known = ["speed", "forward", "side", "up", "turn", "grounded", "swimming", "time", "done"];
 
@@ -383,7 +383,7 @@ sealed class Player
         if (s.Motions.Count == 1) return s.Motions[0]; float all = 0; foreach (var m in s.Motions) all += MathF.Max(0, m.At.X); float at = Rng.Game.Range(0f, all);
         foreach (var m in s.Motions) if ((at -= MathF.Max(0, m.At.X)) < 0) return m; return s.Motions[^1];
     }
-    Vector2 Aim(Part p)
+    public Vector2 Aim(Part p)
     {
         var s = p.States[p.Now]; int by = p.By[p.Now], along = p.Along[p.Now];
         float x = s.by?.Invoke() ?? (by >= 0 ? Values[by] : 0); if (by == 0 && on.feet?.Backwards(on.Going) == true) x = -x; // a mixture by speed walks backwards by itself

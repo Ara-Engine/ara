@@ -26,6 +26,9 @@ public sealed class Property
     public object? Get(object of) => member is FieldInfo f ? f.GetValue(of) : ((PropertyInfo)member).GetValue(of);
     public void Set(object of, object? value) { if (member is FieldInfo f) f.SetValue(of, value); else ((PropertyInfo)member).SetValue(of, value); }
 
+    /// <summary>A quick way to set a number of one object many times.</summary>
+    internal Action<float> Setter(object of) => member is PropertyInfo p ? p.SetMethod!.CreateDelegate<Action<float>>(of) : v => Set(of, v);
+
     static readonly Dictionary<Type, Property[]> cache = [];
     /// <summary>Public fields and settable properties, without those marked Hide. The base class comes last.</summary>
     public static Property[] Of(Type type)

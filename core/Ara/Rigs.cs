@@ -169,7 +169,7 @@ public sealed class Gait : Component
     {
         if (Node.Get<Animator>() is not { } figure || Node.Get<ModelView>()?.Model is not { } model) return; var feet = figure.feet; if (feet != null) feet.Off = !Control; if (!Control) return;
         float size = MathF.Max(.01f, new Vector3(Node.Matrix.M31, Node.Matrix.M32, Node.Matrix.M33).Length()); // a giant takes giant steps
-        if (Node.Above<Character>() is not { } body)
+        if (Node.Above<Character>() is not { Enabled: true } body)
         {
             // Something else moves it: a Traveller, a tween, code of the game
             var here = Node.Position; float went = last is { } l ? (here - l).Flat().Length() / Time.Step : 0; last = here; if (went > 60) return;

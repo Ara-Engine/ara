@@ -2,7 +2,7 @@ using System.Collections;
 namespace Ara.Editor;
 
 /// <summary>Shows and changes the properties of whatever is selected. Everything comes from the public members of the classes, so game code appears here without extra work.</summary>
-static class Inspector
+static partial class Inspector
 {
     static readonly HashSet<string> closed = [], opened = []; static string filter = "", tags = "";
     static readonly Dictionary<uint, float> heights = [];
@@ -12,7 +12,7 @@ static class Inspector
 
     public static void Draw(Rect r)
     {
-        var s = Studio.Selected;
+        var s = Studio.Selected; if (Timeline.Inspecting) { Cues(r); return; } if (Graph.Inspecting) { States(r); return; }
         if (s.Count > 0) { Node(r, s); return; }
         if (Studio.Asset is { } path) { Asset(r, path); return; }
         Skin.Note(r, "mouse-pointer-click", "Nothing selected", "Click something in the scene, the hierarchy or the assets to see and change it here.");
@@ -164,6 +164,8 @@ static class Inspector
             case Spline l: Fact($"{l.Length:0.#} m long. Press T to move its points, Ctrl click adds one."); break;
             case Scatter f: if (Ui.Button(at.Take(28).Shrink(12, 0), "Plant again", icon: "refresh-cw")) f.Regrow(); break;
             case SoundSource { Sound: { } s }: if (Ui.Button(at.Take(28).Shrink(12, 0), "Listen", icon: "play")) s.Play(); break;
+            case Cinema { Film: { } film } show: if (Ui.Button(at.Take(28).Shrink(12, 0), "Open the film", icon: "film")) Studio.Later(() => Timeline.Show(film, show)); break;
+            case Animator { Moves: { } moves }: if (Ui.Button(at.Take(28).Shrink(12, 0), "Open the movements", icon: "workflow")) Studio.Later(() => Graph.Show(moves)); break;
             case Probe p: if (Ui.Button(at.Take(28).Shrink(12, 0), "Capture again", icon: "refresh-cw")) p.Refresh(); break;
         }
     }
@@ -221,11 +223,12 @@ static class Inspector
         if (real == typeof(Sound)) return Slot(f, now, (now as Sound)?.Source, "music", Kind.Sound, Sound.Load, out next);
         if (real == typeof(Model)) return Slot(f, now, (now as Model)?.Source, "component", Kind.Model, p => Model.Load(p), out next);
         if (real == typeof(Mesh)) return Slot(f, now, (now as Mesh)?.Source, "box", Kind.Model, p => Files.Kind(p) == Kind.Model ? Model.Load(p)?.MeshAt(0) : Mesh.Named(p), out next, meshes);
+        if (typeof(Document).IsAssignableFrom(real)) return Slot(f, now, (now as Document)?.Source, real == typeof(Film) ? "film" : "workflow", real == typeof(Film) ? Kind.Film : Kind.Moves, p => Document.Load(real, p), out next);
         if (real == typeof(Node) || typeof(Component).IsAssignableFrom(real)) return Link(f, real, now, out next);
         Ui.Text(now?.ToString() ?? "none", f.Shrink(7, 0), 12.5f, Skin.Faint);
         return false;
     }
-    static bool Known(Type t) => t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color) || t == typeof(Material) || t == typeof(Mesh) || t == typeof(Model) || t == typeof(Texture) || t == typeof(Sound) || t == typeof(Shape) || t == typeof(Node) || t.IsEnum || t.IsPrimitive;
+    static bool Known(Type t) => typeof(Document).IsAssignableFrom(t) || t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color) || t == typeof(Material) || t == typeof(Mesh) || t == typeof(Model) || t == typeof(Texture) || t == typeof(Sound) || t == typeof(Shape) || t == typeof(Node) || t.IsEnum || t.IsPrimitive;
     static float Speed(float v) => MathF.Max(.005f, MathF.Pow(10, MathF.Floor(MathF.Log10(MathF.Max(.1f, MathF.Abs(v))))) * .02f);
     static readonly string[] meshes = ["box 1 1 1", "roundbox 1 1 1 0.05 4", "ball 0.5 48", "cylinder 0.5 1 40", "cone 0.5 1 40", "capsule 0.3 1.8 32", "torus 0.5 0.15 48", "plane 10 10 1", "quad 1 1", "rock 1 1 0.5 16", "broadleaf 1", "conifer 1", "palm 1", "bush 1", "grass 1", "fern 1"];
 
