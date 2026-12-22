@@ -1,68 +1,27 @@
 // glTF, FBX and OBJ import, plus animated instances: clip blending, inverse kinematics, look-at and morph targets.
 // Files are read as right-handed Y-up data. One place (build) mirrors X into the engine's left-handed space.
-#include "ara.hpp"
+#include "model.hpp"
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
+#include "Utility/meshoptimizer/meshoptimizer.h"
 #include "ufbx.h"
 #include "Utility/stb_image.h"
 #include <fstream>
 #include <algorithm>
 #include <filesystem>
 #include <functional>
-#include <map>
-#include <memory>
 using namespace wi::scene;
 using namespace wi::graphics;
 namespace fs=std::filesystem;
 
 namespace ara {
-struct Pose {XMFLOAT3 t{0,0,0}; XMFLOAT4 r{0,0,0,1}; XMFLOAT3 s{1,1,1};};
-struct Node {std::string name; int parent=-1,mesh=-1,skin=-1; Pose rest;};
-// Clips are resampled at a fixed rate, so reading a pose is one lookup and one blend per channel.
-struct Channel {std::vector<XMFLOAT3> t; std::vector<XMFLOAT4> r; std::vector<XMFLOAT3> s; std::vector<float> morph;};
-struct Clip {std::string name; float seconds=0,rate=30; int frames=1; std::vector<Channel> nodes;};
-struct Skin {std::vector<int> joints; std::vector<XMFLOAT4X4> inverse;};
-struct Morph {std::string name; std::vector<XMFLOAT3> position,normal;};
-struct Geometry {
-    std::string name;
-    std::vector<XMFLOAT3> position,normal;
-    std::vector<XMFLOAT4> tangent;
-    std::vector<XMFLOAT2> uv,uv2;
-    std::vector<uint32_t> color,index;
-    std::vector<XMUINT4> joints; std::vector<XMFLOAT4> weights;
-    std::vector<AraMeshPart> parts;            // material holds an index until commit
-    std::vector<Morph> morphs;
-};
-struct Look {std::string name; AraMaterial value; Entity entity=0;};
-struct Model {
-    std::string path,error;
-    float scale=1; uint32_t flags=0;
-    std::vector<Node> nodes;
-    std::vector<Skin> skins;
-    std::vector<Clip> clips;
-    std::vector<Look> looks;
-    std::vector<MeshComponent> built;
-    std::vector<std::vector<std::string>> morph_names;
-    std::vector<std::vector<int>> part_looks;
-    std::vector<std::vector<uint32_t>> need;    // per mesh with bones, see coarse_first
-    std::vector<Entity> meshes;
-    std::vector<XMFLOAT4X4> bind;               // model space rest pose
-    AraBounds bounds{{0,0,0},{0,0,0}};
-    int triangles=0,bones=0;
-    std::vector<std::vector<uint8_t>> pictures; // small colour images, when only a thumbnail is wanted
-    std::mutex picture_lock;
-    bool ready=false;
-};
 static std::vector<std::unique_ptr<Model>> models;
 static std::mutex model_lock;
-static Model* model_at(int id) {
+Model* model_at(int id) {
     std::scoped_lock hold(model_lock);
     return id>=0 && id<int(models.size())?models[size_t(id)].get():nullptr;
 }
 
-static XMMATRIX matrix(const Pose& p) {
-    return XMMatrixScalingFromVector(XMLoadFloat3(&p.s))*XMMatrixRotationQuaternion(XMLoadFloat4(&p.r))*XMMatrixTranslationFromVector(XMLoadFloat3(&p.t));
-}
 static Pose mirror(Pose p) {p.t.x=-p.t.x;p.r.y=-p.r.y;p.r.z=-p.r.z;return p;}
 static XMFLOAT4X4 mirror(XMFLOAT4X4 m) {
     for (int i=0;i<4;++i) for (int k=0;k<4;++k) if ((i==0)!=(k==0)) m.m[i][k]=-m.m[i][k];
@@ -294,6 +253,22 @@ static void sample_gltf(const cgltf_animation_sampler& s,float time,float* out,i
     if (turn) {float l=1/std::max(1e-9f,std::sqrt(out[0]*out[0]+out[1]*out[1]+out[2]*out[2]+out[3]*out[3]));for (int i=0;i<4;++i) out[i]*=l;}
 }
 
+// EXT_meshopt_compression: what gltfpack and most sites that serve models use.
+static bool unpack(cgltf_buffer_view& view) {
+    auto& c=view.meshopt_compression;
+    if (!c.buffer || !c.buffer->data || c.offset+c.size>c.buffer->size) return false;
+    auto* out=std::malloc(std::max<size_t>(1,c.count*c.stride)); // freed together with the file
+    view.data=out;
+    auto* in=(const uint8_t*)c.buffer->data+c.offset;
+    int failed=c.mode==cgltf_meshopt_compression_mode_attributes?meshopt_decodeVertexBuffer(out,c.count,c.stride,in,c.size)
+        :c.mode==cgltf_meshopt_compression_mode_triangles?meshopt_decodeIndexBuffer(out,c.count,c.stride,in,c.size)
+        :c.mode==cgltf_meshopt_compression_mode_indices?meshopt_decodeIndexSequence(out,c.count,c.stride,in,c.size):1;
+    if (failed) return false;
+    if (c.filter==cgltf_meshopt_compression_filter_octahedral) meshopt_decodeFilterOct(out,c.count,c.stride);
+    if (c.filter==cgltf_meshopt_compression_filter_quaternion) meshopt_decodeFilterQuat(out,c.count,c.stride);
+    if (c.filter==cgltf_meshopt_compression_filter_exponential) meshopt_decodeFilterExp(out,c.count,c.stride);
+    return true;
+}
 static bool read_gltf(Model& m,std::vector<Geometry>& geometry) {
     cgltf_options options{};
     cgltf_data* raw=nullptr;
@@ -304,8 +279,9 @@ static bool read_gltf(Model& m,std::vector<Geometry>& geometry) {
     if (cgltf_validate(raw)!=cgltf_result_success) {m.error="the file is damaged";return false;}
     for (size_t i=0;i<raw->extensions_required_count;++i) {
         std::string e=raw->extensions_required[i];
-        if (e=="KHR_draco_mesh_compression" || e=="EXT_meshopt_compression") {m.error="it uses "+e+". Export it without geometry compression";return false;}
+        if (e=="KHR_draco_mesh_compression") {m.error="it uses "+e+". Export it without geometry compression";return false;}
     }
+    for (size_t i=0;i<raw->buffer_views_count;++i) if (raw->buffer_views[i].has_meshopt_compression && !unpack(raw->buffer_views[i])) {m.error="its compressed data is damaged";return false;}
     // images
     fs::path file=m.path;
     std::vector<Pixels> images(raw->images_count);
@@ -450,6 +426,8 @@ static bool read_gltf(Model& m,std::vector<Geometry>& geometry) {
         for (auto& t:g.morphs) {t.position.resize(g.position.size());if (!t.normal.empty()) t.normal.resize(g.position.size());}
     }
     // nodes, skins and clips
+    bool backwards=false; // the first version of VRM looks the other way
+    for (size_t i=0;i<raw->extensions_used_count;++i) backwards|=!std::strcmp(raw->extensions_used[i],"VRM");
     m.nodes.resize(raw->nodes_count);
     for (size_t i=0;i<raw->nodes_count;++i) {
         auto& in=raw->nodes[i];
@@ -466,6 +444,7 @@ static bool read_gltf(Model& m,std::vector<Geometry>& geometry) {
             if (in.has_rotation) n.rest.r={in.rotation[0],in.rotation[1],in.rotation[2],in.rotation[3]};
             if (in.has_scale) n.rest.s={in.scale[0],in.scale[1],in.scale[2]};
         }
+        if (backwards && n.parent<0) {auto r=n.rest.r;n.rest.r={r.z,r.w,-r.x,-r.y};n.rest.t.x*=-1;n.rest.t.z*=-1;}
     }
     for (size_t i=0;i<raw->skins_count;++i) {
         auto& in=raw->skins[i];
@@ -694,7 +673,7 @@ static bool read_fbx(Model& m,std::vector<Geometry>& geometry) {
     return true;
 }
 
-static bool read_model(Model& m) {
+bool read_model(Model& m) {
     std::error_code none;
     if (!fs::exists(m.path,none)) {m.error="file not found";return false;}
     auto extension=wi::helper::toUpper(wi::helper::GetExtensionFromFileName(m.path));
@@ -702,31 +681,16 @@ static bool read_model(Model& m) {
     bool ok;
     if (extension=="GLB" || extension=="GLTF" || extension=="VRM") ok=read_gltf(m,geometry);
     else if (extension=="FBX" || extension=="OBJ") ok=read_fbx(m,geometry);
-    else {m.error="only GLB, glTF, FBX and OBJ models are supported";return false;}
-    if (ok) build(m,geometry);
+    else {m.error="only GLB, glTF, VRM, FBX and OBJ models are supported";return false;}
+    if (ok) {
+        build(m,geometry);
+        know_body(m);
+        for (auto& c:m.clips) trace(m,c);
+    }
     return ok;
 }
 
 // ---- instances
-struct Reach {int node; vec3 target,pole; float weight,limit; vec4 turn{}; bool exact=false;};
-struct Instance {
-    int model;
-    std::vector<Pose> pose;
-    std::vector<XMFLOAT4X4> space;             // node to root
-    std::vector<Entity> parts;                 // 0 where a node needs no entity
-    std::vector<Entity> objects;
-    std::vector<Entity> sources;               // the model's mesh for each of them
-    std::vector<Entity> rigs;                  // entities that carry skinned meshes and follow the root
-    std::vector<Entity> own_meshes;
-    std::vector<std::pair<Entity,int>> morphed; // mesh entity and source mesh index
-    std::map<std::string,float> morphs;
-    std::vector<Reach> ik,look;
-    std::vector<AraHeld> held;                 // sorted by node
-    std::vector<int> hidden;
-    float hold=0;
-    XMFLOAT4X4 placed{};
-    bool dirty=true,faces=false;                // faces: it was placed anew in this frame
-};
 static std::unordered_map<Entity,std::unique_ptr<Instance>> instances;
 
 // Meshes that follow a skeleton: how many vertices each level of detail needs, and the level it is about to show.
@@ -750,25 +714,20 @@ uint32_t figure_vertices(Entity id,uint32_t all,bool rays) {
 
 static void walk(const Model& m,Instance& i,size_t from=0) {
     for (size_t n=from;n<m.nodes.size();++n) {
-        auto w=matrix(i.pose[n]);
+        auto w=matrix(i.bent[n]);
         if (int p=m.nodes[n].parent;p>=0) w=w*XMLoadFloat4x4(&i.space[size_t(p)]);
         XMStoreFloat4x4(&i.space[n],w);
     }
 }
-static XMVECTOR turn_of(const XMFLOAT4X4& m) {
-    XMVECTOR s,r,t;
-    return XMMatrixDecompose(&s,&r,&t,XMLoadFloat4x4(&m))?r:XMQuaternionIdentity();
-}
-static XMVECTOR place_of(const XMFLOAT4X4& m) {return XMVectorSet(m._41,m._42,m._43,1);}
 // Rotate a node by a model space quaternion while its parent stays put.
 static void spin(const Model& m,Instance& i,int node,XMVECTOR by) {
     int p=m.nodes[size_t(node)].parent;
     auto parent=p>=0?turn_of(i.space[size_t(p)]):XMQuaternionIdentity();
     auto world=XMQuaternionMultiply(turn_of(i.space[size_t(node)]),by);
-    XMStoreFloat4(&i.pose[size_t(node)].r,XMQuaternionNormalize(XMQuaternionMultiply(world,XMQuaternionConjugate(parent))));
+    XMStoreFloat4(&i.bent[size_t(node)].r,XMQuaternionNormalize(XMQuaternionMultiply(world,XMQuaternionConjugate(parent))));
     walk(m,i,size_t(node));
 }
-static XMVECTOR arc(XMVECTOR a,XMVECTOR b) {
+XMVECTOR arc(XMVECTOR a,XMVECTOR b) {
     a=XMVector3Normalize(a);b=XMVector3Normalize(b);
     float d=XMVectorGetX(XMVector3Dot(a,b));
     if (d>.99999f) return XMQuaternionIdentity();
@@ -840,7 +799,7 @@ static void face(const Model& m,Instance& i,const Reach& k,FXMMATRIX inverse) {
 static void hold(const Model& m,Instance& i) {
     size_t k=0;
     for (size_t n=size_t(i.held[0].node);n<m.nodes.size();++n) {
-        auto w=matrix(i.pose[n]);
+        auto w=matrix(i.bent[n]);
         if (int p=m.nodes[n].parent;p>=0) w=w*XMLoadFloat4x4(&i.space[size_t(p)]);
         if (k<i.held.size() && i.held[k].node==int(n)) {
             auto& h=i.held[k++];
@@ -868,6 +827,8 @@ static void vanish(const Model& m,Instance& i) {
     }
 }
 static void solve(const Model& m,Instance& i,const XMFLOAT4X4& root) {
+    i.bent=i.pose;
+    if (!i.nudges.empty()) nudge(m,i);
     walk(m,i);
     if (!i.held.empty()) hold(m,i);
     else if (!i.ik.empty() || !i.look.empty()) {
@@ -875,8 +836,12 @@ static void solve(const Model& m,Instance& i,const XMFLOAT4X4& root) {
         for (auto& k:i.look) face(m,i,k,inverse);
         for (auto& k:i.ik) reach(m,i,k,inverse);
     }
+    if (i.sway) swing(m,i,root);
     if (!i.hidden.empty()) vanish(m,i);
+    i.solved=root;i.dirty=false;
 }
+// Whatever reaches for something in the world depends on where the root is.
+static bool old(const Instance& i,const XMFLOAT4X4& root) {return i.dirty || ((!i.ik.empty() || !i.look.empty() || i.sway) && std::memcmp(&i.solved,&root,sizeof root)!=0);}
 
 void update_instances() {
     static std::vector<std::pair<Entity,Instance*>> list;
@@ -891,9 +856,8 @@ void update_instances() {
         i->faces=moved || i->dirty;
         if (!i->faces) return;
         auto& m=*models[size_t(i->model)];
-        if (i->dirty || !i->ik.empty() || !i->look.empty()) solve(m,*i,t->world);
+        if (old(*i,t->world)) solve(m,*i,t->world);
         i->placed=t->world;
-        i->dirty=false;
         auto world=XMLoadFloat4x4(&t->world);
         for (size_t n=0;n<i->parts.size();++n) if (i->parts[n]) if (auto* part=scene->transforms.GetComponent(i->parts[n])) {
             XMStoreFloat4x4(&part->world,XMLoadFloat4x4(&i->space[n])*world);
@@ -927,14 +891,26 @@ static Entity bare() {
     scene->layers.Create(e);
     return e;
 }
-static Instance* instance_at(Entity e) {
+Instance* instance_at(Entity e) {
     auto it=instances.find(e);
     return it==instances.end()?nullptr:it->second.get();
 }
 
-static std::string bare_name(const std::string& s) {
+std::string bare_name(const std::string& s) {
     auto at=s.find_last_of(':');
     return at==std::string::npos?s:s.substr(at+1);
+}
+void apply_morphs(Instance& i,const std::vector<std::pair<int,std::vector<float>>>* clip) {
+    auto& m=*models[size_t(i.model)];
+    for (auto& [entity,source]:i.morphed) if (auto* mesh=scene->meshes.GetComponent(entity)) {
+        auto& names=m.morph_names[size_t(source)];
+        for (size_t t=0;t<names.size() && t<mesh->morph_targets.size();++t) {
+            float w=0;
+            if (clip) for (auto& [k,v]:*clip) if (k==source && t<v.size()) w=v[t];
+            if (auto it=i.morphs.find(names[t]);it!=i.morphs.end()) w=it->second;
+            mesh->morph_targets[t].weight=w;
+        }
+    }
 }
 } // namespace ara
 using namespace ara;
@@ -1056,7 +1032,7 @@ ARA int ara_model_scaled(int id,float scale) {
     auto m=std::make_unique<Model>();
     m->path=from->path;m->scale=from->scale*scale;m->flags=from->flags;
     m->nodes=from->nodes;m->skins=from->skins;m->clips=from->clips;m->looks=from->looks;m->morph_names=from->morph_names;m->part_looks=from->part_looks;
-    m->need=from->need;m->meshes=from->meshes;m->bind=from->bind;m->bounds=from->bounds;m->triangles=from->triangles;m->bones=from->bones;
+    m->need=from->need;m->human=from->human;m->legs=from->legs;m->meshes=from->meshes;m->bind=from->bind;m->bounds=from->bounds;m->triangles=from->triangles;m->bones=from->bones;
     auto grow=[scale](auto& v) {v.x*=scale;v.y*=scale;v.z*=scale;};
     for (size_t i=0;i<m->nodes.size();++i) if (m->nodes[i].parent<0) {
         grow(m->nodes[i].rest.t);grow(m->nodes[i].rest.s);
@@ -1067,6 +1043,7 @@ ARA int ara_model_scaled(int id,float scale) {
     }
     for (auto& b:m->bind) XMStoreFloat4x4(&b,XMLoadFloat4x4(&b)*XMMatrixScaling(scale,scale,scale));
     grow(m->bounds.min);grow(m->bounds.max);
+    for (auto& c:m->clips) {c.path.net.x*=scale;c.path.net.y*=scale;c.stride*=scale;}
     m->ready=true;
     std::scoped_lock hold(model_lock);
     models.push_back(std::move(m));
@@ -1095,65 +1072,14 @@ ARA const char* ara_model_clip(int id,int index,float* seconds) {
     *seconds=m->clips[size_t(index)].seconds;
     return m->clips[size_t(index)].name.c_str();
 }
+ARA const char* ara_model_morph(int id,int index) {
+    if (auto* m=model_at(id)) for (auto& mesh:m->morph_names) {if (index<int(mesh.size())) return mesh[size_t(index)].c_str();index-=int(mesh.size());}
+    return "";
+}
 ARA uint64_t ara_model_mesh(int id,int index) {
     auto* m=model_at(id);
     return m && index>=0 && index<int(m->meshes.size())?m->meshes[size_t(index)]:0;
 }
-ARA int ara_model_append(int id,const char* path) {
-    auto* m=model_at(id);
-    if (!m) return 0;
-    Model other;
-    other.path=path;other.scale=m->scale;
-    if (!read_model(other)) {fail("Cannot load "+other.path+": "+other.error);return 0;}
-    std::map<std::string,int> names;
-    for (size_t i=0;i<other.nodes.size();++i) names.try_emplace(bare_name(other.nodes[i].name),int(i));
-    int matched=0;
-    std::vector<int> from(m->nodes.size(),-1);
-    for (size_t i=0;i<m->nodes.size();++i) if (auto it=names.find(bare_name(m->nodes[i].name));it!=names.end()) {from[i]=it->second;++matched;}
-    if (!matched) {fail("No bone names in "+other.path+" match "+m->path);return 0;}
-    // Where a bone sits in its parent does not depend on the pose. When those directions agree, both files turn their bones
-    // the same way, and rotations carry over as they are. Many files store some frame of the animation as their rest pose.
-    int alike=0,offsets=0;
-    float my_size=0,their_size=0;
-    for (size_t i=0;i<m->nodes.size();++i) if (from[i]>=0 && m->nodes[i].parent>=0 && m->nodes[size_t(m->nodes[i].parent)].parent>=0) {
-        auto mine=XMLoadFloat3(&m->nodes[i].rest.t),theirs=XMLoadFloat3(&other.nodes[size_t(from[i])].rest.t);
-        float a=XMVectorGetX(XMVector3Length(mine)),b=XMVectorGetX(XMVector3Length(theirs));
-        if (a<1e-3f || b<1e-3f) continue;
-        my_size+=a;their_size+=b;++offsets;
-        alike+=XMVectorGetX(XMVector3Dot(mine,theirs))>.96f*a*b;
-    }
-    const bool same=offsets>3 && alike>offsets*4/5;
-    const float size=their_size>0?my_size/their_size:1;
-    auto stem=fs::path(path).stem().string();
-    for (auto& c:other.clips) {
-        Clip out=c;
-        if (out.name.empty() || out.name=="Take 001" || out.name=="mixamo.com" || out.name.find('|')!=std::string::npos) out.name=stem;
-        out.nodes.assign(m->nodes.size(),{});
-        for (size_t i=0;i<m->nodes.size();++i) if (from[i]>=0) {
-            auto& source=c.nodes[size_t(from[i])];
-            auto &mine=m->nodes[i].rest,&theirs=other.nodes[size_t(from[i])].rest;
-            int p=m->nodes[i].parent;
-            bool hips=p<0 || m->nodes[size_t(p)].parent<0;
-            if (same) {
-                out.nodes[i].r=source.r.empty()?std::vector<XMFLOAT4>(size_t(c.frames),theirs.r):source.r;
-            } else for (auto r:source.r) {
-                // Carry the change from one rest pose onto the other.
-                auto delta=XMQuaternionMultiply(XMQuaternionConjugate(XMLoadFloat4(&theirs.r)),XMLoadFloat4(&r));
-                XMFLOAT4 q;
-                XMStoreFloat4(&q,XMQuaternionNormalize(XMQuaternionMultiply(XMLoadFloat4(&mine.r),delta)));
-                out.nodes[i].r.push_back(q);
-            }
-            // Bone lengths stay those of this model.
-            if (hips && !source.t.empty()) {
-                float k=!same && std::abs(theirs.t.y)>1e-3f?mine.t.y/theirs.t.y:size;
-                for (auto t:source.t) out.nodes[i].t.push_back({t.x*k,t.y*k,t.z*k});
-            }
-        }
-        m->clips.push_back(std::move(out));
-    }
-    return int(other.clips.size());
-}
-
 // Shape, skeleton, materials without images and every clip in one GLB. The model must not be committed yet.
 ARA int ara_model_export(int id,const char* path) {
     auto* m=model_at(id);
@@ -1269,60 +1195,6 @@ ARA int ara_model_export(int id,const char* path) {
     return file.good();
 }
 
-static Pose sample(const Clip& c,int node,float time,const Pose& rest) {
-    auto& ch=c.nodes[size_t(node)];
-    float x=std::clamp(time*c.rate,0.f,float(c.frames-1));
-    size_t a=size_t(x),b=std::min(a+1,size_t(c.frames-1));
-    float t=x-float(a);
-    Pose p=rest;
-    auto mix=[&](const std::vector<XMFLOAT3>& v,XMFLOAT3& out) {if (!v.empty()) XMStoreFloat3(&out,XMVectorLerp(XMLoadFloat3(&v[a]),XMLoadFloat3(&v[b]),t));};
-    mix(ch.t,p.t);mix(ch.s,p.s);
-    if (!ch.r.empty()) {
-        auto q=XMLoadFloat4(&ch.r[a]),r=XMLoadFloat4(&ch.r[b]);
-        if (XMVectorGetX(XMVector4Dot(q,r))<0) r=-r;
-        XMStoreFloat4(&p.r,XMQuaternionNormalize(XMVectorLerp(q,r,t)));
-    }
-    return p;
-}
-
-// While a foot stands, it moves under the body as fast as the body should move over the ground.
-ARA float ara_model_stride(int id,int index) {
-    auto* m=model_at(id);
-    if (!m || index<0 || index>=int(m->clips.size())) return 0;
-    auto& c=m->clips[size_t(index)];
-    const size_t nodes=m->nodes.size(),frames=size_t(c.frames);
-    if (frames<6 || c.seconds>6) return 0;
-    std::vector<XMFLOAT3> at(nodes*frames);
-    std::vector<XMFLOAT4X4> space(nodes);
-    std::vector<uint8_t> bone(nodes);
-    for (auto& s:m->skins) for (int j:s.joints) bone[size_t(j)]=1;
-    float low=FLT_MAX,high=-FLT_MAX;
-    for (size_t f=0;f<frames;++f) for (size_t n=0;n<nodes;++n) {
-        auto w=matrix(sample(c,int(n),float(f)/c.rate,m->nodes[n].rest));
-        if (int p=m->nodes[n].parent;p>=0) w=w*XMLoadFloat4x4(&space[size_t(p)]);
-        XMStoreFloat4x4(&space[n],w);
-        at[f*nodes+n]={space[n]._41,space[n]._42,space[n]._43};
-        if (bone[n]) {low=std::min(low,space[n]._42);high=std::max(high,space[n]._42);}
-    }
-    std::vector<float> speeds;
-    for (size_t f=0;f+1<frames;++f) {
-        size_t foot=0;
-        float least=FLT_MAX;
-        for (size_t n=0;n<nodes;++n) if (bone[n]) {float y=std::max(at[f*nodes+n].y,at[(f+1)*nodes+n].y);if (y<least) {least=y;foot=n;}}
-        if (least>low+(high-low)*.03f) continue;
-        auto a=at[f*nodes+foot],b=at[(f+1)*nodes+foot];
-        speeds.push_back(std::hypot(b.x-a.x,b.z-a.z)*c.rate);
-    }
-    if (speeds.empty()) return 0;
-    std::nth_element(speeds.begin(),speeds.begin()+long(speeds.size()/2),speeds.end());
-    float v=speeds[speeds.size()/2];
-    // Clips that carry the figure along have still feet and a travelling root instead.
-    float carried=0;
-    for (size_t n=0;n<nodes;++n) if (bone[n]) {auto a=at[n],b=at[(frames-1)*nodes+n];carried=std::hypot(b.x-a.x,b.z-a.z)/c.seconds;break;}
-    v=std::max(v,carried);
-    return v>.15f?v:0;
-}
-
 ARA uint64_t ara_instance_create(int id) {
     auto* m=model_at(id);
     if (!m) return 0;
@@ -1410,89 +1282,17 @@ ARA void ara_instance_local(uint64_t id,int node,vec3 position,quat rotation,vec
     i->pose[size_t(node)]={xm(position),xm(rotation),xm(scale)};
     i->dirty=true;
 }
-ARA void ara_instance_node(uint64_t id,int node,mat4* value) {
+ARA void ara_instance_node(uint64_t id,int node,const mat4* root,mat4* value) {
     auto* i=instance_at(id);
     if (!i || node<0 || node>=int(i->space.size())) {*value={{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1}};return;}
-    if (i->dirty) {
-        auto* t=scene->transforms.GetComponent(id);
-        solve(*models[size_t(i->model)],*i,t?t->world:wi::math::IDENTITY_MATRIX);
-        // Entities still need the new pose, so force the next update to write them.
-        i->placed={};
-        i->dirty=false;
+    if (old(*i,xm(*root))) {
+        solve(*models[size_t(i->model)],*i,xm(*root));
+        i->placed={}; // entities still need the new pose
     }
     std::memcpy(value,&i->space[size_t(node)],sizeof *value);
 }
-static void apply_morphs(Instance& i,const std::vector<std::pair<int,std::vector<float>>>* clip) {
-    auto& m=*models[size_t(i.model)];
-    for (auto& [entity,source]:i.morphed) if (auto* mesh=scene->meshes.GetComponent(entity)) {
-        auto& names=m.morph_names[size_t(source)];
-        for (size_t t=0;t<names.size() && t<mesh->morph_targets.size();++t) {
-            float w=0;
-            if (clip) for (auto& [k,v]:*clip) if (k==source && t<v.size()) w=v[t];
-            if (auto it=i.morphs.find(names[t]);it!=i.morphs.end()) w=it->second;
-            mesh->morph_targets[t].weight=w;
-        }
-    }
-}
 ARA void ara_instance_morph(uint64_t id,const char* name,float weight) {
     if (auto* i=instance_at(id)) {i->morphs[name]=weight;apply_morphs(*i,nullptr);}
-}
-ARA void ara_instance_pose(uint64_t id,const AraClipState* clips,int count,vec3* root_motion) {
-    if (root_motion) *root_motion={};
-    auto* i=instance_at(id);
-    if (!i) return;
-    auto& m=*models[size_t(i->model)];
-    size_t nodes=m.nodes.size();
-    std::vector<uint8_t> inside(nodes);
-    std::vector<std::pair<int,std::vector<float>>> weights;
-    for (size_t n=0;n<nodes;++n) i->pose[n]=m.nodes[n].rest;
-    for (int k=0;k<count;++k) {
-        auto& s=clips[k];
-        if (s.clip<0 || s.clip>=int(m.clips.size()) || s.weight<=0) continue;
-        auto& c=m.clips[size_t(s.clip)];
-        float w=std::min(1.f,s.weight);
-        for (size_t n=0;n<nodes;++n) {
-            int p=m.nodes[n].parent;
-            inside[n]=s.mask<0 || int(n)==s.mask || (p>=0 && inside[size_t(p)]);
-            if (!inside[n]) continue;
-            auto& out=i->pose[n];
-            auto now=sample(c,int(n),s.time,m.nodes[n].rest);
-            if (s.additive) {
-                auto from=sample(c,int(n),0,m.nodes[n].rest);
-                auto delta=XMQuaternionMultiply(XMQuaternionConjugate(XMLoadFloat4(&from.r)),XMLoadFloat4(&now.r));
-                XMStoreFloat4(&out.r,XMQuaternionNormalize(XMQuaternionMultiply(XMLoadFloat4(&out.r),XMQuaternionSlerp(XMQuaternionIdentity(),delta,w))));
-                XMStoreFloat3(&out.t,XMLoadFloat3(&out.t)+(XMLoadFloat3(&now.t)-XMLoadFloat3(&from.t))*w);
-            } else if (w>=1) out=now;
-            else {
-                XMStoreFloat3(&out.t,XMVectorLerp(XMLoadFloat3(&out.t),XMLoadFloat3(&now.t),w));
-                XMStoreFloat3(&out.s,XMVectorLerp(XMLoadFloat3(&out.s),XMLoadFloat3(&now.s),w));
-                XMStoreFloat4(&out.r,XMQuaternionSlerp(XMLoadFloat4(&out.r),XMLoadFloat4(&now.r),w));
-            }
-            auto& morph=c.nodes[n].morph;
-            if (!morph.empty() && m.nodes[n].mesh>=0) {
-                size_t targets=morph.size()/size_t(c.frames),frame=std::min(size_t(std::max(0.f,s.time)*c.rate),size_t(c.frames-1));
-                weights.push_back({m.nodes[n].mesh,{morph.begin()+long(frame*targets),morph.begin()+long((frame+1)*targets)}});
-            }
-        }
-    }
-    if (root_motion) for (size_t n=0;n<nodes;++n) {
-        // The first bone that travels carries the character. Its ground motion belongs to the caller.
-        bool travels=false;
-        for (int k=0;k<count;++k) if (clips[k].clip>=0 && clips[k].clip<int(m.clips.size())) travels|=!m.clips[size_t(clips[k].clip)].nodes[n].t.empty();
-        if (!travels) continue;
-        XMFLOAT4X4 parent=wi::math::IDENTITY_MATRIX;
-        if (int p=m.nodes[n].parent;p>=0) parent=m.bind[size_t(p)];
-        auto rest=XMLoadFloat3(&m.nodes[n].rest.t);
-        auto moved=XMVector3TransformNormal(XMLoadFloat3(&i->pose[n].t)-rest,XMLoadFloat4x4(&parent));
-        XMFLOAT3 v;
-        XMStoreFloat3(&v,moved);
-        *root_motion={v.x,0,v.z};
-        auto up=XMVector3TransformNormal(XMVectorSet(0,v.y,0,0),XMMatrixInverse(nullptr,XMLoadFloat4x4(&parent)));
-        XMStoreFloat3(&i->pose[n].t,rest+up);
-        break;
-    }
-    if (!weights.empty() || !i->morphs.empty()) apply_morphs(*i,&weights);
-    i->dirty=true;
 }
 static void set_reach(std::vector<Reach>& list,const Reach& r) {
     auto it=std::find_if(list.begin(),list.end(),[&](const Reach& k) {return k.node==r.node;});

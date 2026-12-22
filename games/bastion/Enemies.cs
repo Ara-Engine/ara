@@ -14,14 +14,14 @@ sealed record Breed(string Name, string Model, float Scale, float Life, float Sp
 /// <summary>One figure in the colours of one side or the other.</summary>
 static class Liveries
 {
-    static readonly Material blue = Surfaces.Fabric("#2b4f94"), gold = Surfaces.Fabric("#d9a93c"), green = Surfaces.Fabric("#4d5a34"), black = Surfaces.Fabric("#1a181b"), red = Surfaces.Fabric("#7a1a16"),
+    static readonly Material blue = Surfaces.Fabric("#2b4f94"), gold = Surfaces.Fabric("#d9a93c"), green = Surfaces.Fabric("#4d5a34"), black = Surfaces.Fabric("#1a181b"), red = Surfaces.Fabric("#7a1a16"), navy = Surfaces.Fabric("#1d3566"), blood = Surfaces.Fabric("#4a0f0d"),
         burnt = Surfaces.Metal(rust: .12f, brushed: .3f, polish: .3f, color: "#34353b"), chain = Surfaces.Metal(rust: .2f, color: "#26272b");
     static readonly Material[] wools = [Surfaces.Fabric("#a33a26"), Surfaces.Fabric("#8c2f2a"), Surfaces.Fabric("#b5572a")]; static readonly Material ochre = Surfaces.Fabric("#b98a3e");
     public static void Goblin(ModelView v) => v.Dress("linen", ochre);
     public static void Raider(ModelView v, Rng r) => v.Dress(r.Chance(.5f) ? "leather" : "wool", r.Pick(wools));
-    public static void Defender(ModelView v) => v.Dress("cloth", blue).Dress("emblem", gold);
+    public static void Defender(ModelView v) => v.Dress("cloth", blue).Dress("cape", navy).Dress("emblem", gold);
     public static void Archer(ModelView v) => v.Dress("leather", blue).Dress("fur", green);
-    public static void Dark(ModelView v) => v.Dress("cloth", black).Dress("emblem", red).Dress("plate", burnt).Dress("mail", chain);
+    public static void Dark(ModelView v) => v.Dress("cloth", black).Dress("cape", blood).Dress("emblem", red).Dress("plate", burnt).Dress("mail", chain);
 }
 
 /// <summary>One attacker on the road. The Traveller moves it, the Gait walks it, Health is the engine's; Match keeps the list of those alive.</summary>

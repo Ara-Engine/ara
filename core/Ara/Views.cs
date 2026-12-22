@@ -99,7 +99,7 @@ public sealed unsafe class ModelView : Component
         public Vector3 Scale { get => scale; set { scale = value; Send(); } }
         public Model.Part Rest => part;
         /// <summary>Current place in the world, animation included.</summary>
-        public Matrix4x4 World { get { Matrix4x4 m; Native.ara_instance_node(view.root, part.Index, &m); return m * view.Node.Matrix; } }
+        public Matrix4x4 World { get { Matrix4x4 m, root = view.Node.Matrix; Native.ara_instance_node(view.root, part.Index, &root, &m); return m * root; } }
     }
     /// <summary>Get a part by name.</summary>
     public Handle? Part(string name)
@@ -196,117 +196,6 @@ public sealed unsafe class Attached : Component
     {
         handle ??= View?.Part(Part);
         if (handle != null && Matrix4x4.Decompose(handle.World, out _, out var r, out var t)) { Node.Position = t; Node.Rotation = r; }
-    }
-}
-
-/// <summary>Plays and blends the animations of a ModelView.</summary>
-[Menu("Visual", "film")]
-public sealed unsafe class Animator : Component
-{
-    struct Playing { public int clip; public float time, speed, weight, fadeIn, fadeOut; public bool loop, leaving, additive; public int mask; public string name; public Action? done; public float hold; }
-    readonly List<Playing> main = [], over = [];
-    (int clip, float at)[] blend = [];
-    float blendValue, blendPhase, blendWeight, blendRest;
-    readonly Dictionary<int, (Vector3 target, Vector3 pole, Quaternion turn, bool exact, float weight)> reach = [];
-    readonly Dictionary<int, (Vector3 target, float weight, float limit)> looks = [];
-    /// <summary>Plays this when it starts.</summary>
-    public string Clip { get; set; } = "";
-    public float Speed { get; set; } = 1;
-    /// <summary>Move the node with the animation instead of code.</summary>
-    public bool RootMotion { get; set; }
-    /// <summary>Name of the animation that has the most influence now.</summary>
-    [Hide] public string Current => main.Count > 0 ? main[^1].name : "";
-    ModelView? view;
-    Model? Model => (view ??= Get<ModelView>())?.Model;
-    int Index(string name) { int i = Model?.ClipIndex(name) ?? -1; if (i < 0) Log.Error($"{Node.Path}: no animation named {name}. It has: {string.Join(", ", Model?.Clips.Select(c => c.Name) ?? [])}"); return i; }
-    /// <summary>Whether the model has an animation with this name.</summary>
-    public bool Has(string name) => Model?.ClipIndex(name) >= 0;
-    public override void Start() { if (Clip != "" && main.Count == 0 && blend.Length == 0) Play(Clip, 0); }
-
-    /// <summary>Fade to an animation. Playing the current one again does nothing unless restart is set.</summary>
-    public void Play(string name, float fade = .2f, bool loop = true, float speed = 1, bool restart = false, Action? done = null)
-    {
-        if (!restart && blend.Length == 0 && main.Count > 0 && main[^1].name == name) return;
-        int i = Index(name);
-        if (i < 0) return;
-        blend = [];
-        main.Add(new() { clip = i, name = name, speed = speed, loop = loop, fadeIn = fade, weight = fade <= 0 ? 1 : 0, done = done, mask = -1 });
-    }
-    /// <summary>Mix movements by speed in m/s: each comes with the speed at which it looks right, 0 for standing. Steps stay in time with each other and with the ground.</summary>
-    public void Blend(float value, params (string name, float at)[] points)
-    {
-        if (blend.Length != points.Length) { blend = [.. points.Select(p => (Index(p.name), p.at)).Where(p => p.Item1 >= 0)]; blendWeight = main.Count > 0 ? 0 : 1; }
-        blendValue = value;
-    }
-    /// <summary>Play once on top of everything else, on the whole body or from one bone outwards.</summary>
-    public void Overlay(string name, string? fromBone = null, float fade = .15f, float speed = 1, bool additive = false, bool hold = false, Action? done = null)
-    {
-        int i = Index(name);
-        if (i < 0) return;
-        for (int k = 0; k < over.Count; ++k) { var o = over[k]; o.leaving = true; o.fadeOut = fade; over[k] = o; }
-        over.Add(new() { clip = i, name = name, speed = speed, fadeIn = fade, fadeOut = fade, additive = additive, mask = fromBone != null ? Model?.Find(fromBone)?.Index ?? -1 : -1, done = done, hold = hold ? 1 : 0 });
-    }
-    public void StopOverlay(float fade = .2f) { for (int k = 0; k < over.Count; ++k) { var o = over[k]; o.leaving = true; o.fadeOut = fade; over[k] = o; } }
-    /// <summary>Put a hand or foot on a point in the world. Weight 0 releases it. The knee or elbow bends towards the pole, a point relative to the node.
-    /// Turn adds a rotation, seen from the node, to what the animation does with the hand: how far the thing it holds is turned from where it would be.</summary>
-    public void Reach(string bone, Vector3 target, float weight = 1, Vector3? pole = null, Quaternion turn = default) { if (Model?.Find(bone) is not { } b) return; reach[b.Index] = (target, pole ?? default, turn, false, weight); Send(b.Index, reach[b.Index]); }
-    /// <summary>The same with the rotation the bone shall have in the world.</summary>
-    public void Place(string bone, Vector3 target, Quaternion rotation, float weight = 1, Vector3? pole = null) { if (Model?.Find(bone) is not { } b) return; reach[b.Index] = (target, pole ?? default, rotation, true, weight); Send(b.Index, reach[b.Index]); }
-    void Send(int bone, (Vector3 target, Vector3 pole, Quaternion turn, bool exact, float weight) r) { if (view!.Root != 0) Native.ara_instance_ik(view.Root, bone, r.target, r.pole == default ? default : Node.ToWorld(r.pole), new(r.turn.X, r.turn.Y, r.turn.Z, r.turn.W), r.exact ? 1 : 0, r.weight); }
-    /// <summary>Turn a bone towards a point in the world, within a limit in degrees.</summary>
-    public void LookAt(string bone, Vector3 target, float weight = 1, float limit = 70) { if (Model?.Find(bone) is { } b) looks[b.Index] = (target, weight, limit); }
-
-    static float Wrap(float t, float length, bool loop) => length <= 0 ? 0 : loop ? t % length : MathF.Min(t, length);
-    public override void Frame()
-    {
-        if (view == null || Model is not { } model || view.Root == 0) return;
-        float dt = Time.Delta * Speed;
-        var states = stackalloc AraClipState[16];
-        int n = 0;
-        // Older animations stay underneath until the newest covers them.
-        for (int i = 0; i < main.Count; ++i)
-        {
-            var p = main[i];
-            float length = model.Clips[p.clip].Seconds;
-            p.time += dt * p.speed; p.weight = p.fadeIn <= 0 ? 1 : MathF.Min(1, p.weight + Time.Delta / p.fadeIn);
-            if (!p.loop && p.done != null && p.time >= length) { var d = p.done; p.done = null; main[i] = p; d(); if (i >= main.Count) break; p = main[i]; }
-            main[i] = p;
-            if (n < 8) states[n++] = new() { clip = p.clip, time = Wrap(p.time, length, p.loop), weight = p.weight, mask = -1 };
-            if (p.weight >= 1 && i > 0) { main.RemoveRange(0, i); n = 1; states[0] = new() { clip = p.clip, time = Wrap(p.time, length, p.loop), weight = 1, mask = -1 }; i = 0; }
-        }
-        if (blend.Length > 0)
-        {
-            blendWeight = MathF.Min(1, blendWeight + Time.Delta / .2f);
-            int hi = 0;
-            while (hi < blend.Length - 1 && blend[hi].at < blendValue) ++hi;
-            int lo = Math.Max(0, hi - 1);
-            float t = Maths.Unlerp(blend[lo].at, blend[hi].at, blendValue), slow = blend[lo].at, fast = blend[hi].at;
-            float a = model.Clips[blend[lo].clip].Seconds, b = model.Clips[blend[hi].clip].Seconds, length = Maths.Lerp(a, b, t);
-            bool stands = slow <= 0; blendRest += dt;
-            // From standing, the first steps are slow ones, not half ones. Between two gaits the length of the steps changes too.
-            if (stands && hi > lo) { t = Maths.Smooth(0, .3f, blendValue / MathF.Max(.01f, fast)); length = b * MathF.Max(.01f, fast) / Math.Clamp(blendValue, fast * .45f, MathF.Max(fast, blendValue)); }
-            else if (!stands && blendValue > 0) length *= Maths.Lerp(slow * a, fast * b, t) / MathF.Max(.05f, Maths.Lerp(a, b, t)) / blendValue;
-            blendPhase = (blendPhase + dt / MathF.Max(.05f, length)) % 1;
-            states[n++] = new() { clip = blend[lo].clip, time = stands ? blendRest % MathF.Max(.05f, a) : blendPhase * a, weight = blendWeight, mask = -1 };
-            if (t > 0) states[n++] = new() { clip = blend[hi].clip, time = blendPhase * b, weight = t * (blendWeight >= 1 ? 1 : blendWeight), mask = -1 };
-            if (blendWeight >= 1) main.Clear();
-        }
-        for (int i = 0; i < over.Count; ++i)
-        {
-            var p = over[i];
-            float length = model.Clips[p.clip].Seconds;
-            p.time += dt * p.speed;
-            if (p.time >= length - p.fadeOut && p.hold == 0) p.leaving = true;
-            p.weight = p.leaving ? p.weight - Time.Delta / MathF.Max(.01f, p.fadeOut) : MathF.Min(1, p.weight + Time.Delta / MathF.Max(.01f, p.fadeIn));
-            if (p.weight <= 0 && p.leaving) { over.RemoveAt(i--); p.done?.Invoke(); continue; }
-            over[i] = p;
-            if (n < 16) states[n++] = new() { clip = p.clip, time = MathF.Min(p.time, length), weight = p.weight, additive = p.additive ? 1 : 0, mask = p.mask };
-        }
-        Vector3 motion;
-        Native.ara_instance_pose(view.Root, states, n, &motion);
-        if (RootMotion && World.Playing) Node.Position += Vector3.Transform(motion, Node.Rotation);
-        foreach (var (bone, r) in reach) Send(bone, r);
-        foreach (var (bone, l) in looks) Native.ara_instance_look(view.Root, bone, l.target, l.weight, l.limit * Maths.Degrees);
     }
 }
 

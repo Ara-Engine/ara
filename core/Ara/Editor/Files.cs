@@ -11,7 +11,7 @@ static class Files
     static List<string> all = []; static double looked = -10; static FileSystemWatcher? watcher; static volatile bool stale = true;
     public static Kind Kind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
-        ".scene" => Editor.Kind.Scene, ".mat" => Editor.Kind.Material, ".glb" or ".gltf" or ".fbx" or ".obj" => Editor.Kind.Model, ".png" or ".jpg" or ".jpeg" or ".tga" or ".bmp" or ".hdr" or ".dds" or ".ktx2" => Editor.Kind.Texture,
+        ".scene" => Editor.Kind.Scene, ".mat" => Editor.Kind.Material, ".glb" or ".gltf" or ".vrm" or ".fbx" or ".obj" => Editor.Kind.Model, ".png" or ".jpg" or ".jpeg" or ".tga" or ".bmp" or ".hdr" or ".dds" or ".ktx2" => Editor.Kind.Texture,
         ".wav" or ".ogg" or ".mp3" or ".flac" => Editor.Kind.Sound, ".cs" => Editor.Kind.Code, ".hlsl" or ".hlsli" => Editor.Kind.Shader, _ => Editor.Kind.Other
     };
     public static string Icon(string path) => Kind(path) switch { Editor.Kind.Scene => "clapperboard", Editor.Kind.Material => "palette", Editor.Kind.Model => "component", Editor.Kind.Texture => "image", Editor.Kind.Sound => "music", Editor.Kind.Code => "file-code", Editor.Kind.Shader => "sparkles", _ => "file" };

@@ -355,26 +355,40 @@ ARA void ara_model_info(int model,AraModelInfo* out);
 ARA const char* ara_model_node(int model,int index,AraNode* out);
 ARA const char* ara_model_material(int model,int index,uint64_t* material);
 ARA const char* ara_model_clip(int model,int index,float* seconds);
+ARA const char* ara_model_morph(int model,int index); // names of the shapes its meshes can take, "" after the last
 ARA float ara_model_stride(int model,int clip); // ground speed in m/s at which the feet of a clip do not slide, 0 when they stay in place
+ARA int ara_model_steps(int model,int clip,float* phase); // pairs of steps in a clip, 0 when it does not walk, and where in one it starts: 0 when the left foot is furthest ahead
+ARA float ara_model_travel(int model,int clip,int loop,float from,float to,vec3* move); // how a clip carries the figure between two times, seen from where it stands at the first. Returns the turn in radians
+ARA int ara_model_human(int model,int* bones,int max); // the bone in each place of a human body, -1 for missing ones. See Bone in Figure.cs. 0 for others
+ARA int ara_model_legs(int model,int* bones,int max); // hip, knee, foot and toes of each leg, left first. Returns the number of legs
 ARA uint64_t ara_model_mesh(int model,int index);
-ARA int ara_model_append(int model,const char* path); // add the clips of another file, matched by bone name
+ARA int ara_model_append(int model,const char* path); // add the clips of another file, matched by bone name or, between two human figures, by what the bones are
 ARA int ara_model_export(int model,const char* path); // write a parsed model as one GLB, without its images; needs no window with flags 8 | 16
 ARA uint64_t ara_instance_create(int model);     // a root entity, removed with ara_remove
 ARA uint64_t ara_instance_part(uint64_t instance,int node); // entity of a node
 ARA int ara_instance_objects(uint64_t instance,uint64_t* out,int max);
 ARA void ara_instance_dress(uint64_t instance,const uint64_t* swaps,int count); // the same for this copy of a model, replacing earlier calls
 ARA void ara_instance_local(uint64_t instance,int node,vec3 position,quat rotation,vec3 scale);
-ARA void ara_instance_node(uint64_t instance,int node,mat4* model_space); // current pose of a node relative to the root
+ARA void ara_instance_node(uint64_t instance,int node,const mat4* root,mat4* model_space); // pose of a node relative to the root, with the root standing there now
 ARA void ara_instance_morph(uint64_t instance,const char* name,float weight);
-struct AraClipState {int clip; float time,weight; int additive; int mask;}; // mask: first bone of an upper-body layer, -1 = all
-// Blend up to 16 clips in order into the instance's skeleton. Later non-additive entries replace earlier ones by weight.
-ARA void ara_instance_pose(uint64_t instance,const AraClipState* clips,int count,vec3* root_motion);
+// mask: first bone of a layer, -1 = all. bones: or a weight for every node. steady: takes the rotations as they are in the model, so that a layer does not sway with what is below it.
+// path: 1 a loop stays in place but keeps the sway of the body, 2 the root stays where it is at the start, 0 as it is in the clip
+struct AraClipState {int clip; float time,weight; int additive; int mask; const float* bones; int steady,path;};
+// Blend up to 16 clips in order into the instance's skeleton. Later non-additive entries replace earlier ones by weight. seconds: since the last call.
+ARA void ara_instance_pose(uint64_t instance,const AraClipState* clips,int count,float seconds);
+ARA void ara_instance_ease(uint64_t instance,float seconds,const float* bones); // the next pose is another one: get there softly, from the pose and the speed it has now. bones: 0 leaves a node out, null for all. 0 seconds only starts to watch the speed
+ARA void ara_instance_nudge(uint64_t instance,int node,vec3 move,quat turn); // on top of every pose from now on, in the directions of the model at rest, carried by the parent of the node. Nothing removes it
+ARA void ara_instance_bare(uint64_t instance,const int* nodes,int count,mat4* out); // nodes as the clips alone have them, before nudges and everything that reaches or looks
 ARA void ara_instance_ik(uint64_t instance,int node,vec3 target,vec3 pole,vec4 turn,int exact,float weight); // target and pole in the world. Bends the two bones above the node, after the pose. The node itself is turned further by a quaternion, zero for none. exact: the quaternion is how it stands in the world
 ARA void ara_instance_turn(uint64_t instance,const int* nodes,const quat* rotations,int count,float weight); // mixes local rotations into the pose of this frame, for fingers
 ARA void ara_instance_look(uint64_t instance,int node,vec3 target,float weight,float limit);
 ARA void ara_instance_hide(uint64_t instance,int node,int hidden); // shrinks a bone and all that hangs on it to nothing
 struct AraHeld {int node; vec3 position; quat rotation;}; // relative to the root of the instance
 ARA void ara_instance_hold(uint64_t instance,const AraHeld* nodes,int count,float weight); // puts bones in places after the pose, for bodies that carry them. 0 nodes lets go
+struct AraSpring {int node,side; vec3 tail; float stiffness,damping,drag,gravity,radius,limit;}; // side: one of the list that it keeps its distance to, as in cloth, or -1. tail: its end in its own space. limit in radians, 0 for none
+struct AraCapsule {int node; vec3 a,b; float radius;}; // in the space of the node
+ARA void ara_instance_springs(uint64_t instance,const AraSpring* bones,int count,const AraCapsule* solid,int solids); // bones that hang, each after the one it hangs on. 0 bones ends it
+ARA void ara_instance_sway(uint64_t instance,float seconds,vec3 wind); // let the time pass for them, once per frame
 struct AraBone {vec3 min,max; int points;}; // what a bone moves, in its own space
 ARA int ara_model_bones(int model,AraBone* out,int max);
 
@@ -471,6 +485,7 @@ struct AraVoice {
 ARA uint32_t ara_sound_load(const char* path);
 ARA uint32_t ara_sound_create(const float* samples,int frames,int channels,int rate);
 ARA float ara_sound_length(uint32_t sound);
+ARA float ara_sound_loudness(uint32_t sound,float at,float span); // 0 to 1, in this many seconds around a moment
 ARA uint32_t ara_voice_play(const AraVoice* voice);
 ARA void ara_voice_set(uint32_t id,const AraVoice* voice);
 ARA void ara_voice_stop(uint32_t id,float fade); // 0 stops everything

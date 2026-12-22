@@ -585,6 +585,8 @@ public sealed unsafe class Character : Component
     internal override void Teleported() { if (id != 0) { Native.ara_character_place(id, Node.Position); placed = Node.Position; Velocity = default; } }
 
     Vector3 placed;
+    /// <summary>The speed an animation moves it with in this tick, instead of Wish.</summary>
+    internal Vector3? Carried;
     public override void Tick()
     {
         if (id == 0) return;
@@ -602,7 +604,7 @@ public sealed unsafe class Character : Component
             buffered -= dt;
             var ground = Grounded ? state.ground_velocity : default;
             var wish = Wish.Flat().ClampLength(1) * Speed + ground.Flat();
-            var flat = Maths.Toward(v.Flat(), wish, Grip * (Grounded ? 1 : AirControl) * dt);
+            var flat = Carried is { } way ? way.Flat() + ground.Flat() : Maths.Toward(v.Flat(), wish, Grip * (Grounded ? 1 : AirControl) * dt); Carried = null;
             float y = Grounded && v.Y <= ground.Y + .1f ? ground.Y : v.Y - Gravity * dt;
             if (buffered > 0 && coyote > 0) { y = MathF.Sqrt(2 * Gravity * JumpHeight) + MathF.Max(0, ground.Y); buffered = coyote = 0; }
             Velocity = new(flat.X, y, flat.Z);

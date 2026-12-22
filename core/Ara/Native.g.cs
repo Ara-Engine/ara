@@ -403,6 +403,9 @@ namespace Ara;
     public float weight;
     public int additive;
     public int mask;
+    public float* bones;
+    public int steady;
+    public int path;
 }
 
 [StructLayout(LayoutKind.Sequential)] internal unsafe struct AraHeld
@@ -410,6 +413,27 @@ namespace Ara;
     public int node;
     public Vector3 position;
     public Quaternion rotation;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraSpring
+{
+    public int node;
+    public int side;
+    public Vector3 tail;
+    public float stiffness;
+    public float damping;
+    public float drag;
+    public float gravity;
+    public float radius;
+    public float limit;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraCapsule
+{
+    public int node;
+    public Vector3 a;
+    public Vector3 b;
+    public float radius;
 }
 
 [StructLayout(LayoutKind.Sequential)] internal unsafe struct AraBone
@@ -689,7 +713,12 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern byte* ara_model_node(int model, int index, AraNode* @out);
     [DllImport(Library)] public static extern byte* ara_model_material(int model, int index, ulong* material);
     [DllImport(Library)] public static extern byte* ara_model_clip(int model, int index, float* seconds);
+    [DllImport(Library)] public static extern byte* ara_model_morph(int model, int index);
     [DllImport(Library)] public static extern float ara_model_stride(int model, int clip);
+    [DllImport(Library)] public static extern int ara_model_steps(int model, int clip, float* phase);
+    [DllImport(Library)] public static extern float ara_model_travel(int model, int clip, int loop, float from, float to, Vector3* move);
+    [DllImport(Library)] public static extern int ara_model_human(int model, int* bones, int max);
+    [DllImport(Library)] public static extern int ara_model_legs(int model, int* bones, int max);
     [DllImport(Library)] public static extern ulong ara_model_mesh(int model, int index);
     [DllImport(Library)] public static extern int ara_model_append(int model, [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
     [DllImport(Library)] public static extern int ara_model_export(int model, [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
@@ -698,14 +727,19 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern int ara_instance_objects(ulong instance, ulong* @out, int max);
     [DllImport(Library)] public static extern void ara_instance_dress(ulong instance, ulong* swaps, int count);
     [DllImport(Library)] public static extern void ara_instance_local(ulong instance, int node, Vector3 position, Quaternion rotation, Vector3 scale);
-    [DllImport(Library)] public static extern void ara_instance_node(ulong instance, int node, Matrix4x4* model_space);
+    [DllImport(Library)] public static extern void ara_instance_node(ulong instance, int node, Matrix4x4* root, Matrix4x4* model_space);
     [DllImport(Library)] public static extern void ara_instance_morph(ulong instance, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, float weight);
-    [DllImport(Library)] public static extern void ara_instance_pose(ulong instance, AraClipState* clips, int count, Vector3* root_motion);
+    [DllImport(Library)] public static extern void ara_instance_pose(ulong instance, AraClipState* clips, int count, float seconds);
+    [DllImport(Library)] public static extern void ara_instance_ease(ulong instance, float seconds, float* bones);
+    [DllImport(Library)] public static extern void ara_instance_nudge(ulong instance, int node, Vector3 move, Quaternion turn);
+    [DllImport(Library)] public static extern void ara_instance_bare(ulong instance, int* nodes, int count, Matrix4x4* @out);
     [DllImport(Library)] public static extern void ara_instance_ik(ulong instance, int node, Vector3 target, Vector3 pole, Vector4 turn, int exact, float weight);
     [DllImport(Library)] public static extern void ara_instance_turn(ulong instance, int* nodes, Quaternion* rotations, int count, float weight);
     [DllImport(Library)] public static extern void ara_instance_look(ulong instance, int node, Vector3 target, float weight, float limit);
     [DllImport(Library)] public static extern void ara_instance_hide(ulong instance, int node, int hidden);
     [DllImport(Library)] public static extern void ara_instance_hold(ulong instance, AraHeld* nodes, int count, float weight);
+    [DllImport(Library)] public static extern void ara_instance_springs(ulong instance, AraSpring* bones, int count, AraCapsule* solid, int solids);
+    [DllImport(Library)] public static extern void ara_instance_sway(ulong instance, float seconds, Vector3 wind);
     [DllImport(Library)] public static extern int ara_model_bones(int model, AraBone* @out, int max);
     [DllImport(Library)] public static extern void ara_physics_world(Vector3 gravity, int substeps);
     [DllImport(Library)] public static extern void ara_physics_step(float dt);
@@ -745,6 +779,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern uint ara_sound_load([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
     [DllImport(Library)] public static extern uint ara_sound_create(float* samples, int frames, int channels, int rate);
     [DllImport(Library)] public static extern float ara_sound_length(uint sound);
+    [DllImport(Library)] public static extern float ara_sound_loudness(uint sound, float at, float span);
     [DllImport(Library)] public static extern uint ara_voice_play(AraVoice* voice);
     [DllImport(Library)] public static extern void ara_voice_set(uint id, AraVoice* voice);
     [DllImport(Library)] public static extern void ara_voice_stop(uint id, float fade);

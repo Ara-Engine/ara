@@ -133,6 +133,7 @@ class Figure:
             np.add.at(self.w, (np.arange(len(self.p)), np.array(self.joints)[joints[:, k]]), weights[:, k])
         self.w /= self.w.sum(1, keepdims=True)
         self.even, self.parts = None, [] # (material, corners, normals, uv, weights, triangles)
+        self.ring = None # the strands of the first skirt: (places of their bones, height, length)
         self.body = {j["materials"][x["material"]]["name"].split("_")[-1]: self._raw(x["indices"]).astype(int).reshape(-1, 3) for x in prims}
         self.material = {m["name"].split("_")[-1]: i for i, m in enumerate(j["materials"])}
         self.r, self.o = self.pose.world()
@@ -159,6 +160,41 @@ class Figure:
             if k >= 0:
                 found.add(i)
         return sorted(found)
+
+    # ---- what hangs on it
+
+    def strand(self, name, points, above):
+        """Bones in a row through these points, but for the last, which is only their end. Springs swings them. above: the bone they hang on. Returns their places."""
+        g, up, made = self.glb, self.at(above), []
+        for i, p in enumerate(points[:-1]):
+            k = len(g.names)
+            turn, at = inv(self.r[up]), rotate(inv(self.r[up]), np.asarray(p, float)-self.o[up])
+            g.names.append(f"{name} {i+1}")
+            g.parent.append(up)
+            g.rest_r, g.rest_t = np.vstack([g.rest_r, turn]), np.vstack([g.rest_t, at])
+            g.json["nodes"].append({"name": g.names[k], "rotation": turn.tolist(), "translation": at.tolist()})
+            g.json["nodes"][up].setdefault("children", []).append(k)
+            self.joints.append(k)
+            self.r, self.o = np.vstack([self.r, [0, 0, 0, 1.]]), np.vstack([self.o, p])
+            made.append(k)
+            up = k
+        self.w = np.pad(self.w, ((0, 0), (0, len(made))))
+        self.pose = Pose(g)
+        return made
+
+    def hung(self, strands, across, along, above, closed=False):
+        """Weights of cloth on strands side by side. across: at which strand, along: at which of its bones, both with parts between them. Above the first bone it stays with above."""
+        across, along, w = np.asarray(across, float), np.asarray(along, float), np.zeros((len(across), len(self.glb.names)))
+        n, m, rows = len(strands), len(strands[0]), np.arange(len(across))
+        left = np.floor(across).astype(int)
+        for k, share in ((left, 1-(across-left)), (left+1, across-left)):
+            k = k % n if closed else np.clip(k, 0, n-1)
+            v = np.clip(along-.5, -1, m-1)
+            low = np.floor(v).astype(int)
+            for b, part in ((low, 1-(v-low)), (low+1, v-low)):
+                bone = np.where(b < 0, self.at(above), np.array(strands)[k, np.clip(b, 0, m-1)])
+                np.add.at(w, (rows, bone), share*part)
+        return w
 
     # ---- another build
 
@@ -469,7 +505,8 @@ class Figure:
         for name in dict.fromkeys(p[0] for p in self.parts):
             mine = [p for p in self.parts if p[0] == name]
             base = np.cumsum([0]+[len(p[1]) for p in mine])
-            p, n, uv, w = (np.concatenate([x[i] for x in mine]) for i in (1, 2, 3, 4))
+            p, n, uv = (np.concatenate([x[i] for x in mine]) for i in (1, 2, 3))
+            w = np.concatenate([np.pad(x[4], ((0, 0), (0, len(g.names)-x[4].shape[1]))) for x in mine]) # some were made before there were strands
             f = np.concatenate([x[5]+b for x, b in zip(mine, base)])
             w = np.where(index[None] >= 0, w, 0)
             best = np.argsort(-w, 1)[:, :4]
@@ -569,7 +606,7 @@ def boots(f, material, top=.45, out=.012, cuff=None):
 
 
 def skirt(f, material, top, length, out=.02, flare=.1, split=0, tile=.3, rows=9, turns=36, ragged=0, arc=(-180, 180)):
-    """Cloth that hangs from the hips and swings with the legs."""
+    """Cloth that hangs from the hips. Its strands follow the legs by themselves, and swing with Springs. A second one lies on the strands of the first."""
     rng = np.random.default_rng(int(length*1000))
     tear = np.convolve(np.concatenate([[0]*2, rng.uniform(0, 1, turns+1), [0]*2]), [.25, .5, .25], "same")[2:-2]*ragged
     tear[-1] = tear[0]
@@ -578,22 +615,65 @@ def skirt(f, material, top, length, out=.02, flare=.1, split=0, tile=.3, rows=9,
     wide, deep = np.percentile(np.abs(ring[:, 0]), 98)+out, (np.percentile(ring[:, 2], 99)-np.percentile(ring[:, 2], 1))/2+out
     middle = (np.percentile(ring[:, 2], 99)+np.percentile(ring[:, 2], 1))/2
     angles = np.radians(np.linspace(arc[0], arc[1], turns+1))
-    grid, uv, weights = np.zeros((rows+1, turns+1, 3)), np.zeros((rows+1, turns+1, 2)), np.zeros(((rows+1)*(turns+1), len(f.glb.names)))
-    pelvis, left, right = f.at("Pelvis"), f.at("L Thigh"), f.at("R Thigh")
+    grid, uv = np.zeros((rows+1, turns+1, 3)), np.zeros((rows+1, turns+1, 2))
+    def out_at(a, s, fold=1):
+        belly = np.maximum(0, .022*np.sin(min(1, s*2.2)*np.pi))
+        return np.sin(a)*(wide+flare*s+belly)*fold, np.cos(a)*(deep+flare*s*.95+belly)*fold+middle
     for i in range(rows+1):
         s = i/rows
-        fold = 1+.05*s*np.sin(angles*9+1)+.03*s*np.sin(angles*5)
-        belly = np.maximum(0, .022*np.sin(min(1, s*2.2)*np.pi))
-        x, z = np.sin(angles)*(wide+flare*s+belly)*fold, np.cos(angles)*(deep+flare*s*.95+belly)*fold+middle
+        x, z = out_at(angles, s, 1+.05*s*np.sin(angles*9+1)+.03*s*np.sin(angles*5))
         grid[i] = np.stack([x, top-length*s*(1-tear*s), z], 1)
         uv[i] = np.stack([angles*wide, np.full(turns+1, s*length)], 1)/tile
-        swing = np.clip(s*1.5, 0, .82)
-        share = 1/(1+np.exp(-x/(wide*.22)))
-        rows_at = np.arange(turns+1)+i*(turns+1)
-        weights[rows_at, pelvis], weights[rows_at, left], weights[rows_at, right] = 1-swing, swing*share, swing*(1-share)
+    if f.ring is None:
+        strands = []
+        for k in range(8):
+            a = k*np.pi/4
+            points = [np.array([x, top-length*s, z]) for s in (.10, .40, .70, 1) for x, z in [out_at(a, s)]]
+            strands.append(f.strand(f"Skirt {'ABCDEFGH'[k]}", points, "Pelvis" if k % 4 == 0 else "L Thigh" if k < 4 else "R Thigh"))
+        f.ring = strands, top-length*.1, length*.9
+    strands, start, long = f.ring
+    p = grid.reshape(-1, 3)
+    weights = f.hung(strands, np.tile(angles, rows+1)/(np.pi/4), (start-p[:, 1])/long*3, "Pelvis", True)
     k = len(f.parts)
     f.sheet(material, grid, uv, np.zeros(len(f.glb.names)), arc == (-180, 180), 0, outward=(np.array([0, top, middle]), np.array([0, 1., 0])))
     f.parts[k] = (*f.parts[k][:4], weights, f.parts[k][5])
+
+
+def cape(f, material, top, hem, shoulders=.19, wide=.36, out=.03, tile=.4, rows=14, turns=20, ragged=0):
+    """Cloth from shoulder to shoulder that falls down the back. top and hem are heights."""
+    rng = np.random.default_rng(8)
+    tear = np.convolve(rng.uniform(0, 1, turns+3), [.25, .5, .25], "valid")*ragged
+    solid = np.concatenate([p[1] for p in f.parts])
+    a, grid, uv, back = np.linspace(-1, 1, turns+1), np.zeros((rows+1, turns+1, 3)), np.zeros((rows+1, turns+1, 2)), 9
+    line = []
+    for i in range(rows+1):
+        s = i/rows
+        y, half = top+(hem-top)*s, shoulders+(wide-shoulders)*s**.8
+        near = solid[(np.abs(solid[:, 1]-y) < .05) & (np.abs(solid[:, 0]) < half)]
+        back = min(back, (np.percentile(near[:, 2], 1) if len(near) else 9)-out)
+        line.append(back)
+    line = np.convolve(np.pad(line, 2, "edge"), [.1, .2, .4, .2, .1], "valid")
+    for i in range(rows+1):
+        s = i/rows
+        half = shoulders+(wide-shoulders)*s**.8
+        fold = min(1, s*3)*(.020*np.cos(a*11)+.010*np.cos(a*19+1))*(.5+s)
+        grid[i] = np.stack([a*half, top+(hem-top)*s*(1-tear*s)-.05*np.abs(a)**2.2*(1-s)**3, line[i]+fold+np.abs(a)**2.4*(.17*(1-s)**2+.05)], 1)
+        uv[i] = np.stack([a*wide, np.full(turns+1, s*(top-hem))], 1)/tile
+    strands, count, bones = [], 5, 4
+    for k in range(count):
+        c = -1+2*k/(count-1)
+        points = []
+        for b in range(bones+1):
+            v = (.06+.94*b/bones)*rows
+            r0 = min(rows-1, int(v))
+            row = grid[r0]*(1-(v-r0))+grid[r0+1]*(v-r0)
+            points.append(np.array([np.interp(c, a, row[:, x]) for x in range(3)]))
+        strands.append(f.strand(f"Cape {'ABCDE'[k]}", points, "Spine2"))
+    weights = f.hung(strands, np.tile((a+1)/2*(count-1), rows+1), (np.repeat(np.arange(rows+1), turns+1)/rows-.06)/.94*bones, "Spine2")
+    k = len(f.parts)
+    f.sheet(material, grid, uv, np.zeros(len(f.glb.names)), False, 0, outward=(np.array([0, top, .3]), np.array([0, 1., 0])))
+    f.parts[k] = (*f.parts[k][:4], weights, f.parts[k][5])
+    return grid
 
 
 def belt(f, material, height, wide=.045, out=.03, buckle="brass"):
@@ -644,7 +724,10 @@ def knight(glb):
         cuff = j["wrist"]-fore*.2
         f.wrap("leather", cuff, j["wrist"]+fore*.05, 3, 16, .018, bones=(f"{side} Forearm",), rigid=f"{side} Hand", soft=3, limit=.07, taper=lambda s, a: .014*(1-s), tile=.2)
     helm(f, head)
-    return f.finish({"cloth": (.42, .035, .03), "linen.emblem": (1.6, 1.7, 1.9)})
+    g = cape(f, "cloth.cape", neck[1]+.005, .27, out=.045)
+    for k in (0, -1):
+        f.ball("brass", g[0, k]+[0, .0, .012], .024, "Spine2", (1, 1, .55))
+    return f.finish({"cloth": (.42, .035, .03), "linen.emblem": (1.6, 1.7, 1.9), "cloth.cape": (.20, .018, .018)})
 
 
 def helm(f, head):
@@ -713,7 +796,15 @@ def beard(f, head, length, wide=.066):
             r = (1-.62*max(0, s-.25)**1.1)*(1+.05*np.sin(k*2.4+i*.7))
             grid[i, k] = head+[np.sin(a)*wide*1.02*r, y, .012+np.cos(a)*(.094+.018*np.sin(min(1, s*2)*np.pi/2)-.045*s*s)*(.75+.25*r)]
             uv[i, k] = [a*.066/.1, s*length/.1]
+    hair = f.strand("Beard", [grid[4, turns//2]-[0, 0, .02], grid[7, turns//2]-[0, 0, .015], grid[9, turns//2]-[0, 0, .01]], "MJaw")
     f.sheet("fur.beard", grid, uv, f.carried({"Head": .45, "MJaw": .55}), False, .006, outward=(head-[0, .3, 0], np.array([0, 1., 0])))
+    y, w = f.parts[-1][1][:, 1:2], f.parts[-1][4]
+    low = np.clip((grid[3, turns//2, 1]-y)/max(.01, length*.5), 0, 1)
+    tip = np.clip((grid[6, turns//2, 1]-y)/max(.01, length*.4), 0, 1)
+    w = w*(1-low)
+    w[:, hair[:1]] = low*(1-tip)
+    w[:, hair[1:]] = low*tip
+    f.parts[-1] = (*f.parts[-1][:4], w, f.parts[-1][5])
 
 
 def ogre(glb):
@@ -793,6 +884,7 @@ def goblin(glb):
         f.wrap("linen.wraps", j["knee"]+shin*.40, j["knee"]+shin*1.0, 7, 14, .006, bones=(f"{side} Calf",), soft=3, limit=.08, tile=.12, taper=lambda s, a: .004*np.abs(np.sin(s*22)))
         # Long ears: a leaf that bends backwards
         root, rows, turns = head+[k*.088, .100, -.005], 8, 8
+        ear = f.strand(f"Ear {side}", [root+np.array([k*.215*s, .075*s-.03*s*s, -.075*s*s]) for s in (.08, .5, 1)], "Head")
         grid, uv = np.zeros((rows+1, turns+1, 3)), np.zeros((rows+1, turns+1, 2))
         for i in range(rows+1):
             s = i/rows
@@ -803,5 +895,6 @@ def goblin(glb):
                 grid[i, t] = mid+[0, np.cos(a)*wide, np.sin(a)*(.010*(1-s)+.002)-(.018*np.cos(a)**2*(1-s) if np.sin(a) > 0 else 0)]
                 uv[i, t] = [.5+.08*np.cos(a), .5+.08*s]
         f.sheet("head", grid, uv*0+f.uv[np.argmin(np.linalg.norm(f.p-(head+[k*.075, .06, .07]), axis=1))]+(uv-.5)*.12, f.carried("Head"), True, 0, outward=(root, np.array([k*1., .2, -.2])/np.linalg.norm([1, .2, .2])))
+        f.parts[-1] = (*f.parts[-1][:4], f.hung([ear], np.zeros((rows+1)*(turns+1)), (np.repeat(np.arange(rows+1), turns+1)/rows-.08)/.92*2+.3, "Head"), f.parts[-1][5])
         f.spike("bone", head+[k*.022, .012, .118], head+[k*.026, .045, .132], .0062, "MJaw", turns=6)
     return f.finish({"linen.wraps": (.8, .75, .7)})
