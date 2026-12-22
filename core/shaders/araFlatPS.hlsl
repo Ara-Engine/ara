@@ -55,9 +55,9 @@ float4 water(AraFlatFrame f, AraSprite s, float2 world)
 	const float3 below = map(f.behind).SampleLevel(sampler_linear_clamp, (under - f.corner) * scale, 0).rgb;
 	float4 tint = unpack_rgba(s.color); tint.rgb = RemoveSRGBCurve(tint.rgb);
 	const float3 here = light_at(f, float2(world.x, max(world.y, surface - 0.4)), 0);
-	float3 color = lerp(below, tint.rgb * here, saturate(tint.a * (0.45 + deep * 0.5)));
-	const float mirrored = s.glow * saturate(1 - deep * 0.16) * smoothstep(-0.02, 0.06, uv.y);
-	color = lerp(color, above * lerp(1, tint.rgb * 2, 0.25), mirrored * 0.75);
+	float3 color = lerp(below, tint.rgb * here, saturate(tint.a * (0.35 + deep * 0.14)));
+	const float mirrored = s.glow * saturate(1 - deep * 0.42) * smoothstep(-0.02, 0.06, uv.y);
+	color = lerp(color, above * lerp(1, tint.rgb * 2, 0.25), mirrored * 0.55); // what is in the water stays visible
 	const float glint = step(0.93, noise(float2(world.x * 3 + f.time * 0.6, world.y * 9 - f.time * 0.4))) * saturate(1 - deep * 0.8);
 	color += here * glint * 0.18;
 	if (deep < one) color = lerp(color, RemoveSRGBCurve(unpack_rgba(s.mix).rgb) * (here + 0.15), unpack_rgba(s.mix).a);
@@ -92,7 +92,7 @@ float4 main(AraFlatVertex input) : SV_Target
 				const float2 l = input.local + float2(i == 0 ? step_.x : i == 1 ? -step_.x : 0, i == 2 ? step_.y : i == 3 ? -step_.y : 0);
 				if (all(l > 0) && all(l < 1)) line_ = max(line_, bindless_textures[NonUniformResourceIndex(s.image)].SampleLevel(sampler_point_clamp, lerp(s.uv.xy, s.uv.zw, l), 0).a);
 			}
-			line_ = saturate(line_ - color.a);
+			line_ = saturate(line_ * unpack_rgba(s.color).a - color.a);
 		}
 		clip(max(color.a, line_) - 0.002);
 		world = s.at + s.right * (t.local.x * 2 - 1) - s.up * (t.local.y * 2 - 1);

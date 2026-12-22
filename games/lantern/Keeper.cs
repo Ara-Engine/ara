@@ -46,7 +46,7 @@ sealed class Keeper : Component
     }
     void Flare()
     {
-        pulse = 1; var at = Look.Spot("lamp"); Sound.Play("engine/sounds/fire", .0f); Sound.Play("engine/sounds/whoosh_3", .3f, .8f); Sound.Play("engine/sounds/zap_1", .05f, .5f); Flat.Burst(at, "#ffd98a", 22, 9, .38f, 4, 1.4f, default, 180, 0, end: "#ff5a1a"); Camera.Shake(.1f);
+        pulse = 1; var at = Look.Spot("lamp"); Sound.Play("engine/sounds/whoosh_3", .3f, .8f); Sound.Play("engine/sounds/zap_1", .05f, .5f); Flat.Burst(at, "#ffd98a", 22, 9, .38f, 4, 1.4f, default, 180, 0, end: "#ff5a1a"); Camera.Shake(.1f);
         foreach (var m in World.All<IMindsLight>().ToArray()) m.Flared(Middle, Reach);
     }
 
@@ -69,7 +69,7 @@ sealed class Keeper : Component
     {
         float dt = Time.Delta; pulse = MathF.Max(0, pulse - dt * 2.6f); float want = gone ? 2 : Flames switch { 3 => 10, 2 => 8, _ => 6 }; shown = Maths.Damp(shown, want, 3, dt); float k = pulse * pulse;
         lamp.Node.Position = new(Look.Spot("lamp"), 0); lamp.Range = shown + k * 4.5f; lamp.Power = (gone ? .4f : 2.3f) + k * 3; lamp.Halo = .22f + k * .5f;
-        if (pulse > 0) { float r = Reach * (1 - k) + .3f; Flat.Disc(Middle, r * 1.25f, Color.Mix("#ff7a2a", "#fff0c0", pulse).Fade(k * .55f), Depth.Front, 5, 1.2f, 1.2f); }
+        if (pulse > 0) { float r = Reach * (1 - k) + .3f; Flat.Disc(Middle, r * 1.5f, Color.Mix("#ff7a2a", "#ffe0a0", pulse).Fade(k * .4f), Depth.Front, 5, 1, 2.6f); }
         Look.Tint = safe > 0 && !gone && Free && (int)(safe * 14) % 2 == 0 ? new(1, 1, 1, .35f) : Color.White;
         for (int i = 0; i < ghosts.Length; ++i) { ref var g = ref ghosts[i]; g.age += dt; if (g.age < .24f && g.at != default) Flat.Draw(Look.Sheet!, Look.Sheet!.Moves["dash"].Frames[0], g.at + new Vector2((22 - 20) / 16f * (g.flip ? -1 : 1), (34 - 18) / 16f), Depth.Main, -1, 0, 1, new Color(1, .55f, .2f, .5f * (1 - g.age / .24f)), 0, .3f, g.flip); }
         Scarf(MathF.Min(dt, .04f));

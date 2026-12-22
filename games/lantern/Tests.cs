@@ -1,5 +1,5 @@
 /// <summary>Run with `ara test games/lantern`. They play with the keys, as somebody at home would.</summary>
-static class LanternTests
+static partial class LanternTests
 {
     static string keys = ""; static Keeper K => Keeper.Now; static Vector2 At => new(K.Position.X, K.Position.Y);
     static void Hold(string want) { if (want == keys) return; keys = want; Input.Script(want == "" ? "" : string.Join(',', want.Split('+').Select(k => k + "@0-600"))); }

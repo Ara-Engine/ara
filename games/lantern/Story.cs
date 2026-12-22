@@ -12,20 +12,20 @@ sealed class Story : Component
     enum Part { Title, Playing, Won, End }
     public static Story Now { get; private set; } = null!; public static bool Straight; // into the game without the title
     public FlatCamera View = null!; public Kept Kept = new(); public int Seeds; public bool Running => part == Part.Playing;
-    Part part; Mood air; Mist mist = null!; Sprite logo = null!; FlatLight moon = null!; PauseMenu pause = null!; float dark = 1, darkTo, title = 1, said, sayLong, dawn, seedShown, ended, clock; string line = "", more = "", count = "0"; int choice; Voice? music, beds, wind; string song = ""; readonly List<(Parallax layer, Sprite look, int area)> far = [];
+    Part part; Mood air; Mist mist = null!; Motes flies = null!; Sprite logo = null!; FlatLight moon = null!; PauseMenu pause = null!; float dark = 1, darkTo, title = 1, said, sayLong, dawn, seedShown, ended, clock; string line = "", more = "", count = "0"; int choice; Voice? music, beds, wind; string song = ""; readonly List<(Parallax layer, Sprite look, int area)> far = [];
 
-    static readonly Mood Wood = new("#202a56", "#070e28", "#35608e", "#6f8fc8", .15f), Hall = new("#121a30", "#04060c", "#0d1a26", "#4a7a90", .16f), High = new("#2c3466", "#050820", "#74508e", "#a89ad8", .16f), Nest = new("#221a3c", "#0a0618", "#5a2444", "#a06a98", .22f), Dawn = new("#c8a8a0", "#4a78c0", "#ffc48a", "#ffd8b0", .3f);
+    static readonly Mood Wood = new("#202a56", "#070e28", "#35608e", "#6f8fc8", .15f), Hall = new("#121a30", "#04060c", "#0d1a26", "#4a7a90", .16f), High = new("#2c3466", "#050820", "#74508e", "#a89ad8", .16f), Nest = new("#221a3c", "#0a0618", "#5a2444", "#a06a98", .22f), Dawn = new("#8a7488", "#3a66b4", "#ffae6a", "#ffd0a0", .08f);
 
     public override void Start()
     {
         Now = this; Input.Bind("Jump", Pad.A, Key.Space, Key.W, Key.Up); air = Wood; var k = Keeper.Now;
-        View = Flat.Camera(k.Node, setup: c => { c.Offset = new(0, 2.3f); c.Vignette = .45f; c.Bounce = .8f; }); mist = Flat.Mist("#7f9fd0", .3f); Flat.Motes(Air.Fireflies, .7f); Flat.Motes(Air.Dust, .22f);
+        View = Flat.Camera(k.Node, setup: c => { c.Offset = new(0, 2.3f); c.Vignette = .45f; c.Bounce = .8f; }); mist = Flat.Mist("#7f9fd0", .3f); flies = Flat.Motes(Air.Fireflies, .7f); Flat.Motes(Air.Dust, .22f);
         moon = Flat.Lamp(default, "#8fb0ff", 20, .45f, l => { l.Kind = Shine.Everywhere; l.Aim = -58; l.Halo = 0; });
         void Far(int area, string sheet, float distance, float y, float drift = 0, Color? haze = null, Color? tint = null) { var p = Flat.Backdrop(sheet, distance, y, drift, s => { if (tint is { } t) s.Tint = t; }); if (haze is { } h) p.Haze = h; far.Add((p, p.Get<Sprite>()!, area)); }
         Far(0, "stars.png", 1, 0); Far(0, "mountains.png", .92f, -1); Far(0, "clouds.png", .95f, 5, .12f); Far(0, "woodfar.png", .8f, -2); Far(0, "woodmid.png", .6f, -2.6f); Far(0, "woodnear.png", .35f, -3.4f);
         Far(1, "hallfar.png", .7f, -29); Far(1, "hallmid.png", .4f, -30);
         Far(2, "stars.png", 1, 30); Far(2, "mountains.png", .96f, -107, 0, null, "#c0a4dc"); Far(2, "sea1.png", .9f, -58, .15f); Far(2, "sea2.png", .8f, -27, .3f); Far(2, "sea3.png", .55f, -1, .5f);
-        var sky = World.Spawn("Moon").Add<Parallax>(l => l.Distance = 1); far.Add((sky, Flat.Sprite("moon.png", new(5.6f, 2.3f), Depth.Sky, s => { s.Order = -50; s.Glow = .8f; s.Lit = 0; s.Node.Parent = sky.Node; }), 2));
+        var sky = World.Spawn("Moon").Add<Parallax>(l => l.Distance = 1); far.Add((sky, Flat.Sprite("moon.png", new(5.6f, 2.3f), Depth.Sky, s => { s.Order = -50; s.Glow = .2f; s.Tint = "#e6e4ff"; s.Lit = 0; s.Node.Parent = sky.Node; }), 2));
         logo = Flat.Sprite("logo.png", default, Depth.Over, s => { s.Order = 50; s.Lit = 0; s.Glow = 1.1f; });
         pause = Node.Add<PauseMenu>(p => { p.Title = "Lantern"; p.Restart = Fresh; p.Entries.Add(("Main menu", () => { Remember(); App.Restart(); })); });
         Kept = Save.Read<Kept>("lantern"); beds = Sound.Load("engine/sounds/crickets.ogg")?.Play(0, 1, Bus.Ambience, true); wind = Sound.Load("engine/sounds/wind.ogg")?.Play(0, 1, Bus.Ambience, true); Play("calm");
@@ -78,8 +78,8 @@ sealed class Story : Component
     public override void Frame()
     {
         float dt = Time.Delta; int area = Area; var to = part == Part.Title ? Wood : Gloom.Now.Awake || Keeper.Now.Position.X > 229 ? Nest : area switch { 0 => Wood, 1 => Hall, _ => High }; air = Mood.Mix(air, to, 1 - MathF.Exp(-1.6f * dt)); var now = dawn > 0 ? Mood.Mix(air, Dawn, dawn) : air;
-        View.Ambient = now.Ambient; View.Top = now.Top; View.Bottom = now.Bottom; mist.Color = now.Mist; mist.Density = now.Density; moon.Power = Maths.Damp(moon.Power, dawn > 0 ? .9f * dawn : area == 1 ? 0 : .38f, 2, dt); moon.Color = Color.Mix("#8fb0ff", "#ffd0a0", dawn);
-        foreach (var (layer, look, where) in far) { float a = Maths.Toward(look.Tint.A, where == area ? 1 : 0, dt * (Time.Frame < 5 ? 100 : .9f)); look.Tint = look.Tint.Fade(1) with { A = a }; look.Enabled = a > .01f; }
+        View.Ambient = now.Ambient; View.Top = now.Top; View.Bottom = now.Bottom; mist.Color = now.Mist; mist.Density = now.Density; flies.Amount = Maths.Damp(flies.Amount, area switch { 0 => .7f, 1 => 0, _ => .15f }, 1, dt); moon.Power = Maths.Damp(moon.Power, dawn > 0 ? .9f * dawn : area == 1 ? 0 : .38f, 2, dt); moon.Color = Color.Mix("#8fb0ff", "#ffd0a0", dawn);
+        foreach (var (layer, look, where) in far) { float a = Maths.Toward(look.Tint.A, where != area ? 0 : look.Lit == 0 || look.Depth == Depth.Sky && look.Order < -88 ? 1 - dawn * .85f : 1, dt * (Time.Frame < 5 ? 100 : .9f)); look.Tint = look.Tint.Fade(1) with { A = a }; look.Enabled = a > .01f; }
         if (beds != null) beds.Gain = Maths.Damp(beds.Gain, area == 0 ? .16f : 0, 1.5f, dt); if (wind != null) wind.Gain = Maths.Damp(wind.Gain, area == 2 ? .22f : area == 1 ? .07f : .03f, 1.5f, dt);
         title = Maths.Damp(title, part == Part.Title ? 1 : 0, 3, dt); logo.Enabled = title > .01f; logo.Node.Position = new(Flat.Eye + new Vector2(0, 2.7f + MathF.Sin((float)Time.Now * .9f) * .08f), 0); logo.Tint = new(1, 1, 1, title); logo.Glow = (1.05f + Noise.At((float)Time.Now * 3, 0) * .35f) * title;
         pause.Allowed = part == Part.Playing; seedShown = Maths.Damp(seedShown, 0, 4, dt); clock += App.FrameStep;
@@ -113,7 +113,7 @@ sealed class Story : Component
         }
         if (part == Part.End)
         {
-            float a = Maths.Clamp01(ended / 1.5f); Ui.Box(Ui.Screen, new Color(.05f, .02f, .08f, .35f * a)); Letters.Write("The light is back", w / 2, h * .3f, gold.Fade(a), .5f);
+            float a = Maths.Clamp01(ended / 1.5f); Ui.Box(Ui.Screen, new Color(.05f, .02f, .08f, .12f * a)); Letters.Write("The light is back", w / 2, h * .3f, gold.Fade(a), .5f);
             Letters.Write($"Time {Clock(Kept.Seconds)}   Best {Clock(Kept.Best)}", w / 2, h * .3f + 20 * p, cream.Fade(Maths.Clamp01(ended - 1)), .5f); Letters.Write($"Seeds of light {Seeds} / {Level.Seeds}", w / 2, h * .3f + 33 * p, cream.Fade(Maths.Clamp01(ended - 1.5f)), .5f); if (ended > 3) Letters.Write(Input.UsingPad ? "Press A" : "Press Space", w / 2, h * .8f, cream.Fade(.55f + .45f * MathF.Sin(clock * 3)), .5f);
         }
         dark = Maths.Toward(dark, darkTo, App.FrameStep * 4); if (dark > 0) Ui.Box(Ui.Screen, new(.01f, .01f, .03f, dark));

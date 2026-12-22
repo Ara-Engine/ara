@@ -10,7 +10,7 @@ static class Level
         Water.Clear(); posts = seeds = 0; Map = World.Spawn("Map").Add<Tilemap>(m => m.Tiles = Kit.Ground); var wall = Map.Layer("Wall", Depth.Behind); wall.Order = -30;
         Map.Set(-3, -8, 3, 25, "earth"); Map.Set(0, 8, 5, 9, "earth"); Map.Write(Wood, Thing, 0, -8); Map.Write(Halls, Thing, 90, -34); Map.Write(Shaft, Thing, 152, -4); Map.Write(Heights, Thing, 176, 8);
         // Back walls where the sky must not show, with holes for windows
-        Map.Set(97, -8, 7, 12, "wall", wall); Map.Set(93, -24, 44, 20, "wall", wall); Map.Set(133, -13, 32, 9, "wall", wall); Map.Set(152, -4, 24, 32, "wall", wall); Map.Set(154, -30, 6, 8, "wall", wall);
+        Map.Set(97, -8, 7, 12, "wall", wall); Map.Set(93, -24, 44, 20, "wall", wall); Map.Set(133, -13, 32, 9, "wall", wall); Map.Set(152, -4, 24, 32, "wall", wall); Map.Set(154, -30, 6, 8, "wall", wall); Map.Set(146, -4, 6, 36, "hall");
         foreach (var (x, y, w, h) in Rooms) World.Spawn("Room", new(x + w / 2f, y + h / 2f, 0)).Add<Room>(r => r.Size = new(w, h));
         Water.Add(Pool(new(63.5f, 3.5f), new(15, 2.5f))); Water.Add(Pool(new(146, -28.2f), new(14, 1.8f)));
         Dress();
@@ -64,7 +64,7 @@ static class Level
     /// <summary>What only looks good.</summary>
     static void Dress()
     {
-        void Window(float x, float y) { Flat.Sprite("window.png", new(x, y), Depth.Behind, s => { s.Pivot = new(.5f, 0); s.Order = -20; s.Glow = .8f; }); Flat.Lamp(new(x, y + 3), "#7fa8ff", 11, 1.1f, l => { l.Kind = Shine.Cone; l.Aim = -62; l.Angle = 44; l.Edge = .7f; l.Halo = .5f; l.Radius = .8f; }); }
+        void Window(float x, float y) { Flat.Sprite("window.png", new(x, y), Depth.Behind, s => { s.Pivot = new(.5f, 0); s.Order = -20; s.Glow = .8f; }); Flat.Lamp(new(x, y + 3), "#7fa8ff", 11, 1.1f, l => { l.Kind = Shine.Cone; l.Aim = -62; l.Angle = 44; l.Edge = .7f; l.Halo = 0; l.Radius = .8f; }); World.Spawn("Beam", new(x, y, 0)).Add<Beam>(); }
         foreach (float x in (ReadOnlySpan<float>)[104.5f, 113, 121.5f]) Window(x, -17); Window(133.5f, -16); Window(157, 17); Window(168, 25); Window(159.5f, -11.8f);
         void Many(string sheet, int order, Depth depth, float y, params float[] at) { foreach (float x in at) Flat.Sprite(sheet, new(x, y), depth, s => { s.Pivot = new(.5f, 0); s.Order = order; s.Flip = ((int)x & 1) == 1; s.Tint = "#a8b4d8"; }); }
         Many("pine1.png", -14, Depth.Behind, 0, 6, 12.4f, 85.5f); Many("pine2.png", -13, Depth.Behind, 0, 14.6f, 95); Many("tree2.png", -15, Depth.Behind, 2, 41, 46.8f); Many("fern1.png", 3, Depth.Behind, 0, 8.6f, 11.3f, 16.2f, 90); Many("bush2.png", 1, Depth.Behind, 4, 73, 78.3f); Many("pine1.png", -14, Depth.Behind, 4, 48.2f, 53.5f, 75.4f);
@@ -213,4 +213,11 @@ static class Level
     HH...................................................HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
     HH...................................................HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
     """;
+}
+
+/// <summary>Moonlight that falls through a window and shows the dust in the air.</summary>
+sealed class Beam : FlatPart
+{
+    public Beam() { Depth = Depth.Behind; Order = 8; }
+    protected override void Show() { for (int i = 0; i < 3; ++i) { float k = .8f + .2f * MathF.Sin((float)Time.Now * .7f + i * 2 + Position.X); Flat.Box(new Vector2(Position.X - .55f + i * .55f + 1.75f, Position.Y - .4f), new(.42f, 7.6f), new Color(.42f, .60f, 1, .13f * k), Depth, Order, 0, 0, new Color(.42f, .60f, 1, 0), 28); } }
 }

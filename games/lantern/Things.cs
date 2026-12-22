@@ -46,7 +46,7 @@ sealed class GreatLamp : Component
     public bool Lit; Sprite look = null!; FlatLight lamp = null!; float grown;
     public override void Start() { look = Node.Add<Sprite>(s => { s.Sheet = Sheet.Load("greatlamp.png@80x112"); s.Pivot = new(.5f, 0); s.Depth = Depth.Behind; s.Order = 2; s.Glow = 0; }); lamp = Flat.Lamp(new(Position.X, Position.Y + 3.4f), "#ffbe6a", 30, 0, l => { l.Radius = 1.4f; l.Flicker = .12f; l.Halo = .5f; }); }
     public void Light() { Lit = true; Sound.Play("engine/sounds/boom_far_0", .6f, .6f); Sound.Play("engine/sounds/whoosh_0", .7f, .4f); Camera.Shake(.7f); Flat.Burst(new(Position.X, Position.Y + 3), "#ffe0a0", 120, 14, 1.6f, 5, 2, gravity: 2, end: "#ff7a2a"); }
-    public override void Frame() { if (!Lit) return; grown = MathF.Min(1, grown + Time.Delta / 2.5f); look.Index = 1 + (int)(Time.Now * 10) % 6; look.Glow = 2.4f * grown; lamp.Power = 3.2f * Ease.Out.At(grown); }
+    public override void Frame() { if (!Lit) return; grown = MathF.Min(1, grown + Time.Delta / 2.5f); look.Index = 1 + (int)(Time.Now * 10) % 6; look.Glow = 2.4f * grown; lamp.Power = 2.3f * Ease.Out.At(grown); }
 }
 
 /// <summary>An old stone that gives the keeper something of the moths: claws for walls or wings for a dash.</summary>

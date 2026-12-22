@@ -54,7 +54,7 @@ sealed class Gloom : Component, IMindsLight, IComesBack
 
     public override void Start()
     {
-        Now = this; look = Node.Add<Sprite>(s => { s.Sheet = Sheet.Load("gloom.png@168x128"); s.Order = 3; s.Glow = 2; s.Outline = "#8f6ad0"; }); fire = Flat.Lamp(default, "#ff6a2a", 9, 0, l => { l.Node.Parent = Node; l.Flicker = .6f; l.Shadows = false; }); fires = [.. World.All<Brazier>().Where(b => b.Position.X > 236)]; look.Enabled = false;
+        Now = this; look = Node.Add<Sprite>(s => { s.Sheet = Sheet.Load("gloom.png@168x128"); s.Order = -4; s.Glow = 2; s.Outline = "#8f6ad0"; }); fire = Flat.Lamp(default, "#ff6a2a", 9, 0, l => { l.Node.Parent = Node; l.Flicker = .6f; l.Shadows = false; }); fires = [.. World.All<Brazier>().Where(b => b.Position.X > 236)]; look.Enabled = false;
     }
     public void Again() { if (Over) return; now = Do.Sleeps; Wounds = 0; look.Enabled = false; fire.Power = 0; foreach (var b in fires) b.Out(); foreach (var f in feathers) f.Node.Destroy(); feathers.Clear(); }
     public void Wake() { if (now != Do.Sleeps) return; Set(Do.Comes, 3.2f); look.Enabled = true; Node.Teleport(new(Middle, High + 9, 0)); Sound.Play("engine/sounds/thunder_1", .5f, .7f); Story.Now.Say("GLOOM", "The moth that ate the light"); }
