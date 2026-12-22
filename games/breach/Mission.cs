@@ -3,16 +3,18 @@ sealed class Mission : Component
 {
     public enum Stage { Attack, Leave, Won, Lost }
     static Mission? now; static readonly Color Ink = "#f3efe6", Amber = "#ffb347", Red = "#ff5b45";
+    /// <summary>The picture comes out of black. After the film it is there already.</summary>
+    public bool Fade = true;
     public static Health? Player => Soldier.Me?.Life;
     public static bool Over => now?.stage is Stage.Won or Stage.Lost;
-    Stage stage; double started, ended, told = -99, alarm = -99; int fallen; float black = 1, panel, tension; bool warned; Voice? quiet, loud; PauseMenu menu = null!; string headline = "", line = "";
+    Stage stage; double started, ended, told = -99, alarm = -99; int fallen; float black, panel, tension; bool warned; Voice? quiet, loud; PauseMenu menu = null!; string headline = "", line = "";
 
     public override void Start()
     {
         now = this; started = Time.Now; Ui.Theme = new() { Text = Ink, Accent = Amber, OnAccent = "#1d1306", Danger = Red };
         menu = Node.Add<PauseMenu>(m => m.Title = "Breach"); Base.Mast.Fell += Escape;
         quiet = Sound.Load("engine/sounds/music_tense.ogg")?.Play(.32f, 1, Bus.Music, true); loud = Sound.Load("engine/sounds/music_action.ogg")?.Play(0, 1, Bus.Music, true);
-        World.Tween(1.8f, k => black = 1 - k); World.After(1.2f, () => Tell("Bring down the mast", "Two charges at its foot, or enough shells. The walls are thinner than they look."), Node);
+        if (Fade) { black = 1; World.Tween(1.8f, k => black = 1 - k); } World.After(1.2f, () => Tell("Bring down the mast", "Two charges at its foot, or enough shells. The walls are thinner than they look."), Node);
     }
     public override void Stop() { if (now == this) now = null; }
     void Tell(string title, string text) { headline = title; line = text; told = Time.Now; Sound.Play("engine/sounds/ui_move", .5f); }

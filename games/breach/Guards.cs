@@ -22,7 +22,7 @@ sealed class Guard : Component
     Mood mood; Act act; float until, ready, crouch, facing; int stop, bursts, rounds; Vector3 goal, spot, aimed; readonly Rng dice = new((ulong)(All.Count * 7919 + 13));
 
     /// <summary>The legs follow the ground, the arms stay with the weapon whatever the legs do.</summary>
-    static readonly Moves Drill = Learn();
+    public static readonly Moves Drill = Learn();
     static Moves Learn()
     {
         var m = new Moves();
@@ -40,14 +40,12 @@ sealed class Guard : Component
         walk = Node.Add<Walker>(w => w.Turn = 0); life = Node.Add<Health>(h => { h.Max = 80; h.Team = 2; h.Head = 4; }); life.Hurt += Hurt; life.Died += _ => Die();
         body = Node.Add<ModelView>(v => v.Model = Model.Load("engine/models/guard.glb")); figure = Node.Add<Animator>(a => a.Moves = Drill); Node.Add<Feet>(); Node.Add<Ragdoll>(); Node.Add<Steps>(s => s.Weight = .8f);
         eyes = Node.Add<Senses>(s => { s.Sight = Perch ? 95 : 62; s.Angle = Perch ? 100 : 130; s.Doubt = .9f; s.Memory = 12; }); eyes.Noticed += Notice; eyes.Lost += () => { if (mood == Mood.Fight) Seek(eyes.LastSeen); }; eyes.Heard += Hear;
-        arm = Node.Spawn("Carbine"); arm.Add<MeshView>(v => v.Mesh = Arms.Carbine.Value); arm.Spawn("Magazine").Add<MeshView>(v => v.Mesh = Arms.Magazine.Value);
+        arm = Arms.Carry(Node);
         gun = arm.Add<Gun>(g => { g.Muzzle = Arms.CarbineEnd; g.Owner = Node; g.Damage = 9; g.Rate = 560; g.Spread = 1.7f; g.Magazine = 30; g.ReloadTime = 2.6f; g.Punch = 6; g.Loudness = .8f; g.Flash = 1.7f; }); gun.Fired += () => Reveal(3.5f);
-        Node.Add<Grip>(g => { g.Item = arm; g.Right = Arms.PistolGrip; g.Left = Arms.CarbineHand; });
-        arm.LocalPosition = Low; arm.LocalRotation = Slung;
     }
     public override void Stop() => All.Remove(this);
 
-    static readonly Vector3 Low = new(.10f, 1.12f, .27f), Shoulder = new(.13f, 1.43f, .30f); static readonly Quaternion Slung = Maths.Angles(28, -52, 8);
+    public static readonly Vector3 Low = new(.10f, 1.12f, .27f), Shoulder = new(.13f, 1.43f, .30f); public static readonly Quaternion Slung = Maths.Angles(28, -52, 8);
     float Rest(float low, float high) => (float)Time.Now + dice.Range(low, high);
 
     // ---- being noticed: whoever shoots gives himself away, and a sight held on a guard marks him for a while

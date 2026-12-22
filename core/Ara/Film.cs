@@ -97,7 +97,8 @@ public sealed class Track
     /// <summary>It goes on from this cue to the next, and does not stop or cut there.</summary>
     internal bool Runs(int i) => i >= 0 && i + 1 < Cues.Count && !Cues[i + 1].Cut && Cues[i + 1].At > Cues[i].At + 1e-4f;
     /// <summary>In the order of time. Those at the same moment stay as they were added.</summary>
-    internal void Sort() { for (int i = 1; i < Cues.Count; ++i) { var c = Cues[i]; int k = i; for (; k > 0 && Cues[k - 1].At > c.At; --k) Cues[k] = Cues[k - 1]; Cues[k] = c; } }
+    /// <summary>By time. Where one shot ends as the next begins, the cut comes last.</summary>
+    internal void Sort() { for (int i = 1; i < Cues.Count; ++i) { var c = Cues[i]; int k = i; for (; k > 0 && (MathF.Abs(Cues[k - 1].At - c.At) < .001f ? Cues[k - 1].Cut && !c.Cut : Cues[k - 1].At > c.At); --k) Cues[k] = Cues[k - 1]; Cues[k] = c; } }
     internal Cue Add(Cue c) { Cues.Add(c); Sort(); return c; }
 
     /// <summary>The curve through four neighbours, at a time between a and b. Smooth runs through a and b without stopping, unless one is the end or stands still.
@@ -173,7 +174,7 @@ public sealed class Film : Document
     public Film Shot(float at, float seconds, Vector3 from, Vector3? to = null, string look = "", Vector3? toward = null, Vector2 frame = default, float fov = 38, float zoom = 0, float focus = 0, float aperture = 0, float shake = .15f, float roll = 0, string on = "", Ease ease = Ease.Smooth)
     {
         Cue One(float when, Vector3 place, float lens) => new() { At = when, Place = place, Turn = look == "" && toward is { } p ? Maths.Look(p - place) : null, Look = look, Frame = frame, Fov = lens, Focus = focus, Aperture = aperture, Shake = shake, Roll = roll, On = on, Ease = ease };
-        var t = Track(TrackKind.Camera); var first = One(at, from, fov); first.Cut = true; t.Add(first); t.Add(One(at + seconds, to ?? from, zoom > 0 ? zoom : fov)); return this;
+        var t = Track(TrackKind.Camera); var first = One(at, from, fov); first.Cut = true; t.Add(first); t.Add(One(MathF.Round(at + seconds, 3), to ?? from, zoom > 0 ? zoom : fov)); return this;
     }
     /// <summary>Move something through places at their times. Whoever can walk does so by itself.</summary>
     public Film Move(string who, params ReadOnlySpan<(float at, Vector3 place)> way) { var t = Track(TrackKind.Move, who); foreach (var (at, place) in way) t.Add(new() { At = at, Place = place }); return this; }

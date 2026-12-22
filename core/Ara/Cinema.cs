@@ -64,7 +64,7 @@ public sealed unsafe class Cinema : Component
     }
     void Close() { leaving = 0; if (eye is { Alive: true }) eye.Node.Destroy(); eye = null; if (once && Node.Alive && !Playing) Node.Destroy(); }
     void Quiet() { if (reels != null) foreach (var r in reels) r.Voice?.Stop(); Wake(); }
-    public override void Stop() { if (Main == this) Main = null; Quiet(); if (eye is { Alive: true }) eye.Node.Destroy(); eye = null; if (Playing) { Playing = false; Done?.Invoke(); } }
+    public override void Stop() { if (Main == this) Main = null; Quiet(); if (eye is { Alive: true }) eye.Node.Destroy(); eye = null; Playing = false; }
 
     // ---- who is in it
     Node? Find(string path) => path is "" or "." ? Node : Node.Find(path) ?? World.Find(path);

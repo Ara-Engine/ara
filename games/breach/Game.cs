@@ -12,6 +12,7 @@ return App.Run(args, "Breach", () =>
     // For pictures: "look" is a camera without a player, "at=x,z,yaw,height,pitch" where it or the player stands, "blast=x,z,height,count" charges that go off after two seconds
     if (Numbers("blast") is { Length: > 1 } b) for (int i = 0; i < (b.Length > 3 ? b[3] : 1); ++i) World.After(2 + i, () => Explosive.Blast(Base.On(b[0], b[1], b.Length > 2 ? b[2] : 1), 6.5f, 420, 27));
     if (App.Arguments.Contains("look")) { World.Camera(start, default, 70).Node.Rotation = Maths.Angles(at.Length > 4 ? at[4] : 0, yaw); return; }
-    World.Spawn<Soldier>(start, s => s.Node.Rotation = Maths.Yaw(yaw)); World.Spawn<Mission>();
+    void Begin(bool fade) { World.Spawn<Soldier>(start, s => s.Node.Rotation = Maths.Yaw(yaw)); World.Spawn<Mission>(default, m => m.Fade = fade); }
+    if (at.Length > 0 || Intro.Seen) Begin(true); else Intro.Play(() => Begin(false));
 });
 static float[] Numbers(string name) => App.Arguments.FirstOrDefault(a => a.StartsWith(name + "=")) is { } a ? [.. a[(name.Length + 1)..].Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture))] : [];

@@ -1,6 +1,12 @@
 /// <summary>Everything held in hands. Built from code, barrels along +Z, the origin at the pistol grip.</summary>
 static class Arms
 {
+    /// <summary>A carbine in both hands of a figure, held low.</summary>
+    public static Node Carry(Node who)
+    {
+        var arm = who.Spawn("Carbine", Guard.Low); arm.LocalRotation = Guard.Slung; arm.Add<MeshView>(v => v.Mesh = Carbine.Value); arm.Spawn("Magazine").Add<MeshView>(v => v.Mesh = Magazine.Value);
+        who.Add<Grip>(g => { g.Item = arm; g.Right = PistolGrip; g.Left = CarbineHand; }); return arm;
+    }
     /// <summary>A finish from Shaders/Weapon.hlsl: how much metal is under it, how worn and how dusty it is.</summary>
     static Material Finish(string name, Color color, float roughness, float metal, float wear, float dust) => new Material(color, roughness) { Surface = "Weapon", Name = name }.With(0, new Vector4(metal, wear, dust, 0));
     static readonly Material Black = Finish("Black metal", new(.205f, .21f, .22f), .5f, 1, .8f, .5f), Rubber = Finish("Grip", new(.17f, .17f, .175f), .8f, 0, .3f, .9f), Steel = Finish("Steel", new(.52f, .52f, .53f), .4f, 1, .9f, .2f),

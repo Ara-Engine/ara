@@ -5,6 +5,13 @@ static class BreachTests
     {
         World.Clear(); Base.Make(); var s = World.Spawn<Soldier>(Base.On(x, z, .05f)); World.Spawn<Mission>(); App.Simulate(.2f); return s;
     }
+    [Test] static void TheFilmEndsInThePlayersEyes()
+    {
+        World.Clear(); Base.Make(); var post = World.Spawn<Guard>(Base.On(-4.8f, -35), g => { g.Post = true; g.Yaw = 175; }); Vector3 eye = default; void Begin() { eye = Camera.Main!.Position; World.Spawn<Soldier>(Base.On(Base.Start.X, Base.Start.Z, .05f), s => s.Node.Rotation = Maths.Yaw(14)); World.Spawn<Mission>(default, m => m.Fade = false); }
+        var film = Intro.Play(Begin); App.Simulate(7); var see = (post.Position + Vector3.UnitY - Camera.Main!.Position).Unit(); Check.That(Vector3.Dot(see, Camera.Main.Node.Forward) > .99f, "the second shot shows the guard at the gate");
+        App.Simulate(film.Film!.Length - 7 + .5f); Check.That(!Film.Showing && World.Find("Scout") == null, "the film ends and takes its actor along"); Check.That(Soldier.Me != null && Vector3.Distance(eye, Soldier.Me.View.Camera.Position) < .1f, $"where the player's eyes are, {Vector3.Distance(eye, Soldier.Me!.View.Camera.Position):0.00} m away");
+        World.Clear(); Base.Make(); Intro.Play(Begin); App.Simulate(2); Input.Script("Space@0-1"); App.Simulate(1.5f); Check.That(!Film.Showing && Soldier.Me != null, "holding Space skips it");
+    }
     static void Charge(Node on, Vector3 at) { var n = World.Spawn("Charge", at); n.Add<Explosive>(e => { e.Radius = 6.5f; e.Damage = 170; e.Force = 27; e.From = Soldier.Me!.Node; }); n.Get<Explosive>()!.Explode(); }
 
     [Test] static void GuardsFightBack()
