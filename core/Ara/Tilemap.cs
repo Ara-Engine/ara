@@ -286,12 +286,14 @@ public sealed class Tilemap : FlatPart
             p.quads[p.count++] = new() { uv = new(ul, vt, ur, vb), position = middle, right = (turn & 4) != 0 ? new(0, -half.X) : new(half.X, 0), up = (turn & 4) != 0 ? new(-half.Y, 0) : new(0, half.Y), repeat = Vector2.One, color = layer.Tint.Bytes, image = image.Id, normal = sheet.normals?.Id ?? 0, glowmap = sheet.glows?.Id ?? 0, glow = kind.Glow, lit = layer.Lit, flags = plain | (solid ? 64u : 0) };
             p.low = Vector2.Min(p.low, middle - half); p.high = Vector2.Max(p.high, middle + half);
         }
-        for (int row = TileLayer.Side - 1; row >= 0; --row)
+        // From the farthest row to the nearest, first what lies flat in it and then what stands: feet are in front of all the ground they touch, and behind a wall when they are above its middle.
+        const int wide = TileLayer.Side; bool slanted = Shape == TileShape.Isometric, steps = Shape == TileShape.HexagonalColumns; int ox = key.x * wide, oy = key.y * wide;
+        for (int line = slanted || steps ? wide * 2 - 2 + (steps ? 1 : 0) : wide - 1; line >= 0; --line) for (int stands = 0; stands < 2; ++stands)
         {
-            int y = key.y * TileLayer.Side + row; p.rows.Add((p.count, Local(0, y).Y - e.Y / 2));
-            for (int i = 0; i < TileLayer.Side; ++i)
+            int from = slanted ? Math.Max(0, line - wide + 1) : steps ? line & 1 : 0, last = slanted ? Math.Min(line, wide - 1) : wide - 1, by = steps ? 2 : 1; int began = p.count; int Row(int i) => slanted ? line - i : steps ? line >> 1 : line;
+            for (int i = from; i <= last; i += by)
             {
-                int cell = p.cells[row * TileLayer.Side + i], x = key.x * TileLayer.Side + i; if (Of(cell) is not { } kind) continue; var middle = Local(x, y); int first = p.count, turn = cell >> 16;
+                int row = Row(i), y = oy + row, x = ox + i, cell = p.cells[row * wide + i]; if (Of(cell) is not { } kind || kind.Solid != Solid.None != (stands == 1)) continue; var middle = Local(x, y); int turn = cell >> 16;
                 if (!square) middle.Y += Tiles.Height * k / 2 - e.Y / 2; // tall tiles stand on their lower edge
                 bool solid = Shadows && layer.Solid && layer.Distance == 0 && square && !kind.Clear && kind.Solid is not (Solid.None or Solid.Ledge); int around = 0; for (int n = 0; n < 8; ++n) if (Same(layer, kind, x + ring[n].x, y + ring[n].y)) around |= 1 << n;
                 TileRule? rule = null; foreach (var r in kind.Rules) if (Fits(r.Around, around)) { rule = r; break; }
@@ -320,6 +322,7 @@ public sealed class Tilemap : FlatPart
                 if (kind.Above.Length > 0 && !Beyond(layer, x, y + 1) && layer[x, y + 1] == 0 && Chance(x, y, 5, kind.AboveChance)) Add(kind.Above[Hash(x, y, 6) % kind.Above.Length], middle + new Vector2(0, e.Y), 0, kind);
                 if (kind.Below.Length > 0 && !Beyond(layer, x, y - 1) && layer[x, y - 1] == 0 && Chance(x, y, 7, kind.BelowChance)) Add(kind.Below[Hash(x, y, 8) % kind.Below.Length], middle - new Vector2(0, e.Y), 0, kind);
             }
+            if (p.count > began) p.rows.Add((began, Local(ox + from, oy + Row(from)).Y + (stands == 0 ? e.Y / 2 - .005f : 0)));
         }
     }
     static bool Fits(string rule, int around)
@@ -344,9 +347,9 @@ public sealed class Tilemap : FlatPart
                     p.step = step;
                     foreach (var (quad, number) in p.moving) if (Of(number) is { } kind) { var f = sheet.Frames[Math.Clamp(kind.Tiles[(int)(Flat.Clock * kind.Fps) % kind.Tiles.Length], 0, sheet.Frames.Count - 1)]; ref var q = ref p.quads[quad]; bool mx = q.uv.X > q.uv.Z, my = q.uv.Y > q.uv.W; float u0 = (float)f.X / sheet.Image.Width, u1 = (float)(f.X + f.Width) / sheet.Image.Width, v0 = (float)f.Y / sheet.Image.Height, v1 = (float)(f.Y + f.Height) / sheet.Image.Height; q.uv = new(mx ? u1 : u0, my ? v1 : v0, mx ? u0 : u1, my ? v0 : v1); }
                 }
-                int depth = (int)layer.Depth + layer.Order + (int)Depth + Order; if (!rows) { Flat.Put(p.quads, 0, p.count, shift, depth, 0); continue; }
+                int depth = (int)layer.Depth + layer.Order + (int)Depth + Order; if (!rows) { Flat.Put(p.quads, 0, p.count, shift, depth, 1e6f); continue; } // behind everything else there
                 // Rows are sorted among the things that walk between them.
-                for (int r = 0; r < p.rows.Count; ++r) { int first = p.rows[r].first, end = r + 1 < p.rows.Count ? p.rows[r + 1].first : p.count; Flat.Put(p.quads, first, end - first, shift, depth, ByHeight ? p.rows[r].height + shift.Y : 0); }
+                for (int r = 0; r < p.rows.Count; ++r) { int first = p.rows[r].first, end = r + 1 < p.rows.Count ? p.rows[r + 1].first : p.count; Flat.Put(p.quads, first, end - first, shift, depth, p.rows[r].height + shift.Y); }
             }
         }
     }
