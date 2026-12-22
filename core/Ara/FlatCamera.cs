@@ -57,7 +57,8 @@ public sealed class FlatCamera : Component
         if (room != null) (low, high) = room.Span; else if (Tilemap.Span is { } map) (low, high) = map; else return want;
         var half = Flat.Shape(Height, PixelPerfect ? PixelsPerMetre : 0) / 2;
         float Axis(float v, float a, float b, float h) => b - a <= h * 2 ? (a + b) / 2 : Math.Clamp(v, a + h, b - h);
-        return new(Axis(want.X, low.X, high.X, half.X), Axis(want.Y, low.Y, high.Y, half.Y));
+        // Seen from the side, a low place has its ground at the bottom of the picture and sky above.
+        return new(Axis(want.X, low.X, high.X, half.X), high.Y - low.Y < half.Y * 2 && Target?.Get<Platformer>() != null ? low.Y + half.Y : Axis(want.Y, low.Y, high.Y, half.Y));
     }
     // Between ticks the node is blended like everything that moves, so the camera and what it follows never jitter against each other.
     public override void LateTick()

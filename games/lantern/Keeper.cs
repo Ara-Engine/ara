@@ -80,7 +80,7 @@ sealed class Keeper : Component
         if (dt <= 0) return; const float each = .13f; var neck = Look.Spot("neck"); if (Vector2.Distance(neck, scarf[0]) > 3) Loose(); scarf[0] = neck; float t = (float)Time.Now; var air = new Vector2(-Walk.Facing * 3.4f + MathF.Sin(t * 5.1f) * 1.2f, -5 + MathF.Sin(t * 7.7f) * 3);
         for (int i = 1; i < scarf.Length; ++i)
         {
-            var go = (scarf[i] - before[i]) * .9f; before[i] = scarf[i]; scarf[i] += go + air * (1 + i * .35f) * dt * dt * 2.2f; var d = scarf[i] - scarf[i - 1]; float l = d.Length(); if (l > each) scarf[i] = scarf[i - 1] + d * (each / l);
+            var go = (scarf[i] - before[i]) * .9f; before[i] = scarf[i]; scarf[i] += go + air * (1 + i * .35f) * dt * dt * 2.2f; var d = scarf[i] - scarf[i - 1]; float l = d.Length(); if (l > each) scarf[i] = scarf[i - 1] + d * (each / l); if (Walk.Grounded) scarf[i].Y = MathF.Max(scarf[i].Y, Position.Y + .08f);
         }
         const float px = 1 / 16f;
         for (int i = 1; i < scarf.Length; ++i) for (int s = 0; s < 3; ++s)

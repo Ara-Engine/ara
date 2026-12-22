@@ -68,10 +68,10 @@ public static unsafe class Flat
     public static FlatLight Lamp(Vector2 at, Color color, float range = 7, float power = 1, Action<FlatLight>? setup = null) => New<FlatLight>("Lamp", at, l => { l.Color = color; l.Range = range; l.Power = power; setup?.Invoke(l); });
     /// <summary>A camera that follows something. height is what it shows from top to bottom, in metres.</summary>
     public static FlatCamera Camera(Node? follow = null, float height = 11.25f, Action<FlatCamera>? setup = null) => New<FlatCamera>("Camera", follow != null ? new(follow.Position.X, follow.Position.Y) : default, c => { c.Target = follow; c.Height = height; setup?.Invoke(c); });
-    /// <summary>A layer far behind or in front that repeats sideways: distance 0 moves with the world, 1 stays on the screen, below 0 is nearer than the world. y is its lower edge.</summary>
+    /// <summary>A layer far behind or in front that repeats sideways: distance 0 moves with the world, 1 stays on the screen, below 0 is nearer than the world. y is its lower edge while the camera shows the ground at height 0 at the bottom of the picture.</summary>
     public static Parallax Backdrop(string sheet, float distance, float y = 0, float drift = 0, Action<Sprite>? setup = null)
     {
-        var p = New<Parallax>(Path.GetFileNameWithoutExtension(sheet), new(0, y), l => { l.Distance = distance; l.Repeat = true; l.Drift = new(drift, 0); });
+        var p = New<Parallax>(Path.GetFileNameWithoutExtension(sheet), new(0, y), l => { l.Distance = distance; l.Rest = 5.625f; l.Repeat = true; l.Drift = new(drift, 0); });
         p.Node.Add<Sprite>(s => { s.Sheet = Sheet.Load(sheet); s.Pivot = new(.5f, 0); s.Depth = distance > .95f ? Depth.Sky : distance > 0 ? Depth.Far : Depth.Near; s.Order = -(int)(distance * 90); setup?.Invoke(s); }); return p;
     }
     /// <summary>Mist over the whole picture that catches the light of the lamps.</summary>
@@ -167,6 +167,8 @@ public sealed class Parallax : Component
 {
     /// <summary>0 moves with the world, 1 stays on the screen like the sky, below 0 is nearer than the world. Where you put it is what you see when the camera is right there.</summary>
     [Range(-1, 1)] public float Distance { get; set; } = .5f;
+    /// <summary>The height of the camera at which it is as high as you put it. Null: when the camera is as high as itself.</summary>
+    public float? Rest { get; set; }
     /// <summary>Repeats sideways without end.</summary>
     public bool Repeat { get; set; }
     /// <summary>Metres per second that it moves by itself, for clouds.</summary>
@@ -174,7 +176,7 @@ public sealed class Parallax : Component
     /// <summary>What the air does to it: its colour, and as opacity how much of it.</summary>
     public Color Haze { get; set; } = Color.Clear;
     protected internal override bool InEditor => true;
-    internal Vector2 Shift { get { var home = new Vector2(Position.X, Position.Y); return (Flat.Eye - home) * Distance + Drift * (float)Time.Now; } }
+    internal Vector2 Shift { get { var home = new Vector2(Position.X, Rest ?? Position.Y); return (Flat.Eye - home) * Distance + Drift * (float)Time.Now; } }
 }
 
 public enum Shine { Point, Cone, Everywhere }
