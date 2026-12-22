@@ -247,7 +247,7 @@ public static unsafe class Ui
     {
         if (texture == null) return;
         var c = (tint ?? Color.White).Raw; var u = uv ?? new(0, 0, 1, 1);
-        var q = new AraQuad { rect = Px(r), color = c, color2 = c, uv = new(u.X, u.Y, u.X + u.W, u.Y + u.H), radius = new(radius * scale), kind = 1, texture = texture.Id, angle = angle * Maths.Degrees, additive = add ? 1u : 0 };
+        var q = new AraQuad { rect = Px(r), color = c, color2 = c, uv = new(u.X, u.Y, u.X + u.W, u.Y + u.H), radius = new(radius * scale), kind = 1, texture = texture.Id, angle = angle * Maths.Degrees, additive = add ? 1u : 0, border = texture.Filmed ? -1 : 0 };
         Put(ref q);
     }
     /// <summary>Part of a ring. Angles in degrees, 0 is up, clockwise.</summary>
@@ -305,7 +305,7 @@ public static unsafe class Ui
     }
     /// <summary>One line of text. y is the top of the capital letters' line box. Returns the width.</summary>
     public static float Text(ReadOnlySpan<char> text, float x, float y, float size, Color? color = null, Align align = Align.Left, Font? font = null, float spacing = 0) => Text(text, x, y, size, color, align, font, spacing, 0);
-    static float Text(ReadOnlySpan<char> text, float x, float y, float size, Color? color, Align align, Font? font, float spacing, int reading)
+    static float Text(ReadOnlySpan<char> text, float x, float y, float size, Color? color, Align align, Font? font, float spacing, int reading, float shown = float.MaxValue)
     {
         if (text.IsEmpty) return 0;
         var f = font ?? Theme.Font; float px = size * scale, slant = f.Slant;
@@ -317,20 +317,21 @@ public static unsafe class Ui
         float baseline = MathF.Round(origin.Y + y * scale + (px * 1.25f + up - down) / 2);
         var c = (color ?? Theme.Text).Raw; var ink = color ?? Theme.Text; float drop = Math.Clamp(MathF.Round(px * .05f), 1, MathF.Max(1, MathF.Round(3 * scale))), halo = Math.Clamp(px * .2f, 2, MathF.Max(2, 9 * scale));
         var shade = ink.R + ink.G + ink.B > 1.2f ? (Theme.Shade with { A = Theme.Shade.A * ink.A }).Raw : default;
-        void Letter(in AraGlyph g, float at, float rise)
+        void Letter(in AraGlyph g, float at, float rise, int number)
         {
-            if (g.w <= 0) return;
+            float there = shown == float.MaxValue ? 1 : Maths.Clamp01((shown - number) / 3); if (g.w <= 0 || there <= 0) return;
             var q = new AraQuad { rect = new(at - slant * (g.y + g.h * .5f), baseline + rise + g.y, g.w, g.h), color = c, color2 = c, uv = g.uv, kind = 2, texture = g.texture, border = slant };
-            if (shade.W > 0) { var under = q; under.rect.Y += drop; under.soft = halo; under.color = under.color2 = shade; Put(ref under); }
+            q.color.W = q.color2.W *= there;
+            if (shade.W > 0) { var under = q; under.rect.Y += drop; under.soft = halo; under.color = under.color2 = shade with { W = shade.W * there }; Put(ref under); }
             letters.Add(q);
         }
-        int before = 0;
-        if (line != null) foreach (var l in line.Letters) { var g = Glyph(l, px); Letter(g, pen + l.x + g.x, l.y); pen += l.advance; } // letters that join stand exactly where they meet
+        int before = 0, index = 0;
+        if (line != null) foreach (var l in line.Letters) { var g = Glyph(l, px); Letter(g, pen + l.x + g.x, l.y, l.start); pen += l.advance; } // letters that join stand exactly where they meet
         else foreach (var r in text.EnumerateRunes())
         {
             if (before != 0) pen += Native.ara_kerning(f.Id, px, (uint)before, (uint)r.Value);
             before = r.Value;
-            var g = Glyph(f, px, r.Value); Letter(g, MathF.Round((pen + g.x) * 3) / 3, 0);
+            var g = Glyph(f, px, r.Value); Letter(g, MathF.Round((pen + g.x) * 3) / 3, 0, index); index += r.Utf16SequenceLength;
             pen += g.advance + spacing * scale;
         }
         foreach (var letter in letters) { var q = letter; Put(ref q); } // after every shade, so that none falls on the letter before it
@@ -389,14 +390,14 @@ public static unsafe class Ui
         }
         return wrapped[key] = [.. list];
     }
-    /// <summary>Text over several lines. Returns the height it used.</summary>
-    public static float Paragraph(string text, Rect r, float size, Color? color = null, Align align = Align.Left, Font? font = null, float leading = 1.45f)
+    /// <summary>Text over several lines. Returns the height it used. shown is how many letters of it are there already, for text that types itself: each stands in its final place from the start.</summary>
+    public static float Paragraph(string text, Rect r, float size, Color? color = null, Align align = Align.Left, Font? font = null, float leading = 1.45f, float shown = float.MaxValue)
     {
         float y = r.Y;
         foreach (var (line, reading) in Wrap(text, r.W, size, font))
         {
-            Text(line, align == Align.Left ? r.X : align == Align.Center ? r.X + r.W / 2 : r.Right, y, size, color, align, font, 0, reading);
-            y += size * leading;
+            Text(line, align == Align.Left ? r.X : align == Align.Center ? r.X + r.W / 2 : r.Right, y, size, color, align, font, 0, reading, shown);
+            if (shown != float.MaxValue) shown -= line.Length + 1; y += size * leading;
         }
         return y - r.Y;
     }

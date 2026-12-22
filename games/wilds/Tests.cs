@@ -24,6 +24,16 @@ static class Tests
         Check.That(Game.Now.Done, "the journey is done");
     }
 
+    [Test] static void RunarSendsYouOutAndRemembersYou()
+    {
+        var me = Begin(); var runar = Speaker.Find("Runar")!; int wrong = App.Failures;
+        void Meet() { me.Node.Teleport(Land.Ground.On(runar.Position.X + 1.4f, runar.Position.Z - 1.4f, .1f)); App.Simulate(.5f); Input.Script("E@0"); App.Simulate(.3f); Check.That(Dialogue.Now != null, "E begins to talk"); }
+        void Until(string choice) { for (int i = 0; i < 30 && Dialogue.Now is { } d; ++i) { if (d.Choices.ToList().IndexOf(choice) is >= 0 and var k) { d.Choose(k); return; } if (d.Choices.Count == 0) d.Next(); App.Simulate(.1f); } Check.That(false, $"nobody offers \"{choice}\""); }
+        Meet(); Until("Why me?"); Until("I will light them."); for (int i = 0; i < 6; ++i) { Dialogue.Now?.Next(); App.Simulate(.1f); }
+        Check.That(Game.Now.Met && Dialogue.Now == null && App.MouseLook, "he said what he had to say");
+        Game.Now.Lit.Add("Watch Hill"); Meet(); Until("Where is the next one?"); App.Simulate(.1f); Check.That(Dialogue.Now!.Text.StartsWith("Holm"), Dialogue.Now.Text); Dialogue.Now.Close();
+    }
+
     [Test] static void AHorseCarriesYouOverEveryBridge()
     {
         var me = Begin(); var horse = World.Find<Horse>()!;

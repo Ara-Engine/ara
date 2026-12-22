@@ -80,6 +80,8 @@ public sealed unsafe class Voice
     public Effects? Effects { get; set { field = value; var raw = value?.Raw ?? Ara.Effects.Plain; Native.ara_voice_effects(id, &raw); } }
     /// <summary>How much stands between it and the listener, 0 in the open to 1 behind something thick.</summary>
     public float Behind => Native.ara_voice_wall(id);
+    /// <summary>How loud the recording is at this moment, 0 to 1, whatever its volume. Moves lips and lights.</summary>
+    public float Loud => Native.ara_voice_loud(id);
     public void Stop(float fade = .05f) => Native.ara_voice_stop(id, fade, 0);
     internal void StopAt(ulong when, float fade) => Native.ara_voice_stop(id, fade, when);
 }

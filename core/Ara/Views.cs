@@ -432,7 +432,7 @@ public sealed unsafe class Camera : Component
     /// <summary>Where the player hears from when that is not the eye, such as the place a high camera looks at. MapCamera sets it.</summary>
     [Hide] public Vector3? Ears { get; set; }
     /// <summary>Draw into this image instead of the window, made with Texture.Canvas(w, h, true): monitors, maps, cameras of a robot. Use it as the GlowMap of a material or in Ui.Image.</summary>
-    [Hide] public Texture? Into { get; set; }
+    [Hide] public Texture? Into { get; set { field = value; value?.Filmed = true; } }
     /// <summary>Seconds between pictures of a camera that draws into an image.</summary>
     public float Interval { get; set; }
     ulong eye;

@@ -914,6 +914,39 @@ def drip(r, i):
     return space(r, x, 1.5, .3, 300, 5200, .03)
 
 
+@sound(*names("speech", 8), loud=.5)
+def speech(r, i):
+    """One syllable of somebody talking behind a door: a consonant, then a vowel with its three tones. Texts that appear letter by letter speak with these."""
+    a, e, ee, o, u, er = (730, 1090, 2440), (530, 1840, 2480), (290, 2250, 2950), (560, 850, 2410), (320, 880, 2240), (490, 1380, 1700)
+    first, last, start = ((a, a, "k"), (e, ee, "s"), (o, u, "m"), (er, a, "n"), (ee, e, "t"), (u, o, "b"), (a, e, "r"), (o, er, "d"))[i]
+    s = r.uniform(.13, .17)
+    u01 = np.linspace(0, 1, int(s*RATE))
+    hz = r.uniform(118, 130)*(1+.05*np.sin(np.pi*u01)-.08*u01)
+    p = 2*np.pi*np.cumsum(hz)/RATE
+    x = np.zeros(len(u01))
+    for k in range(1, 34): # each overtone is as loud as the mouth lets it be, while the mouth moves
+        f = hz*k
+        mouth = sum(gain/(1+((f-(f0+(f1-f0)*u01))/(wide*.5))**2) for f0, f1, wide, gain in zip(first, last, (110, 140, 220), (1, .55, .25)))
+        x += np.sin(p*k+.3*k)/k**.6*mouth
+    x = unit(x)*np.clip(u01*s/.022, 0, 1)*np.clip((1-u01)*s/.05, 0, 1)
+    y = np.zeros(int(.26*RATE))
+    lead = .012
+    if start in "mnrb":
+        hum = np.sin(p[:int(.045*RATE)])+.4*np.sin(2*p[:int(.045*RATE)])
+        put(y, lead, hum*np.hanning(len(hum)), .35)
+        lead += .024
+    if start in "ktbd":
+        low, high = {"k": (1400, 3200), "t": (3000, 7000), "b": (150, 900), "d": (1800, 4200)}[start]
+        put(y, lead, unit(band(noise(r, .02), low, high))*np.exp(-t(.02)/.005), .16)
+        lead += .012
+    if start == "s":
+        hiss = unit(band(noise(r, .06), 4200, 9000))
+        put(y, lead, hiss*np.hanning(len(hiss)), .07)
+        lead += .035
+    put(y, lead, x, .3)
+    return y
+
+
 @sound("heart", loud=.7, loop=True)
 def heart(r, i):
     """The two beats of a heart as one hears one's own."""

@@ -64,12 +64,12 @@ static class LanguageTests
     [Test] static void TheScreenTurnsAroundInArabic()
     {
         World.Camera(new(0, 0, 0), new(0, 0, 10)); var c = World.Spawn<Corner>(); App.Simulate(.1f, true); float left = c.Seen.X;
-        void Click(float x) { Scripted.Load($"At={x},90@0-0.05,Mouse1@0.1-0.15"); App.Simulate(.3f, true); }
+        void Click(float x) { Scripted.Load($"At={x}:90@0-0.05,Mouse1@0.1-0.15"); App.Simulate(.3f, true); }
         try
         {
             typeof(Language).GetProperty("RightToLeft")!.SetValue(null, true); App.Simulate(.1f, true);
             Check.That(MathF.Abs(c.Seen.X - (Ui.Width - left)) < 6, $"A place in the world keeps its pixel, {c.Seen.X:0} counted from the right was {left:0} from the left");
-            Click(190); Check.That(c.Clicks == 1, "The button in the starting corner still answers to its own place");
+            Click(190); Check.That(c.Clicks == 1 && Ui.ToPixels(new(190, 90)).X > App.Width * .85f, "The button of the starting corner is on the right now and still answers");
         }
         finally { typeof(Language).GetProperty("RightToLeft")!.SetValue(null, false); App.Simulate(.05f, true); }
     }

@@ -13,26 +13,26 @@ public sealed class Spot : Component
 /// <summary>Someone who lives here: stands, works or walks a round, looks at you when you come near and has something to say.</summary>
 public sealed class Person : Component
 {
-    public string Who = "man", Name = "", Clip = "idle"; public Func<string>? Words; public Vector3[] Round = [];
-    Animator figure = null!; Gait? gait; float yaw; double talking, wait; int stop; Walker? walker; bool cheering;
+    public string Who = "man", Name = "", Clip = "idle", Script = ""; public float Pitch = 1; public string[] Words = []; public Vector3[] Round = [];
+    Animator figure = null!; Gait? gait; float yaw; double wait; int stop, said; Speaker voice = null!; Walker? walker; bool cheering;
     public override void Start()
     {
         yaw = Node.Angles.Y; var v = World.Model($"engine/models/{Who}.glb"); v.Node.SetParent(Node, false); figure = v.Node.Add<Animator>(); v.DrawDistance = 300;
         if (Round.Length > 0) { Node.Add<Character>(c => c.Speed = 1.25f); walker = Node.Add<Walker>(w => w.Turn = 300); gait = v.Node.Add<Gait>(); }
         else { figure.Play(Clip); Node.Add<Body>(b => { b.Kind = BodyKind.Static; b.Shapes = [Shape.Capsule(.3f, 1.7f).At(new(0, .85f, 0))]; }); }
-        if (Words != null) Node.Add<Spot>(s => { s.Verb = "Talk to " + Name; s.Up = 1.95f; s.Reach = 2.8f; s.Use = Talk; });
+        voice = Node.Add<Speaker>(s => { s.Called = Name.Split(' ')[^1]; s.Title = Name; s.Script = Script; s.Pitch = Pitch; });
+        Node.Add<Spot>(s => { s.Verb = T("Talk to {0}", T(Name)); s.Up = 1.95f; s.Reach = 2.8f; s.Ready = () => !voice.Busy; s.Use = Talk; });
     }
     void Talk()
     {
-        var words = Words!(); talking = Time.Now + 2 + words.Length * .055f; Hud.Say(Name, words, (float)(talking - Time.Now)); walker?.Halt();
-        if (Clip == "idle") figure.Overlay("talk", null, .3f);
+        walker?.Halt(); if (voice.Talk() == null) voice.Say(Words[said++ % Words.Length]);
     }
     /// <summary>Everybody looks up and is glad.</summary>
     public void Cheer() { cheering = true; walker?.Halt(); if (gait != null) gait.Control = false; figure.Play(Rng.Game.Pick(["cheer", "clap", "wave"]), .4f); }
     public override void Tick()
     {
         if (Explorer.Me is not { } me) return;
-        var d = me.Position - Position; bool near = d.Length() < 5, talks = Time.Now < talking;
+        var d = me.Position - Position; bool near = d.Length() < 5, talks = voice.Busy;
         if (talks && Clip != "sit") { float want = MathF.Atan2(d.X, d.Z) / Maths.Degrees; yaw += Maths.AngleDelta(Node.Angles.Y * Maths.Degrees, want * Maths.Degrees) / Maths.Degrees * .1f; Node.Rotation = Maths.Damp(Node.Rotation, Maths.Yaw(want), 5, Time.Step); }
         else if (walker == null) Node.Rotation = Maths.Damp(Node.Rotation, Maths.Yaw(yaw), 3, Time.Step);
         if (walker is { Arrived: true } && !talks && !cheering && Time.Now > wait) { wait = Time.Now + Rng.Game.Range(4f, 14f); if (Rng.Game.Value < .8f) walker.Go(Round[stop = (stop + 1) % Round.Length]); }
@@ -52,7 +52,7 @@ public sealed class Skiff : Component
         Node.Add<Body>(b => { b.Kind = BodyKind.Dynamic; b.Mass = 260; b.Shapes = [Shape.Box(new(1.5f, .7f, 4.6f)).At(new(0, 0, 0))]; b.CenterOffset = new(0, -.45f, 0); });
         Node.Add<Dry>(d => { d.Size = new(1.74f, 1.5f, 5); d.Offset = new(0, .1f, 0); d.Bow = 1; d.Stern = .36f; });
         Node.Add<Floats>(f => { f.Size = new(1.7f, .75f, 4.8f); f.Depth = .42f; }); engine = Node.Add<Boat>(b => { b.TopSpeed = 38; b.Thrust = 2.6f; b.Turn = 42; b.Stern = new(0, -.1f, -2.2f); });
-        Node.Add<Spot>(s => { s.Verb = "Set sail"; s.Up = .9f; s.Reach = 4.2f; s.Ready = () => !Player; s.Use = () => Explorer.Me!.Sail(this); });
+        Node.Add<Spot>(s => { s.Verb = T("Set sail"); s.Up = .9f; s.Reach = 4.2f; s.Ready = () => !Player; s.Use = () => Explorer.Me!.Sail(this); });
     }
     public override void Tick()
     {
@@ -109,9 +109,9 @@ static class Village
 
     static void Folk()
     {
-        Person One(string who, string name, Vector3 at, float yaw, string clip, params string[] lines) { int k = 0; return Add(who, name, at, yaw, clip, () => lines[k++ % lines.Length]); }
-        Person Add(string who, string name, Vector3 at, float yaw, string clip, Func<string>? words) { var p = World.Spawn(name).Add<Person>(p => { p.Node.Position = at; p.Node.Rotation = Maths.Yaw(yaw); p.Who = who; p.Name = name; p.Clip = clip; p.Words = words; }); People.Add(p); return p; }
-        Add("elder", "Old Runa", On(200, 2.6f), 20, "idle", Game.Elder);
+        Person One(string who, string name, Vector3 at, float yaw, string clip, params string[] lines) => Add(who, name, at, yaw, clip, "", lines);
+        Person Add(string who, string name, Vector3 at, float yaw, string clip, string script, params string[] words) { var p = World.Spawn(name).Add<Person>(p => { p.Node.Position = at; p.Node.Rotation = Maths.Yaw(yaw); p.Who = who; p.Name = name; p.Clip = clip; p.Words = words; p.Script = script; }); People.Add(p); return p; }
+        Add("elder", "Old Runar", On(200, 2.6f), 20, "idle", "dialogue/runar.txt").Pitch = .84f;
         One("hunter", "Eirik", On(135, 3.6f, 0), 315, "sit", "Deer? Try the long meadow, a little before dusk. Walk, don't run. They hear boots from here to the pass.", "I sat up at Ravenwood once with that beacon burning. You could read by it.");
         One("worker", "Tor", On(102, 24.4f), 282, "work", "If you take to the air, keep to the slopes the wind blows against. It has to go somewhere, and it takes you along.", "This roof was my grandfather's. The grass on it is older than I am.");
         One("woman", "Liv", On(300, 9), 120, "talk", "The boat at the landing is mine. Bring it back with the mast on, that's all I ask.", "Holm is the round island. The beacon is on top, and the only soft landing is on the north side.");

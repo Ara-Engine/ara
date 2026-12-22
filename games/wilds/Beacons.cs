@@ -7,7 +7,7 @@ public sealed class Beacon : Component
     public override void Start()
     {
         All.Add(this); Kit.Beacon(Position).SetParent(Node);
-        Node.Add<Spot>(s => { s.Verb = "Light the beacon"; s.Up = 3.6f; s.Reach = 5; s.Ready = () => !Lit; s.Use = () => { var me = Explorer.Me!; var d = Position - me.Position; me.View.Heading = MathF.Atan2(d.X, d.Z) / Maths.Degrees; me.Node.Rotation = Maths.Yaw(me.View.Heading); me.Act("strike", 1.1f, () => Light()); }; });
+        Node.Add<Spot>(s => { s.Verb = T("Light the beacon"); s.Up = 3.6f; s.Reach = 5; s.Ready = () => !Lit; s.Use = () => { var me = Explorer.Me!; var d = Position - me.Position; me.View.Heading = MathF.Atan2(d.X, d.Z) / Maths.Degrees; me.Node.Rotation = Maths.Yaw(me.View.Heading); me.Act("strike", 1.1f, () => Light()); }; });
         if (Game.Now.Lit.Contains(Name)) Light(true);
     }
     public override void Stop() => All.Remove(this);

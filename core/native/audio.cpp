@@ -536,6 +536,23 @@ ARA void ara_voice_stop(uint32_t id,float fade,uint64_t when) {
     else if (auto* v=find(id)) {v->fade_step=step;v->stop=when;}
 }
 ARA int ara_voice_active(uint32_t id) {std::scoped_lock hold(lock);return find(id)!=nullptr;}
+ARA float ara_voice_loud(uint32_t id) {
+    std::scoped_lock hold(lock);
+    auto* v=find(id);
+    if (!v || !v->sound->frames) return 0;
+    auto& s=*v->sound;
+    int64_t at=int64_t(v->at),from=std::max<int64_t>(0,at-480);
+    double sum=0;
+    int n=0;
+    for (int64_t i=from;i<at+960;i+=3) {
+        float x=0;
+        if (v->stream) {if (i<v->stream->begin || i>=v->stream->end) continue;x=v->stream->ring[size_t(i&(Stream::size-1))*s.channels];}
+        else if (i<s.frames) x=float(s.data[size_t(i)*s.channels])/32768;
+        else break;
+        sum+=x*x;++n;
+    }
+    return n?std::min(1.f,float(std::sqrt(sum/n))*2.6f):0;
+}
 ARA float ara_voice_wall(uint32_t id) {std::scoped_lock hold(lock);auto* v=find(id);return v?v->want_wall:0;}
 ARA void ara_bus(int index,float gain,float lowpass) {
     std::scoped_lock hold(lock);

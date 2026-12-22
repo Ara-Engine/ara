@@ -122,7 +122,7 @@ public static unsafe class App
     static bool again;
     static void Rerun()
     {
-        again = false; Ui.Close(); Net.Reset(); World.Fresh(); Audio.Fresh(); Rng.Game = new(1); Nav.Clear();
+        again = false; Ui.Close(); Net.Reset(); World.Fresh(); Audio.Fresh(); Rng.Game = new(1); Dialogue.Fresh(); Nav.Clear();
         if (options.Scene != null) World.Load(options.Scene); else start!();
         World.StartPending(); World.ApplyTouched(); accumulator = 0;
     }
@@ -418,7 +418,7 @@ public static unsafe class App
         World.Present(dt); // places the camera, so that labels and handles drawn next sit exactly on their objects
         Ui.Begin(Width, Height);
         World.RunDraw();
-        if (Editing) Editor.Studio.Frame(); else if (ShowStats) Hud.Stats();
+        if (Editing) Editor.Studio.Frame(); else { Subtitles.Draw(); if (ShowStats) Hud.Stats(); }
         Ui.End();
         Ui.Flush();
         World.Sync(); long ready = Stopwatch.GetTimestamp();
@@ -580,7 +580,7 @@ public static unsafe class App
         int failed = 0;
         foreach (var test in tests)
         {
-            Net.Reset(); World.Fresh(); Audio.Fresh(); Rng.Game = new(1); Failures = 0; accumulator = 0; Input.Reset();
+            Net.Reset(); World.Fresh(); Audio.Fresh(); Rng.Game = new(1); Dialogue.Fresh(); Failures = 0; accumulator = 0; Input.Reset();
             var name = $"{test.DeclaringType!.Name}.{test.Name}";
             var clock = Stopwatch.StartNew();
             string? problem = null;

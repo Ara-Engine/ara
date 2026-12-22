@@ -13,6 +13,8 @@ public sealed class Settings
     public Comfort Comfort = Comfort.Comfortable;
     /// <summary>The player's language, by the name of its file. Empty follows the computer.</summary>
     public string Language = "";
+    /// <summary>What is said, to read along: 0 off, 1 small, 2 medium, 3 large.</summary>
+    [Range(0, 3)] public int Subtitles = 2;
     /// <summary>Multiplies how fast the view turns.</summary>
     public float Look = 1;
     public bool InvertY;
@@ -48,7 +50,7 @@ public sealed class Settings
         Audio.Comfort = Now.Comfort;
     }
 
-    static int page; static string? waiting; static readonly string[] levels = ["Automatic", "Low", "Medium", "High", "Ultra"], pages = ["Picture", "Sound", "Controls", "Game"], ranges = ["Full", "Comfortable", "Night"];
+    static int page; static string? waiting; static readonly string[] levels = ["Automatic", "Low", "Medium", "High", "Ultra"], pages = ["Picture", "Sound", "Controls", "Game"], ranges = ["Full", "Comfortable", "Night"], sizes = ["Off", "Small", "Medium", "Large"];
     /// <summary>All settings, drawn into a rectangle about 560 wide and 500 high. Changes take effect at once.</summary>
     public static void Draw(Rect r)
     {
@@ -87,6 +89,7 @@ public sealed class Settings
             default:
                 var known = Ara.Language.All; int spoken = known.ToList().IndexOf(Ara.Language.Now);
                 if (known.Count > 1 && Ui.Choice(Row("Language"), "##language", ref spoken, [.. known.Select(Ara.Language.Name)])) { Now.Language = known[spoken]; Ara.Language.Use(Now.Language); changed = true; }
+                if (Ara.Subtitles.Used && Ui.Choice(Row("Subtitles"), "##subtitles", ref Now.Subtitles, sizes)) changed = true;
                 break;
         }
         if (changed) Apply();

@@ -104,6 +104,8 @@ public sealed unsafe class Texture
         if (pixels.Length < width * height) throw new ArgumentException("Too few pixels");
         fixed (uint* p = pixels) return new() { Width = width, Height = height, Id = Native.ara_texture_create(width, height, (byte*)p, color ? 1 : 0, cutout ? 2 : mips ? 1 : 0, sharp ? 1 : 0) };
     }
+    /// <summary>A camera draws into it.</summary>
+    internal bool Filmed;
     /// <summary>An empty image to draw into, with Ui.Canvas or with Camera.Into. bright keeps real brightness, as cameras need.</summary>
     public static Texture Canvas(int width, int height, bool bright = false) { var t = new Texture { Id = Native.ara_texture_canvas(width, height, bright ? 1 : 0) }; t.Measure(); return t; }
     /// <summary>Paint an image with a function of u and v in 0..1.</summary>

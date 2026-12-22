@@ -91,7 +91,7 @@ public static unsafe class Input
     static string Spaced(string name) => string.Concat(name.Select((c, i) => i > 0 && char.IsUpper(c) && !char.IsUpper(name[i - 1]) ? " " + char.ToLowerInvariant(c) : c.ToString()));
     /// <summary>The key or mouse button that went down just now.</summary>
     internal static Key? AnyPressed() { for (int i = 1; i < Count; ++i) if (frameTaps[i] > 0) return (Key)i; return null; }
-    static bool Off => PauseMenu.Showing;
+    static bool Off => PauseMenu.Showing || Dialogue.Now != null;
     public static bool Down(string action) { var b = Need(action); if (Off) return false; foreach (var k in For(action, b)) if (Down(k)) return true; foreach (var p in b.pads) if (Down(p)) return true; return false; }
     public static bool Pressed(string action) { var b = Need(action); if (Off) return false; foreach (var k in For(action, b)) if (Pressed(k)) return true; foreach (var p in b.pads) if (Pressed(p)) return true; return false; }
     public static bool Released(string action) { var b = Need(action); if (Off) return false; foreach (var k in For(action, b)) if (Released(k)) return true; foreach (var p in b.pads) if (Released(p)) return true; return false; }
@@ -150,6 +150,8 @@ public static unsafe class Input
         (Mouse, MouseDelta, Wheel, pad.left, pad.right, pad.triggers, pad.buttons) = (script.mouse, script.delta, script.wheel, script.left, script.right, script.triggers, script.buttons);
         Typed += script.typed;
     }
+    /// <summary>What was pressed has done its work. Nothing else answers to it.</summary>
+    internal static void Taken() { Array.Clear(tickTaps); Array.Clear(frameTaps); for (int i = 0; i < 4; ++i) pads[i].tickOld = pads[i].frameOld = Buttons(pads[i]); }
     internal static void EndTick()
     {
         Array.Clear(tickTaps);

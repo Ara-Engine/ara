@@ -381,6 +381,7 @@ struct AraClipState {int clip; float time,weight; int additive; int mask;}; // m
 ARA void ara_instance_pose(uint64_t instance,const AraClipState* clips,int count,vec3* root_motion);
 ARA void ara_instance_ik(uint64_t instance,int node,vec3 target,vec3 pole,vec4 turn,int exact,float weight); // target and pole in the world. Bends the two bones above the node, after the pose. The node itself is turned further by a quaternion, zero for none. exact: the quaternion is how it stands in the world
 ARA void ara_instance_turn(uint64_t instance,const int* nodes,const quat* rotations,int count,float weight); // mixes local rotations into the pose of this frame, for fingers
+ARA void ara_instance_nudge(uint64_t instance,int node,vec3 move,quat turn); // on top of the pose, seen from its parent. For faces
 ARA void ara_instance_look(uint64_t instance,int node,vec3 target,float weight,float limit);
 ARA void ara_instance_hide(uint64_t instance,int node,int hidden); // shrinks a bone and all that hangs on it to nothing
 struct AraHeld {int node; vec3 position; quat rotation;}; // relative to the root of the instance
@@ -500,6 +501,7 @@ ARA void ara_voice_set(uint32_t id,const AraVoice* voice);
 ARA void ara_voice_effects(uint32_t id,const AraEffects* effects);
 ARA void ara_voice_stop(uint32_t id,float fade,uint64_t when); // 0 stops everything
 ARA int ara_voice_active(uint32_t id);
+ARA float ara_voice_loud(uint32_t id);          // how loud the recording is at this moment, 0 to 1, whatever its volume. For lips
 ARA float ara_voice_wall(uint32_t id);          // 0 in the open, 1 behind something thick
 ARA void ara_bus(int bus,float gain,float lowpass);
 ARA void ara_bus_effects(int bus,const AraEffects* effects);

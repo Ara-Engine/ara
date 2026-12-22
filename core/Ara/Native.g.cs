@@ -756,6 +756,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_instance_pose(ulong instance, AraClipState* clips, int count, Vector3* root_motion);
     [DllImport(Library)] public static extern void ara_instance_ik(ulong instance, int node, Vector3 target, Vector3 pole, Vector4 turn, int exact, float weight);
     [DllImport(Library)] public static extern void ara_instance_turn(ulong instance, int* nodes, Quaternion* rotations, int count, float weight);
+    [DllImport(Library)] public static extern void ara_instance_nudge(ulong instance, int node, Vector3 move, Quaternion turn);
     [DllImport(Library)] public static extern void ara_instance_look(ulong instance, int node, Vector3 target, float weight, float limit);
     [DllImport(Library)] public static extern void ara_instance_hide(ulong instance, int node, int hidden);
     [DllImport(Library)] public static extern void ara_instance_hold(ulong instance, AraHeld* nodes, int count, float weight);
@@ -804,6 +805,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_voice_effects(uint id, AraEffects* effects);
     [DllImport(Library)] public static extern void ara_voice_stop(uint id, float fade, ulong when);
     [DllImport(Library)] public static extern int ara_voice_active(uint id);
+    [DllImport(Library)] public static extern float ara_voice_loud(uint id);
     [DllImport(Library)] public static extern float ara_voice_wall(uint id);
     [DllImport(Library)] public static extern void ara_bus(int bus, float gain, float lowpass);
     [DllImport(Library)] public static extern void ara_bus_effects(int bus, AraEffects* effects);

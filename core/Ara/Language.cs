@@ -36,11 +36,14 @@ public static class Language
 
     /// <summary>A text in the player's language. Values go where {0}, {1:0.0} and so on stand. When a text has several forms with | between them, the first number picks the right one for the language:
     /// T("{0} apple | {0} apples", 5).</summary>
-    public static string Text(string text, params ReadOnlySpan<object?> values)
+    public static string Text(string text, params ReadOnlySpan<object?> values) => Text(text, null, values);
+    /// <summary>The same for texts that name their values, which prepare turns into numbers.</summary>
+    internal static string Text(string text, Func<string, string>? prepare, ReadOnlySpan<object?> values)
     {
-        var found = Find(text);
-        if (found == null) { if (Now != Own && told.Add($"{Now} {text}")) Log.Warn($"languages/{Now}.txt has no \"{Short(text)}\""); found = own?.GetValueOrDefault(text) ?? text; return values.Length == 0 && !found.Contains(" | ") ? found : Fill(found, Own, values); }
-        return values.Length == 0 && !found.Contains(" | ") ? found : Fill(found, Now, values);
+        var found = Find(text); var code = Now;
+        if (found == null) { if (Now != Own && told.Add($"{Now} {text}")) Log.Warn($"languages/{Now}.txt has no \"{Short(text)}\""); found = own?.GetValueOrDefault(text) ?? text; code = Own; }
+        if (values.Length == 0 && !found.Contains(" | ")) return found;
+        return Fill(prepare != null ? prepare(found) : found, code, values);
     }
     static string? Find(string text) => now?.GetValueOrDefault(text) ?? ours?.GetValueOrDefault(text) ?? (Now == Own && own == null ? text : null);
     /// <summary>The text of a control, or the label itself when the language does not have it.</summary>
@@ -103,7 +106,7 @@ public static class Language
     }
 
     /// <summary>What other languages say and this one does not. A test can demand that this is empty for every language but the first.</summary>
-    public static IEnumerable<string> Missing(string code) { var mine = Load(code); return code == Own && mine == null ? [] : All.Select(Load).OfType<Dictionary<string, string>>().SelectMany(d => d.Keys).Distinct().Where(k => mine == null || !mine.ContainsKey(k)); }
+    public static IEnumerable<string> Missing(string code) { var mine = Load(code); return code == Own && mine == null ? [] : All.Select(Load).OfType<Dictionary<string, string>>().SelectMany(d => d.Keys).Concat(code == Own ? [] : Script.AllTexts()).Distinct().Where(k => mine == null || !mine.ContainsKey(k)); }
 
     static readonly Dictionary<string, DateTime> stamps = []; static double looked;
     /// <summary>At the start: which languages there are, which one this player wants, and whether any lacks something. chosen is empty until the player chose one.</summary>
