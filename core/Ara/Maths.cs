@@ -87,8 +87,8 @@ public readonly record struct Color(float R, float G, float B, float A = 1)
     /// <summary>Read "#rgb", "#rrggbb" or "#rrggbbaa".</summary>
     public static Color Parse(string text)
     {
-        var s = text.TrimStart('#');
-        if (s.Length is 3 or 4) s = string.Concat(s.Select(c => new string(c, 2)));
+        scoped var s = text.AsSpan().TrimStart('#'); Span<char> twice = stackalloc char[8];
+        if (s.Length is 3 or 4) { for (int i = 0; i < s.Length; ++i) twice[i * 2] = twice[i * 2 + 1] = s[i]; s = twice[..(s.Length * 2)]; }
         if (s.Length is not (6 or 8) || !uint.TryParse(s, NumberStyles.HexNumber, null, out uint v)) throw new FormatException($"'{text}' is not a colour like #ff8800");
         if (s.Length == 6) v = v << 8 | 255;
         return new((v >> 24) / 255f, (v >> 16 & 255) / 255f, (v >> 8 & 255) / 255f, (v & 255) / 255f);

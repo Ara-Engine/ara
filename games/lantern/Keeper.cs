@@ -39,7 +39,7 @@ sealed class Keeper : Component
         float dt = Time.Delta; safe -= dt; since += dt; var at = new Vector2(Position.X, Position.Y); if (gone) return;
         if (Free && Input.Pressed("Flare") && since > .38f) { since = 0; Look.Play("flare"); }
         if (Walk.Dashing && Time.Tick % 2 == 0) { ghosts[ghost] = (at, 0, Look.Flip); ghost = (ghost + 1) % ghosts.Length; }
-        bool water = Level.Water.Any(w => w.Covers(at + new Vector2(0, .3f))); if (water != wet) { wet = water; Walk.Speed = wet ? 4.6f : 7; Flat.Burst(at + new Vector2(0, .5f), "#bfe6ffcc", 14, 5, .5f, .2f, 1.5f, new(0, 1), 50); Sound.Play("engine/sounds/splash", .3f, 1.2f); }
+        bool water = false; foreach (var w in Level.Water) water |= w.Covers(at + new Vector2(0, .3f)); if (water != wet) { wet = water; Walk.Speed = wet ? 4.6f : 7; Flat.Burst(at + new Vector2(0, .5f), "#bfe6ffcc", 14, 5, .5f, .2f, 1.5f, new(0, 1), 50); Sound.Play("engine/sounds/splash", .3f, 1.2f); }
         // Back to where it stood well, after thorns
         firmFor = Walk.Grounded && Walk.Ground == Level.Map.Node && Level.Map.IsSolid(at + new Vector2(-.9f, -.4f)) && Level.Map.IsSolid(at + new Vector2(.9f, -.4f)) ? firmFor + dt : 0; if (firmFor > .1f) firm = at;
         if (Free && (at.Y < Level.Bottom(at.X) || Level.Map.Get(at + new Vector2(.2f, .15f)) is { Name: "thorns" } || Level.Map.Get(at + new Vector2(-.2f, .15f)) is { Name: "thorns" })) Pricked();

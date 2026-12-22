@@ -97,12 +97,12 @@ public sealed class Platformer : Component
     /// <summary>It came down, with this speed.</summary>
     public event Action<float>? Landed;
 
-    readonly Glider g; float air, early = 9, drop, dash, stunned, wallAgo = 9, landing, stride; int jumpsLeft, dashesLeft, wallSide; Vector2 dashWay, platform, stood, ridden, ahead; bool rising; string mine = ""; Sprite? sprite; Body? on;
+    readonly Glider g; float air, early = 9, drop, dash, stunned, wallAgo = 9, landing; int jumpsLeft, dashesLeft, wallSide; Vector2 dashWay, platform, stood, ridden, ahead; bool rising; string mine = ""; Sprite? sprite; Body? on;
     public Platformer() => g = new(this);
     static float Step => .36f;
     float V0 => 2 * JumpHeight / JumpTime;
     float Pull => 2 * JumpHeight / (JumpTime * JumpTime);
-    float Flat_ => MathF.Cos(Steepest * Maths.Degrees);
+    float Floor => MathF.Cos(Steepest * Maths.Degrees);
 
     public override void Start()
     {
@@ -134,24 +134,24 @@ public sealed class Platformer : Component
     {
         const float thin = .1f; y = 0; bool box = g.Cast(g.At + new Vector2(0, lift + thin / 2), new(Size.X - Glider.Skin * 4, thin), new(0, -lift - down), ledges, out met), ray = g.Ray(g.At + new Vector2(0, lift), new(0, -lift - down), ledges, out var middle);
         // On a slope the middle of the feet counts, on level ground whatever part of them has a hold.
-        if (ray && middle.Normal.Y < .995f && middle.Normal.Y >= Flat_ || ray && (!box || met.Normal.Y < .995f)) { met = middle; y = g.At.Y + lift - middle.Far; return middle.Normal.Y >= Flat_; }
-        y = g.At.Y + lift - met.Far; return box && met.Normal.Y >= Flat_;
+        if (ray && middle.Normal.Y < .995f && middle.Normal.Y >= Floor || ray && (!box || met.Normal.Y < .995f)) { met = middle; y = g.At.Y + lift - middle.Far; return middle.Normal.Y >= Floor; }
+        y = g.At.Y + lift - met.Far; return box && met.Normal.Y >= Floor;
     }
 
     void Sideways(float dx)
     {
         if (dx == 0) return; int way = MathF.Sign(dx); float far = MathF.Abs(dx);
         bool Blocked(float lift, out Glider.Met met) { float h = Size.Y - lift - Glider.Skin * 2; return g.Cast(g.At + new Vector2(0, lift + h / 2), new(Size.X - Glider.Skin * 2, h), new(way * (far + Glider.Skin), 0), false, out met) && met.Normal.X * way < -.05f; }
-        bool stop = Blocked(Grounded ? Step : Glider.Skin * 2, out var hit); if (stop && Grounded && hit.Normal.Y >= Flat_) stop = Blocked(Size.X / 2 * MathF.Tan(Steepest * Maths.Degrees) + far * 1.5f + .05f, out hit); // the slope itself is no wall
+        bool stop = Blocked(Grounded ? Step : Glider.Skin * 2, out var hit); if (stop && Grounded && hit.Normal.Y >= Floor) stop = Blocked(Size.X / 2 * MathF.Tan(Steepest * Maths.Degrees) + far * 1.5f + .05f, out hit); // the slope itself is no wall
         if (stop)
         {
             if (!Grounded && !Blocked(Step, out _) && Velocity.Y < 5)
             {
                 // Only the toes hit an edge, so it gets up onto it.
                 var was = g.At; g.At.X += way * far; if (Under(Step, 0, false, out float y, out var top) && y > was.Y && y - was.Y <= Step) { g.At.Y = y; return; }
-                g.At = was; if (hit.Normal.Y >= Flat_) { g.At.X += way * far; return; }
+                g.At = was; if (hit.Normal.Y >= Floor) { g.At.X += way * far; return; }
             }
-            else if (!Grounded && hit.Normal.Y >= Flat_ && Blocked(Step, out var high)) hit = high;
+            else if (!Grounded && hit.Normal.Y >= Floor && Blocked(Step, out var high)) hit = high;
             if (hit.Other is Body { Kind: BodyKind.Dynamic } loose && loose.ActualMass <= Pushes) { float v = way * Speed * .55f; if (loose.Velocity.X * way < v * way) loose.Velocity = loose.Velocity with { X = v }; }
             far = MathF.Min(far, MathF.Max(0, hit.Far - Glider.Skin)); Velocity = Velocity with { X = 0 }; wallSide = way; wallAgo = 0;
         }
@@ -237,7 +237,7 @@ public sealed class Platformer : Component
         if (sprite.Move != "" && sprite.Move != mine && !Mine(sprite.Move) && !sprite.Done) return;
         string Has(string a, string b) => sprite.Has(a) ? a : b; var idle = Has("idle", ""); float pace = MathF.Abs(Velocity.X); var run = Has("run", Has("walk", idle));
         var move = Dashing ? Has("dash", run) : Wall != 0 ? Has("wall", Has("fall", idle)) : !Grounded ? Velocity.Y > 0 ? Has("jump", idle) : Has("fall", Has("jump", idle)) : pace > .4f && Wish.X != 0 ? run : landing > 0 ? Has("land", idle) : idle;
-        if (move != "" && move != mine | sprite.Move != move) { sprite.Play(move); } mine = move; sprite.Speed = move == run && move != idle ? Math.Clamp(pace / Speed, .4f, 1.4f) : 1; _ = stride;
+        if (move != "" && move != mine | sprite.Move != move) { sprite.Play(move); } mine = move; sprite.Speed = move == run && move != idle ? Math.Clamp(pace / Speed, .4f, 1.4f) : 1;
     }
     public override void Guide() => Sketch.Box(new(Position.X, Position.Y + Size.Y / 2, 0), new(Size, 0), null, "#7dff9a");
 }
