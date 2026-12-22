@@ -60,6 +60,10 @@ public static unsafe class Flat
     static T New<T>(string name, Vector2 at, Action<T>? setup) where T : Component, new() { var n = World.Spawn(name, new Vector3(at, 0)); return n.Add<T>(c => setup?.Invoke(c)); }
     /// <summary>A picture: Flat.Sprite("tree.png", new(3, 0)). See Sheet.Load for sheets.</summary>
     public static Sprite Sprite(string sheet, Vector2 at, Depth depth = Depth.Main, Action<Sprite>? setup = null) => New<Sprite>(Path.GetFileNameWithoutExtension(sheet.Split('@')[0]), at, s => { s.Sheet = Sheet.Load(sheet); s.Depth = depth; setup?.Invoke(s); });
+    /// <summary>A map of tiles written as text, where every sign is a tile: the Key of a kind in the Tileset. Other signs go to thing with their place, for the hero, enemies and coins.</summary>
+    public static Tilemap Map(Tileset tiles, string text, Action<char, Vector2>? thing = null) => New<Tilemap>("Map", default, m => m.Tiles = tiles).Write(text, thing);
+    /// <summary>A map from the editor Tiled, a .tmj file. Its objects go to thing.</summary>
+    public static Tilemap Map(string path, Action<MapThing>? thing = null) { var m = New<Tilemap>(Path.GetFileNameWithoutExtension(path), default, null); m.Load(path, thing); return m; }
     /// <summary>A lamp that lights what is around it and throws shadows.</summary>
     public static FlatLight Lamp(Vector2 at, Color color, float range = 7, float power = 1, Action<FlatLight>? setup = null) => New<FlatLight>("Lamp", at, l => { l.Color = color; l.Range = range; l.Power = power; setup?.Invoke(l); });
     /// <summary>A camera that follows something. height is what it shows from top to bottom, in metres.</summary>
@@ -149,7 +153,7 @@ public static unsafe class Flat
             ref var s = ref list[i]; if (s.from == null) { sorted[n++] = quads[s.first]; continue; }
             Array.Copy(s.from, s.first, sorted, n, s.count); if (s.shift != default) for (int k = n; k < n + s.count; ++k) sorted[k].position += s.shift; n += s.count;
         }
-        int lights = 0; var row = stackalloc AraFlatLight[FlatLight.Most]; for (int i = 0; i < FlatLight.all.Count && lights < FlatLight.Most; ++i) if (FlatLight.all[i] is { running: true } l && l.Fill(ref row[lights], margin)) ++lights;
+        int lights = 0; var row = stackalloc AraFlatLight[FlatLight.Most]; for (int i = 0; i < FlatLight.all.Count && lights < FlatLight.Most; ++i) if (FlatLight.all[i] is { running: true } l && l.Fill(ref row[lights])) ++lights;
         fixed (AraSprite* q = sorted) Native.ara_sprites(q, n, row, lights);
         Shown = n; used = spans = 0;
     }
@@ -209,15 +213,15 @@ public sealed class FlatLight : FlatPart
     float Now { get { if (Flicker <= 0) return Power; float t = (float)Time.Now; return Power * (1 + Flicker * (Noise.At(t * 7, seed, 1) * .28f + Noise.At(t * 17, seed, 2) * .14f)); } }
     float Way => Kind == Shine.Point ? 0 : (Aim + Node.Angles.Z) * Maths.Degrees;
     internal override Bounds? Box => new(new(-.4f, -.4f, 0), new(.4f, .4f, 0));
-    internal bool Fill(ref AraFlatLight l, float margin)
+    internal bool Fill(ref AraFlatLight l)
     {
-        var at = new Vector2(Position.X, Position.Y) + Shift; if (Kind != Shine.Everywhere && !Flat.Sees(at, Range + (margin > 0 ? 0 : 0)) || Power <= 0) return false;
+        var at = new Vector2(Position.X, Position.Y) + Shift; if (Kind != Shine.Everywhere && !Flat.Sees(at, Range) || Power <= 0) return false;
         var (s, c) = MathF.SinCos(Way); l = new() { position = at, way = new(c, s), color = new(Color.Linear3 * Now, 1), range = Range, size = Radius, height = Height, angle = Angle * .5f * Maths.Degrees, edge = MathF.Max(.02f, Edge), kind = (int)Kind, shadows = Shadows ? 1 : 0 }; return true;
     }
     protected internal override void Show()
     {
         if (Halo <= 0 || Kind == Shine.Everywhere) return; float power = Now;
-        Flat.Disc(new Vector2(Position.X, Position.Y) + Shift, .5f + Radius + Range * .16f, Color.Fade(Math.Clamp(Halo * power * .4f, 0, 1)), Depth, Order, .0001f, 2.4f);
+        Flat.Disc(new Vector2(Position.X, Position.Y) + Shift, .5f + Radius + Range * .16f, Color.Fade(Math.Clamp(Halo * power * .28f, 0, 1)), Depth, Order, .0001f, 2.4f);
     }
     public override void Guide()
     {

@@ -26,7 +26,8 @@ AraFlatVertex main(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 		if (s.flags & FLAG_CRISP)
 		{
 			const float2 top = middle - abs(right) - abs(down);
-			p += round(top) - top;
+			if (s.flags & FLAG_EDGES) p = round(p); // tiles share their edges at every size
+			else p += round(top) - top;
 		}
 		else if (s.flags & FLAG_EDGES)
 			p = round(p * 16) / 16;

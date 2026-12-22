@@ -27,7 +27,7 @@ static float2 shift;                     // screen pixels that the finished pict
 static int target_w,target_h,grid_w,grid_h;
 static float cell;
 static float2 grid_corner;
-static std::vector<AraSprite> sprites;
+static std::vector<AraSprite> sprites,guides;
 static std::vector<AraFlatLight> lights;
 
 static Shader vs,ps,stuff_ps,out_vs,out_ps,field_cs,light_cs,bounce_cs,glow_cs;
@@ -222,6 +222,8 @@ void draw_flat(CommandList cmd) {
     f.skin=look.skin;f.bounce=look.bounce;f.bands=look.bands;f.relief=look.relief;
     f.light=f.light_x=f.light_y=f.field=f.stuff=f.glow=f.mask=f.behind=f.direct=-1;
 
+    sprites.insert(sprites.end(),guides.begin(),guides.end());
+    guides.clear();
     // Sprites with the images' places filled in, then the numbers of those that matter to light, then the lamps.
     size_t bytes=sprites.size()*sizeof(AraSprite);
     auto memory=device->AllocateGPU(std::max<size_t>(16,bytes+sprites.size()*4),cmd);
@@ -320,6 +322,22 @@ void finish_flat(CommandList cmd) {
 }
 
 const gpu::Texture& flat_picture() {return picture;}
+
+// Guides of the editor and of Sketch: thin plain boxes over everything else.
+void flat_line(vec3 a,vec3 b,vec4 color) {
+    vec2 way{b.x-a.x,b.y-a.y};
+    float length=std::sqrt(way.x*way.x+way.y*way.y),half=look.pixel*.75f;
+    if (length<1e-5f || guides.size()>40000) return;
+    AraSprite s{};
+    s.position={(a.x+b.x)*.5f,(a.y+b.y)*.5f};
+    s.right={way.x*.5f,way.y*.5f};
+    s.up={-way.y/length*half,way.x/length*half};
+    s.repeat={1,1};
+    auto byte=[](float v) {v=v<.0031308f?v*12.92f:1.055f*std::pow(v,1/2.4f)-.055f;return uint32_t(std::clamp(v,0.f,1.f)*255+.5f);};
+    s.color=s.mix=byte(color.x)|byte(color.y)<<8|byte(color.z)<<16|uint32_t(std::clamp(color.w,0.f,1.f)*255+.5f)<<24;
+    s.flags=4;
+    guides.push_back(s);
+}
 } // namespace ara
 using namespace ara;
 

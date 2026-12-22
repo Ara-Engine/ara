@@ -91,6 +91,7 @@ void draw_canvases(gpu::CommandList cmd);
 bool flat_on();             // draw sprites instead of the 3D scene
 void draw_flat(gpu::CommandList cmd);
 void finish_flat(gpu::CommandList cmd);
+void flat_line(vec3 a,vec3 b,vec4 color);
 bool cook_flat();
 const gpu::Texture& flat_picture(); // before the lens effects
 

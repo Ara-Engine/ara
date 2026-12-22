@@ -218,6 +218,8 @@ static class Inspector
         if (real == typeof(Material)) return Look(at, f, now as Material, indent, out next);
         if (real == typeof(Shape)) return Form(at, f, now as Shape, indent, out next);
         if (real == typeof(Texture)) return Slot(f, now, (now as Texture)?.Source, "image", Kind.Texture, p => Texture.Load(p, key is not ("NormalMap" or "SurfaceMap" or "HeightMap" or "OcclusionMap")), out next);
+        if (real == typeof(Sheet)) return Slot(f, now, (now as Sheet)?.Source, "image", Kind.Texture, p => Sheet.Load(p), out next, also: Kind.Sheet);
+        if (real == typeof(Tileset)) return Slot(f, now, (now as Tileset) is { } set ? set.Source ?? set.Image : null, "grid-3x3", Kind.Texture, p => Files.Kind(p) == Kind.Tiles ? Tileset.Load(p) : new Tileset { Image = p }, out next, also: Kind.Tiles);
         if (real == typeof(Sound)) return Slot(f, now, (now as Sound)?.Source, "music", Kind.Sound, Sound.Load, out next);
         if (real == typeof(Model)) return Slot(f, now, (now as Model)?.Source, "component", Kind.Model, p => Model.Load(p), out next);
         if (real == typeof(Mesh)) return Slot(f, now, (now as Mesh)?.Source, "box", Kind.Model, p => Files.Kind(p) == Kind.Model ? Model.Load(p)?.MeshAt(0) : Mesh.Named(p), out next, meshes);
@@ -225,16 +227,16 @@ static class Inspector
         Ui.Text(now?.ToString() ?? "none", f.Shrink(7, 0), 12.5f, Skin.Faint);
         return false;
     }
-    static bool Known(Type t) => t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color) || t == typeof(Material) || t == typeof(Mesh) || t == typeof(Model) || t == typeof(Texture) || t == typeof(Sound) || t == typeof(Shape) || t == typeof(Node) || t.IsEnum || t.IsPrimitive;
+    static bool Known(Type t) => t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color) || t == typeof(Material) || t == typeof(Mesh) || t == typeof(Model) || t == typeof(Texture) || t == typeof(Sheet) || t == typeof(Tileset) || t == typeof(Sound) || t == typeof(Shape) || t == typeof(Node) || t.IsEnum || t.IsPrimitive;
     static float Speed(float v) => MathF.Max(.005f, MathF.Pow(10, MathF.Floor(MathF.Log10(MathF.Max(.1f, MathF.Abs(v))))) * .02f);
     static readonly string[] meshes = ["box 1 1 1", "roundbox 1 1 1 0.05 4", "ball 0.5 48", "cylinder 0.5 1 40", "cone 0.5 1 40", "capsule 0.3 1.8 32", "torus 0.5 0.15 48", "plane 10 10 1", "quad 1 1", "rock 1 1 0.5 16", "broadleaf 1", "conifer 1", "palm 1", "bush 1", "grass 1", "fern 1"];
 
     static void Frame(Rect r, bool hover) { Ui.Box(r, Color.White.Fade(hover ? .1f : .05f), 5); }
     /// <summary>A reference to a file. Click for a list, or drop a file on it.</summary>
-    static bool Slot(Rect f, object? now, string? source, string icon, Kind kind, Func<string, object?> load, out object? next, string[]? extra = null)
+    static bool Slot(Rect f, object? now, string? source, string icon, Kind kind, Func<string, object?> load, out object? next, string[]? extra = null, Kind also = Kind.Other)
     {
         next = now; var id = Ui.Id("slot"); bool has = now != null; var field = has ? new Rect(f.X, f.Y, f.W - 22, f.H) : f;
-        var a = Ui.Press(id, field, false); bool fits = Studio.Carried?.What is string c && Files.Kind(c) == kind, over = fits && Ui.Over(f);
+        var a = Ui.Press(id, field, false); bool fits = Studio.Carried?.What is string c && (Files.Kind(c) == kind || also != Kind.Other && Files.Kind(c) == also), over = fits && Ui.Over(f);
         Frame(f, a.Hover); if (fits) Ui.Outline(f, Skin.Accent.Fade(over ? 1 : .4f), 1.5f, 5);
         var picture = new Rect(f.X + 4, f.Y + 3, 18, 18);
         if (source != null && Thumbs.Of(source) is { } t) Ui.Image(picture, t, radius: 3); else Ui.Icon(icon, picture, 13, has ? Skin.Dim : Skin.Faint);
@@ -242,7 +244,7 @@ static class Inspector
         Skin.Tip(id, a, f, source ?? "");
         if (has && Skin.Tool(new(f.Right - 22, f.Y + 2, 20, 20), "x", "Take away", size: 12)) { next = null; return true; }
         if (over && Studio.Dropped) { next = load((string)Studio.Carried!.Value.What); Studio.Carried = null; return true; }
-        if (a.Clicked) Finder.Open("Choose", (extra ?? []).Select(e => new Finder.Entry(char.ToUpperInvariant(e[0]) + e.Split(' ')[0][1..], icon, () => answer[id] = load(e), e)).Concat(Files.All(kind).Select(p => new Finder.Entry(Path.GetFileName(p), icon, () => answer[id] = load(p), Path.GetDirectoryName(p) ?? "", Preview: p))), f);
+        if (a.Clicked) Finder.Open("Choose", (extra ?? []).Select(e => new Finder.Entry(char.ToUpperInvariant(e[0]) + e.Split(' ')[0][1..], icon, () => answer[id] = load(e), e)).Concat((also == Kind.Other ? Files.All(kind) : Files.All(kind, also)).Select(p => new Finder.Entry(Path.GetFileName(p), icon, () => answer[id] = load(p), Path.GetDirectoryName(p) ?? "", Preview: p))), f);
         if (answer.Remove(id, out var chosen)) { next = chosen; return true; }
         return false;
     }

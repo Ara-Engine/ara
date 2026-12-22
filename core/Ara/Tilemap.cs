@@ -177,6 +177,7 @@ public sealed class Tilemap : FlatPart
     TileKind?[]? kinds; Node? ground; bool solidStale = true; (Vector2 low, Vector2 high)? span; bool spanKnown;
     public Tilemap() => Shape = TileShape.Square;
 
+    internal void Fresh() => Stale();
     void Stale() { foreach (var l in Layers) foreach (var p in l.pieces.Values) p.stale = true; Moved(); }
     void Moved() { solidStale = true; spanKnown = false; Changed(); }
     public override void Start() { base.Start(); maps.Add(this); }
@@ -253,6 +254,12 @@ public sealed class Tilemap : FlatPart
             char c = lines[j][i]; int ty = y + lines.Length - 1 - j; if (number.TryGetValue(c, out int n)) Put(x + i, ty, n, layer); else if (c is not (' ' or '.')) things.Add((c, Middle(x + i, ty) - new Vector2(0, Each.Y / 2)));
         }
         if (thing != null) foreach (var (c, at) in things) thing(c, at); return this;
+    }
+
+    /// <summary>Take the tiles and layers of a map from Tiled, a .tmj file. Objects in it go to thing. Tiles are solid when they or their layer have a property called solid, or a shape in Tiled's collision editor.</summary>
+    public void Load(string path, Action<MapThing>? thing = null)
+    {
+        try { Tiled.Read(this, path, thing); } catch (Exception e) when (e is IOException or JsonException or InvalidDataException or FormatException or KeyNotFoundException) { Log.Error($"{path}: {e.Message}"); }
     }
 
     // ---- pictures
@@ -393,11 +400,14 @@ public sealed class Tilemap : FlatPart
         foreach (float z in new[] { -deep / 2, deep / 2 }) foreach (var p in new[] { new Vector2(x, start), new(x + n, end), new(x, MathF.Min(lowLeft, start - .02f)), new(x + n, MathF.Min(lowRight, end - .02f)) }) points.Add(new(p.X * e.X, p.Y * e.Y, z));
         return Ara.Shape.Hull([.. points]);
     }
-    Shape Outline(Vector2 m, Vector2 e, float deep)
+    Vector2[] Ring => Shape switch
     {
-        Vector2[] ring = Shape == TileShape.Isometric ? [new(0, .5f), new(.5f, 0), new(0, -.5f), new(-.5f, 0)] : Shape == TileShape.Hexagonal ? [new(0, .5f), new(.5f, .25f), new(.5f, -.25f), new(0, -.5f), new(-.5f, -.25f), new(-.5f, .25f)] : [new(.5f, 0), new(.25f, -.5f), new(-.25f, -.5f), new(-.5f, 0), new(-.25f, .5f), new(.25f, .5f)];
-        return Ara.Shape.Hull([.. ring.SelectMany(p => new[] { new Vector3(m + p * e, -deep / 2), new Vector3(m + p * e, deep / 2) })]);
-    }
+        TileShape.Isometric => [new(0, .5f), new(.5f, 0), new(0, -.5f), new(-.5f, 0)], TileShape.Hexagonal => [new(0, .5f), new(.5f, .25f), new(.5f, -.25f), new(0, -.5f), new(-.5f, -.25f), new(-.5f, .25f)],
+        TileShape.HexagonalColumns => [new(.5f, 0), new(.25f, -.5f), new(-.25f, -.5f), new(-.5f, 0), new(-.25f, .5f), new(.25f, .5f)], _ => [new(-.5f, .5f), new(.5f, .5f), new(.5f, -.5f), new(-.5f, -.5f)]
+    };
+    /// <summary>Corners of a tile in the world.</summary>
+    internal Vector2[] Corners(int x, int y) { var m = Middle(x, y); var e = Each; return [.. Ring.Select(p => m + p * e)]; }
+    Shape Outline(Vector2 m, Vector2 e, float deep) => Ara.Shape.Hull([.. Ring.SelectMany(p => new[] { new Vector3(m + p * e, -deep / 2), new Vector3(m + p * e, deep / 2) })]);
     /// <summary>Build changed ground now instead of at the end of the tick, when the next line already needs it.</summary>
     public void Settle() { if (solidStale && World.Playing) { BuildSolid(); solidStale = false; } }
 }

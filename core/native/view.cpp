@@ -1022,6 +1022,7 @@ ARA void ara_ribbon(const AraRibbonPoint* points,int count,uint32_t image,int ad
     ribbons.push_back(std::move(r));
 }
 ARA void ara_line(vec3 a,vec3 b,vec4 color,int depth) {
+    if (flat_on()) {flat_line(a,b,color);return;}
     wi::renderer::RenderableLine l;
     l.start=xm(a);l.end=xm(b);l.color_start=l.color_end=xm(color);
     wi::renderer::DrawLine(l,depth);
