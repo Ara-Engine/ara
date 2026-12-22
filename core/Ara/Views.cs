@@ -468,6 +468,8 @@ public sealed unsafe class Camera : Component
         Camera? best = null;
         foreach (var c in World.All<Camera>()) if (c.running && c.started && c.Into == null && (best == null || c.Priority > best.Priority)) best = c;
         Main = best;
+        if (best?.Get<FlatCamera>() is { } flat) { best.shake = MathF.Max(0, best.shake - dt * 1.6f); flat.Send(best.shake, dt, best.cut || last != best); best.cut = false; last = best; return; }
+        Flat.Off();
         if (best == null) { Send(new(0, 2, -8), Quaternion.Identity, 57, .1f, 1000, 0, 10, 0, false); return; }
         var node = best.Node;
         Matrix4x4.Decompose(node.Matrix, out _, out var r, out var p);

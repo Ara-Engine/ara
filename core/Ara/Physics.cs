@@ -81,7 +81,7 @@ public enum Fit { Auto, Box, Ball, Capsule, Cylinder, Hull, Exact }
 /// <summary>Groups of things that can ignore each other. 0 to 7 are used by the engine, 8 to 31 are free for games.</summary>
 public static class Layers
 {
-    public const int World = 0, Props = 1, Characters = 2, Vehicles = 3, Zones = 4, Debris = 5, Projectiles = 6, Doors = 7;
+    public const int World = 0, Props = 1, Characters = 2, Vehicles = 3, Zones = 4, Debris = 5, Projectiles = 6, Doors = 7, Ledges = 8;
     public const uint All = ~0u;
     /// <summary>Everything that stops a bullet or a footstep.</summary>
     public const uint Solid = ~(1u << Zones);
@@ -316,6 +316,8 @@ public sealed unsafe class Body : Component
     public bool Upright { get; set { field = value; Changed(); } }
     /// <summary>Stays in the XY plane, for side-view games.</summary>
     public bool Flat { get; set { field = value; Changed(); } }
+    /// <summary>Holds only what lands on it from above, like the platforms of a side-view game.</summary>
+    public bool Ledge { get; set { field = value; Changed(); } }
     /// <summary>Starts resting until something touches it.</summary>
     public bool Asleep { get; set; }
     /// <summary>Lower makes vehicles and boats harder to tip over.</summary>
@@ -364,12 +366,12 @@ public sealed unsafe class Body : Component
         var shapes = Shapes.Count > 0 ? Shapes : FitTo(node, scale);
         if (shapes.Count == 0) { Log.Warn($"{node.Path} has a Body but nothing to fit its shape to. Set Fit and Size, or add Shapes"); return; }
         owner = Physics.Own(this);
-        int layer = Layer >= 0 ? Layer : Zone ? Layers.Zones : Kind == BodyKind.Static ? Layers.World : Layers.Props;
+        int layer = Layer >= 0 ? Layer : Zone ? Layers.Zones : Ledge ? Layers.Ledges : Kind == BodyKind.Static ? Layers.World : Layers.Props;
         var b = new AraBody
         {
             position = node.Position, rotation = node.Rotation, velocity = velocity, spin = spin, mass = Mass, friction = Friction, bounce = Bounce, drag = Drag, spin_drag = SpinDrag,
             gravity = Gravity, motion = (int)Kind, layer = layer, mask = Mask, center = CenterOffset, user = owner,
-            flags = (Zone ? 1u : 0) | (Fast ? 2u : 0) | (Upright ? 4u : 0) | (Asleep ? 16u : 0) | (Flat ? 32u : 0) | (Reports ? 64u : 0)
+            flags = (Zone ? 1u : 0) | (Fast ? 2u : 0) | (Upright ? 4u : 0) | (Asleep ? 16u : 0) | (Flat ? 32u : 0) | (Reports ? 64u : 0) | (Ledge ? 128u : 0)
         };
         using var list = new Physics.ShapeList(shapes, scale);
         id = Native.ara_body_create(&b, list.Data, list.Count);

@@ -60,6 +60,67 @@ namespace Ara;
     public ulong vram_budget;
 }
 
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraSprite
+{
+    public Vector4 uv;
+    public Vector2 position;
+    public Vector2 right;
+    public Vector2 up;
+    public Vector2 repeat;
+    public Vector2 size;
+    public uint color;
+    public uint mix;
+    public uint outline;
+    public uint image;
+    public uint normal;
+    public uint glowmap;
+    public float glow;
+    public float lit;
+    public uint flags;
+    public float extra;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraFlatLight
+{
+    public Vector2 position;
+    public Vector2 way;
+    public Vector4 color;
+    public float range;
+    public float size;
+    public float height;
+    public float angle;
+    public float edge;
+    public int kind;
+    public int shadows;
+    public float pad;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraFlat
+{
+    public Vector2 eye;
+    public float height;
+    public float art;
+    public int whole;
+    public int retro;
+    public int light;
+    public float time;
+    public Vector4 ambient;
+    public float skin;
+    public float bounce;
+    public float bands;
+    public float relief;
+    public float bloom;
+    public float exposure;
+    public float contrast;
+    public float saturation;
+    public float brightness;
+    public float vignette;
+    public Vector2 corner;
+    public Vector2 size;
+    public float pixel;
+    public float margin;
+}
+
 [StructLayout(LayoutKind.Sequential)] internal unsafe struct AraMaterial
 {
     public Vector4 color;
@@ -609,6 +670,9 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_wait_gpu();
     [DllImport(Library)] public static extern int ara_shader_errors();
     [DllImport(Library)] public static extern byte* ara_log_drain();
+    [DllImport(Library)] public static extern void ara_flat(AraFlat* view);
+    [DllImport(Library)] public static extern void ara_sprites(AraSprite* sprites, int count, AraFlatLight* lights, int lamps);
+    [DllImport(Library)] public static extern byte* ara_image_read([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int* width, int* height);
     [DllImport(Library)] public static extern uint ara_texture_load([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int srgb, int stream);
     [DllImport(Library)] public static extern uint ara_texture_create(int width, int height, byte* rgba, int srgb, int mips, int nearest);
     [DllImport(Library)] public static extern uint ara_texture_canvas(int width, int height, int hdr);

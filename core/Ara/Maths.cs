@@ -22,6 +22,7 @@ public static class Maths
     public static float AngleDelta(float from, float to) { float d = (to - from) % MathF.Tau; return d > MathF.PI ? d - MathF.Tau : d < -MathF.PI ? d + MathF.Tau : d; }
 
     public static Vector3 Unit(this Vector3 v, Vector3 fallback = default) { float l = v.Length(); return l > 1e-7f ? v / l : fallback; }
+    public static Vector2 Unit(this Vector2 v, Vector2 fallback = default) { float l = v.Length(); return l > 1e-7f ? v / l : fallback; }
     public static Vector3 Flat(this Vector3 v) => new(v.X, 0, v.Z);
     public static Vector3 WithY(this Vector3 v, float y) => new(v.X, y, v.Z);
     public static Vector2 XZ(this Vector3 v) => new(v.X, v.Z);

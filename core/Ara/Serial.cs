@@ -66,8 +66,8 @@ static class Docs
 /// <summary>Turns objects into JSON and back by looking at their properties.</summary>
 public static class Serial
 {
-    static readonly Type[] leaves = [typeof(string), typeof(Vector2), typeof(Vector3), typeof(Vector4), typeof(Quaternion), typeof(Color), typeof(Texture), typeof(Material), typeof(Mesh), typeof(Model), typeof(Sound), typeof(Shape), typeof(Node)];
-    static readonly Type[] held = [typeof(Texture), typeof(Material), typeof(Mesh), typeof(Model), typeof(Sound), typeof(Shape)];
+    static readonly Type[] leaves = [typeof(string), typeof(Vector2), typeof(Vector3), typeof(Vector4), typeof(Quaternion), typeof(Color), typeof(Texture), typeof(Material), typeof(Mesh), typeof(Model), typeof(Sound), typeof(Shape), typeof(Node), typeof(Sheet), typeof(Tileset)];
+    static readonly Type[] held = [typeof(Texture), typeof(Material), typeof(Mesh), typeof(Model), typeof(Sound), typeof(Shape), typeof(Sheet), typeof(Tileset)];
     internal static bool Supported(Type t) => t.IsPrimitive || t.IsEnum || Array.IndexOf(leaves, t) >= 0 || typeof(Component).IsAssignableFrom(t)
         || t.IsArray && Supported(t.GetElementType()!) || t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>) && Supported(t.GetGenericArguments()[0])
         || Nullable.GetUnderlyingType(t) is { } n && Supported(n) || Plain(t);
@@ -98,7 +98,7 @@ public static class Serial
     static readonly JsonSerializerOptions options = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     internal static string? Value(object? v, Context c, int depth)
     {
-        if (c.live != null && v is Texture or Mesh or Model or Sound or Shape or Material) return Quote(c.Keep(v!));
+        if (c.live != null && v is Texture or Mesh or Model or Sound or Shape or Material or Sheet or Tileset) return Quote(c.Keep(v!));
         switch (v)
         {
             case null: return "null";
@@ -117,6 +117,8 @@ public static class Serial
             case Model m: return Quote(m.Source);
             case Sound s: return s.Source is { } ss ? Quote(ss) : null;
             case Shape s: return s.Source is { } shape ? Quote(shape) : null;
+            case Sheet s: return s.Source is { } sheet ? Quote(sheet) : null;
+            case Tileset { Source: { } tiles }: return Quote(tiles);
             case Material m:
                 if (m.Source != null) return Quote(m.Source);
                 if (!c.names.TryGetValue(m, out var name))
@@ -196,6 +198,8 @@ public static class Serial
         if (t == typeof(Model)) return Model.Load(v.GetString()!);
         if (t == typeof(Sound)) return Sound.Load(v.GetString()!);
         if (t == typeof(Shape)) return Shape.Parse(v.GetString()!);
+        if (t == typeof(Sheet)) return Sheet.Load(v.GetString()!);
+        if (t == typeof(Tileset) && v.ValueKind == JsonValueKind.String) return Tileset.Load(v.GetString()!);
         if (t == typeof(Material))
         {
             if (v.ValueKind == JsonValueKind.Object) { var m = new Material(); Fill(m, v, c); return m; }

@@ -121,6 +121,15 @@ struct Contacts final : ContactListener {
     static bool watched(const Body& a,const Body& b) {
         return a.IsSensor() || b.IsSensor() || ((slots[a.GetID().GetIndex()].flags|slots[b.GetID().GetIndex()].flags)&64);
     }
+    // A ledge holds what comes down onto it and lets everything else through.
+    ValidateResult OnContactValidate(const Body& a,const Body& b,RVec3Arg,const CollideShapeResult& r) override {
+        bool first=slots[a.GetID().GetIndex()].flags&128;
+        if (!first && !(slots[b.GetID().GetIndex()].flags&128)) return ValidateResult::AcceptAllContactsForThisBodyPair;
+        const Body &ledge=first?a:b,&other=first?b:a;
+        float up=r.mPenetrationAxis.NormalizedOr(Vec3::sAxisY()).GetY()*(first?1:-1);
+        bool lands=up>.7f && r.mPenetrationDepth<.15f && other.GetLinearVelocity().GetY()-ledge.GetLinearVelocity().GetY()<.5f;
+        return lands?ValidateResult::AcceptContact:ValidateResult::RejectContact;
+    }
     void report(const Body& a,const Body& b,const ContactManifold& m,ContactSettings& s,bool added) {
         if (!watched(a,b)) return;
         Event e{};
@@ -503,7 +512,7 @@ ARA uint32_t ara_body_create(const AraBody* v,const AraShape* shapes,int count) 
     s.mMaxLinearVelocity=2000;s.mMaxAngularVelocity=150;
     if (v->flags&1) s.mCollideKinematicVsNonDynamic=true;
     if (v->flags&4) s.mAllowedDOFs=EAllowedDOFs::TranslationX|EAllowedDOFs::TranslationY|EAllowedDOFs::TranslationZ;
-    if (v->flags&32) s.mAllowedDOFs=EAllowedDOFs::Plane2D;
+    if (v->flags&32) {s.mAllowedDOFs=EAllowedDOFs::Plane2D;s.mEnhancedInternalEdgeRemoval=true;} // the floors of flat games are rows of boxes
     s.mAllowDynamicOrKinematic=true;
     if (v->motion==2) {
         auto m=shape->GetMassProperties();

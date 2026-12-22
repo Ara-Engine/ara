@@ -83,6 +83,44 @@ ARA void ara_wait_gpu();
 ARA int ara_shader_errors();
 ARA const char* ara_log_drain();                // engine messages since the previous call
 
+// ---- 2D, see flat.cpp. While a flat view is set, ara_render draws these sprites in place of the 3D scene.
+struct AraSprite {
+    vec4 uv;                // left, top, right, bottom in 0..1
+    vec2 position,right,up; // middle and half sides in metres
+    vec2 repeat;            // how often the image fits into the shape
+    vec2 size;              // filled in
+    uint32_t color,mix,outline; // sRGB bytes. mix: its opacity is how much of the picture turns into it
+    uint32_t image,normal,glowmap; // textures, 0 for none
+    float glow,lit;         // its own light, and how much of the light around it counts
+    uint32_t flags;         // 0 image, 1 soft disc, 2 mist, 3 water, 4 plain, and 16 crisp, 32 additive, 64 solid ground, 128 casts a shadow, 256 meets its neighbours
+    float extra;            // disc: how pointed. Mist: how much light it catches. Water: height of the waves
+};
+struct AraFlatLight {
+    vec2 position,way;
+    vec4 color;             // times its strength
+    float range,size,height,angle,edge;
+    int kind;               // 0 point, 1 cone, 2 the same everywhere
+    int shadows;
+    float pad;
+};
+struct AraFlat {
+    vec2 eye;               // middle of the picture in metres. Comes back as it was rounded to pixels
+    float height;           // metres to see from top to bottom
+    float art;              // metres per pixel of the art, 0 for smooth art
+    int whole;              // every pixel of the art covers a whole number of screen pixels
+    int retro;              // draw at the size of the art and enlarge that
+    int light;              // 0 everything as it is, 1 lamps and shadows, 2 also light from what glows
+    float time;
+    vec4 ambient;           // w is how much solid ground keeps it out
+    float skin,bounce,bands,relief;
+    float bloom,exposure,contrast,saturation,brightness,vignette;
+    vec2 corner,size;       // comes back: the top left corner and the size of what is seen, metres
+    float pixel,margin;     // comes back: metres per screen pixel, and how far outside the view things still matter to light
+};
+ARA void ara_flat(AraFlat* view);  // null goes back to 3D
+ARA void ara_sprites(const AraSprite* sprites,int count,const AraFlatLight* lights,int lamps); // drawn in this order until the next call
+ARA const uint8_t* ara_image_read(const char* path,int* width,int* height); // RGBA of an image file, valid until the next call. Any one thread at a time
+
 // ---- textures
 ARA uint32_t ara_texture_load(const char* path,int srgb,int stream);
 ARA uint32_t ara_texture_create(int width,int height,const uint8_t* rgba,int srgb,int mips,int nearest);
@@ -396,7 +434,7 @@ struct AraBody {
     float friction,bounce,drag,spin_drag,gravity;
     int motion;             // 0 static, 1 kinematic, 2 dynamic
     int layer; uint32_t mask; // layer 0..31 collides where both masks allow it
-    uint32_t flags;         // 1 sensor, 2 continuous, 4 lock rotation, 8 never sleep, 16 start asleep, 32 planar, 64 report contacts
+    uint32_t flags;         // 1 sensor, 2 continuous, 4 lock rotation, 8 never sleep, 16 start asleep, 32 planar, 64 report contacts, 128 holds only what lands on it
     vec3 center;            // centre of mass offset
     vec3 inertia;           // multiplier, 0 = 1
     uint64_t user;
