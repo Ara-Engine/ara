@@ -18,7 +18,7 @@ public static class Hud
     {
         frames[Time.Frame % frames.Length] = App.FrameStep * 1000;
         if (App.Clock - passesAt > .5) { passesAt = App.Clock; stats = App.Stats; passes = [.. App.Passes.Where(p => p.gpu > .05f && p.name != "GPU Frame").Take(12).Select(p => (p.name, p.gpu))]; }
-        Ui.Layer = 3; var box = new Rect(Ui.Width - 372, 12, 360, 196 + passes.Length * 19); Ui.Box(box, "#0b0e12d8", 8); var r = box.Shrink(16, 12); var s = stats;
+        using var straight = Ui.AsIs(Ui.Screen); Ui.Layer = 3; var box = new Rect(Ui.Width - 372, 12, 360, 196 + passes.Length * 19); Ui.Box(box, "#0b0e12d8", 8); var r = box.Shrink(16, 12); var s = stats;
         Ui.Text($"{1 / App.FrameTime:0}", r.X, r.Y, 34, Color.White, font: Font.Display); Ui.Text("frames a second", r.X + 62, r.Y + 14, 15, "#9aa4b0");
         Ui.Text($"{App.Width} × {App.Height}", r.Right, r.Y + 14, 15, "#9aa4b0", Align.Right); r.CutTop(46);
         var graph = r.CutTop(44); for (int i = 0; i < frames.Length; ++i)
@@ -39,6 +39,7 @@ public static class Hud
     /// <summary>A strip along the top with the directions and marks for places: a point, an icon, a colour, and whether to write how far it is.</summary>
     public static void Compass(IEnumerable<(Vector3 at, string icon, Color color, bool far)>? marks = null, float y = 40, float wide = 640)
     {
+        using var straight = Ui.AsIs(Ui.Screen); // east stays on the right in every language
         const float per = 5.2f; float x = Ui.Width / 2, yaw = Yaw; var ink = Ui.Theme.Text;
         float Dim(float o) => Maths.Smooth(wide / 2, wide / 2 - 120, MathF.Abs(o));
         Ui.Shade(new(x - wide / 2, y - 22, wide / 2, 44), default, new(0, 0, 0, .34f)); Ui.Shade(new(x, y - 22, wide / 2, 44), new(0, 0, 0, .34f), default);
@@ -46,7 +47,7 @@ public static class Hud
         {
             float o = Wrap(a - yaw) * per, k = Dim(o); if (k <= 0) continue;
             string? name = a switch { 0 => "N", 45 => "NE", 90 => "E", 135 => "SE", 180 => "S", 225 => "SW", 270 => "W", 315 => "NW", _ => null };
-            if (name != null) Ui.Text(name, x + o, y - 15, name.Length == 1 ? 27 : 19, ink.Fade(k * (name.Length == 1 ? 1 : .7f)), Align.Center, Font.Display); else Ui.Box(new(x + o - 1, y - 5, 2, 10), ink.Fade(k * .55f), 1);
+            if (name != null) Ui.Text(name = Language.Say(name), x + o, y - 15, name.Length == 1 ? 27 : 19, ink.Fade(k * (name.Length == 1 ? 1 : .7f)), Align.Center, Font.Display); else Ui.Box(new(x + o - 1, y - 5, 2, 10), ink.Fade(k * .55f), 1);
         }
         if (marks == null || Camera.Main is not { } eye) return;
         foreach (var (at, icon, color, far) in marks)
@@ -55,12 +56,12 @@ public static class Hud
             Ui.Icon(icon, Rect.Around(new(x + o, y + 34), 26, 26), 24, color.Fade(k)); if (far) Ui.Text(Far(d.Length()), x + o, y + 49, 18, color.Fade(k * .9f), Align.Center);
         }
     }
-    static string Far(float metres) => metres < 995 ? $"{metres:0} m" : $"{metres / 1000:0.0} km";
+    static string Far(float metres) => metres < 995 ? Language.Say("{0:0} m", metres) : Language.Say("{0:0.0} km", metres / 1000);
 
     /// <summary>A mark on a place in the world. It stays at the edge of the screen when the place is out of view.</summary>
     public static void Mark(Vector3 at, string icon, Color color, bool far = true, string? label = null)
     {
-        if (Camera.Main is not { } eye) return;
+        if (Camera.Main is not { } eye) return; using var straight = Ui.AsIs(Ui.Screen);
         var local = Vector3.Transform(at - eye.Position, Quaternion.Conjugate(eye.Node.Rotation)); float tan = MathF.Tan(eye.Fov * .5f * Maths.Degrees), k = Ui.Height / 2 / tan;
         var p = new Vector2(local.X, -local.Y) / MathF.Max(.05f, MathF.Abs(local.Z)) * k; var room = new Vector2(Ui.Width / 2 - 70, Ui.Height / 2 - 110);
         if (local.Z < 0) p = p.LengthSquared() < 1 ? new(0, room.Y) : p * 1e3f; float over = MathF.Max(MathF.Abs(p.X) / room.X, MathF.Abs(p.Y) / room.Y); bool off = over > 1; if (off) p /= over;
@@ -109,7 +110,7 @@ public static class Hud
     /// <summary>A key cap and what it does. Returns how wide it is. Align.Center puts it around x.</summary>
     public static float Prompt(string action, string text, float x, float y, Align align = Align.Center, float shown = 1)
     {
-        if (shown < .01f) return 0; var t = Ui.Theme; string key = Input.Keys(action); const float high = 40; float cap = MathF.Max(high, Ui.Measure(key, 22, t.Strong) + 24), all = cap + 14 + Ui.Measure(text, 25, t.Font);
+        if (shown < .01f) return 0; var t = Ui.Theme; string key = Input.Keys(action); text = Language.Quiet(text).ToString(); const float high = 40; float cap = MathF.Max(high, Ui.Measure(key, 22, t.Strong) + 24), all = cap + 14 + Ui.Measure(text, 25, t.Font);
         if (align == Align.Center) x -= all / 2; else if (align == Align.Right) x -= all;
         using (Ui.Fade(shown))
         {

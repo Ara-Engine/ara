@@ -81,7 +81,7 @@ public static unsafe class App
 
     internal sealed class Options
     {
-        public bool Flaws, Saves; public string? Shot, Film, Scene, Buffer, Resume, Cook; public float At = 1; public float Seconds = 10; public int Fps = 60;
+        public bool Flaws, Saves; public string? Shot, Film, Scene, Buffer, Resume, Cook, Language; public float At = 1; public float Seconds = 10; public int Fps = 60;
         public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
@@ -135,7 +135,7 @@ public static unsafe class App
     static bool Moving => World.Playing && !Paused;
 
     /// <summary>What the command line takes besides words for the game. Those have no dashes in front, or come after a lone "--".</summary>
-    const string Known = "--shot --film --test --at --eye --buffer --seconds --fps --size --input --scene --set --quality --stats --flaws --saves --edit --resume --fullscreen --no-vsync --no-audio --validate --cook";
+    const string Known = "--shot --film --test --at --eye --buffer --seconds --fps --size --input --scene --set --quality --language --stats --flaws --saves --edit --resume --fullscreen --no-vsync --no-audio --validate --cook";
     static bool Parse(string[] args)
     {
         if (Array.IndexOf(args, "--") is >= 0 and var end) { Arguments.AddRange(args[(end + 1)..]); args = args[..end]; }
@@ -171,6 +171,7 @@ public static unsafe class App
                     case "--no-vsync": o.NoVsync = true; break;
                     case "--stats": o.Stats = true; break;
                     case "--saves": o.Saves = true; break;
+                    case "--language": o.Language = Value(); break;
                     case "--quality": o.Quality = Enum.Parse<Quality>(Value(), true); break;
                     case var a when a.StartsWith("--"): Console.Error.WriteLine($"There is no option {a}. These are: {Known}\nA word for the game itself has no dashes, or comes after a lone --"); return false;
                     default: Arguments.Add(args[i]); break;
@@ -258,6 +259,7 @@ public static unsafe class App
     {
         Rng.Game = new(1);
         if (!Headless) Settings.Open(options.Fullscreen, !options.NoVsync);
+        Ara.Language.Open(options.Language ?? (Headless ? "" : Settings.Now.Language));
         World.Picture = Picture.For(options.Quality ?? (Headless ? Quality.High : Settings.Now.Quality));
         if (!Headless) { if (options.Quality is { } wanted) Settings.Now.Quality = wanted; Settings.Apply(false); }
         main = Environment.CurrentManagedThreadId; starting = true; Loading();
@@ -313,11 +315,11 @@ public static unsafe class App
         {
             float k = MathF.Max(w / picture.Width, h / picture.Height); Ui.Image(new(w / 2 - picture.Width * k / 2, h / 2 - picture.Height * k / 2, picture.Width * k, picture.Height * k), picture);
             Ui.Box(new(0, h - 260, w, 260), "#00000000", 0, "#000000c0"); line = new(80, h - 90, w - 160, 4);
-            Ui.Text(text, 80, h - 132, 22, "#ffffffd0");
+            Ui.Text(Language.Say(text), 80, h - 132, 22, "#ffffffd0");
         }
         else
         {
-            Ui.Text(Title, w / 2, h / 2 - 60, 54, align: Align.Center, font: Font.Display); Ui.Text(text, w / 2, h / 2 + 24, 22, Ui.Theme.Dim, align: Align.Center);
+            Ui.Text(Title, w / 2, h / 2 - 60, 54, align: Align.Center, font: Font.Display); Ui.Text(Language.Say(text), w / 2, h / 2 + 24, 22, Ui.Theme.Dim, align: Align.Center);
         }
         Ui.Box(line, "#ffffff20", 2);
         float from = 0, part = done; if (done < 0) { part = .22f; from = Maths.Smooth(0, 1, (float)(started.Elapsed.TotalSeconds * .7 % 1)) * 1.22f - .22f; }
@@ -451,7 +453,7 @@ public static unsafe class App
                 swept = sweeps; times.Clear(); inner = 0; watched = true;
                 if (now - report > 1) { var s = Stats; Log.Info($"{frames / (now - report):0} fps  longest {longest:0} ms  cpu {s.Cpu:0.0} ms  gpu {s.Gpu:0.0} ms  {s.Objects} objects"); report = now; frames = 0; longest = 0; }
             }
-            Shaders.Watch();
+            Shaders.Watch(); Ara.Language.Watch();
             if (Width < 8 || Input.Focused == false && !Editing) Thread.Sleep(5);
         }
         return 0;

@@ -40,7 +40,8 @@ struct AraInput {
     uint32_t mouse_buttons; // bit 0 left, 1 right, 2 middle, 3 and 4 side buttons
     uint32_t mouse_taps;
     AraPad pads[4];
-    char text[64];          // UTF-8 typed since the previous poll
+    char text[256];         // UTF-8 typed since the previous poll
+    char composing[128];    // UTF-8 that an input method is still working on, for Chinese, Japanese and Korean
     int width,height;       // drawable size in pixels
     int focused,closed;
 };
@@ -70,6 +71,7 @@ ARA void ara_window(int width,int height,int fullscreen,int vsync);
 ARA void ara_viewport(int x,int y,int width,int height); // part of the output that shows the 3D view, all zero fills it
 ARA void ara_title(const char* title);
 ARA void ara_cursor(int captured,int visible);
+ARA void ara_type_at(vec4 rect); // where typed text goes, in pixels, so that the list of an input method opens beside it
 ARA void ara_cursor_shape(int shape);           // 0 arrow, 1 text, 2 hand, 3 sideways, 4 up and down, 5 move, 6 crosshair
 ARA const char* ara_clipboard();
 ARA void ara_clipboard_set(const char* text);
@@ -340,9 +342,16 @@ ARA void ara_ui(const AraQuad* quads,int count);  // adds to this frame, null st
 ARA void ara_canvas(uint32_t texture,vec4 clear,const AraQuad* quads,int count); // replace what is on a canvas, before the next picture
 ARA uint32_t ara_font_load(const char* path);
 struct AraGlyph {float x,y,w,h,advance; vec4 uv; uint32_t texture;}; // offsets from the pen on the baseline
-ARA int ara_glyph(uint32_t font,float size,uint32_t codepoint,AraGlyph* out);
+ARA int ara_glyph(uint32_t font,float size,uint32_t codepoint,AraGlyph* out); // with the highest bit set it is the number of a glyph in the font, from ara_shape
+ARA int ara_font_has(uint32_t font,uint32_t codepoint);
 ARA void ara_font_metrics(uint32_t font,float size,float* ascent,float* descent,float* line);
 ARA float ara_kerning(uint32_t font,float size,uint32_t left,uint32_t right);
+struct AraLetter {uint32_t font; int glyph; float x,y,advance; int start,right;}; // offsets from the pen, the first character it stands for, 1 when it runs right to left
+// One line of text as glyphs from left to right, with the font of each character. direction 0 as the text says, 1 left to right, 2 right to left. Returns how many.
+ARA int ara_shape(const uint32_t* text,int count,const uint32_t* fonts,float size,int direction,uint32_t language,AraLetter* out,int capacity,int* right);
+ARA int ara_bidi(const uint32_t* text,int count,int direction,uint8_t* out); // only the levels that decide the order, even ones run left to right. Returns that of the line
+// For each character: 1 a new line may start here, 2 a new letter starts here as readers count them, 4 a new word starts here.
+ARA void ara_breaks(const uint32_t* text,int count,uint8_t* out);
 
 // ---- models: glTF, GLB, FBX and OBJ
 struct AraModelInfo {int nodes,meshes,materials,clips,bones,triangles; AraBounds bounds;};

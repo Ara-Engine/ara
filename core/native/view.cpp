@@ -248,8 +248,10 @@ ARA const AraInput* ara_poll() {
     case SDL_TEXTINPUT: {
         size_t n=std::strlen(e.text.text);
         if (typed+n<sizeof input.text) {std::memcpy(input.text+typed,e.text.text,n+1);typed+=n;}
+        input.composing[0]=0;
         break;
     }
+    case SDL_TEXTEDITING: std::snprintf(input.composing,sizeof input.composing,"%s",e.edit.text);break;
     case SDL_MOUSEMOTION: {
         int w,h;
         SDL_GetWindowSize(window,&w,&h);
@@ -324,6 +326,15 @@ ARA void ara_cursor(int captured,int visible) {
     SDL_SetRelativeMouseMode(captured?SDL_TRUE:SDL_FALSE);
     SDL_ShowCursor(visible && !captured?SDL_ENABLE:SDL_DISABLE);
 }
+ARA void ara_type_at(vec4 r) {
+    if (!window) return;
+    int w,h;
+    SDL_GetWindowSize(window,&w,&h);
+    float sx=float(w)/std::max(1,out_width),sy=float(h)/std::max(1,out_height);
+    SDL_Rect rect{int(r.x*sx),int(r.y*sy),std::max(1,int(r.z*sx)),std::max(1,int(r.w*sy))};
+    SDL_SetTextInputRect(&rect);
+}
+
 ARA void ara_cursor_shape(int shape) {
     static SDL_Cursor* made[7]={};
     static constexpr SDL_SystemCursor kinds[7]={SDL_SYSTEM_CURSOR_ARROW,SDL_SYSTEM_CURSOR_IBEAM,SDL_SYSTEM_CURSOR_HAND,SDL_SYSTEM_CURSOR_SIZEWE,

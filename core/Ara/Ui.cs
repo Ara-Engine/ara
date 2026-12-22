@@ -24,32 +24,6 @@ public struct Rect(float x, float y, float w, float h)
 
 public enum Align { Left, Center, Right }
 
-public sealed class Font
-{
-    internal uint Id { get; }
-    static readonly Dictionary<string, Font> cache = [];
-    internal float Slant { get; }
-    Font(uint id, float slant = 0) { Id = id; Slant = slant; }
-    /// <summary>The same letters leaning forward, for speed and emphasis.</summary>
-    public Font Lean => field ??= new(Id, .2f);
-    /// <summary>Load a TTF or OTF file.</summary>
-    public static Font Load(string path)
-    {
-        if (cache.TryGetValue(path, out var f)) return f;
-        return cache[path] = new(Assets.Find(path) is { } full ? Native.ara_font_load(full) : 0);
-    }
-    static Font Engine(string name) => cache.TryGetValue(name, out var f) ? f : cache[name] = new(Native.ara_font_load(Path.Combine(App.EngineRoot, "fonts", name)));
-    public static Font Regular => Engine("Inter-Regular.ttf");
-    public static Font Medium => Engine("Inter-Medium.ttf");
-    public static Font Strong => Engine("Inter-SemiBold.ttf");
-    public static Font Bold => Engine("Inter-Bold.ttf");
-    /// <summary>Tall and narrow, for numbers and headlines.</summary>
-    public static Font Display => Engine("BarlowCondensed-SemiBold.ttf");
-    public static Font DisplayBold => Engine("BarlowCondensed-Bold.ttf");
-    public static Font Mono => Engine("JetBrainsMono-Regular.ttf");
-    public static Font Icons => Engine("Lucide.ttf");
-}
-
 /// <summary>Colours and sizes of the ready-made controls. Replace Ui.Theme to restyle a whole game.</summary>
 public sealed class Theme
 {
@@ -92,31 +66,40 @@ public static unsafe class Ui
     public static float Scale => scale;
     public static Theme Theme { get; set; } = new();
     static float opacity = 1;
-    internal static Vector2 FromPixels(Vector2 p) => (p - gameOrigin) / gameScale;
-    internal static Vector2 ToPixels(Vector2 u) => u * gameScale + gameOrigin;
-    static Vector2 gameOrigin; static float gameScale = 1;
+    internal static Vector2 FromPixels(Vector2 p) { var (w, s) = Turned; p = (p - gameOrigin) / gameScale; return new((p.X - s) * w, p.Y); }
+    internal static Vector2 ToPixels(Vector2 u) { var (w, s) = Turned; return new Vector2(u.X * w + s, u.Y) * gameScale + gameOrigin; }
+
+    // In a language that runs from right to left the whole screen does. Every place is counted from the right edge then, so no game has to think of it.
+    static float way = 1, edge;
+    /// <summary>True while the screen runs from right to left, as in Arabic. Layouts turn around by themselves; x still counts from where reading starts.</summary>
+    public static bool Mirrored => way < 0;
+    static (float way, float edge) Turned => scale == gameScale && origin == gameOrigin && !onCanvas || !Language.RightToLeft ? (way, edge) : (-1, gameWide);
+    /// <summary>Things with a real left and right, such as maps, compasses and dials: inside, x runs from left to right in every language, while the area itself lies where the layout puts it. Until the result is disposed.</summary>
+    public static Popper AsIs(Rect area) { turns.Add((way, edge)); if (way < 0) (way, edge) = (1, edge - area.X - area.W - area.X); return new(3, 0); }
+    static readonly List<(float way, float edge)> turns = [];
+    static Vector2 gameOrigin; static float gameScale = 1, gameWide;
     /// <summary>Part of the window that shows the game, in pixels. The editor docks it.</summary>
     internal static Rect? Dock;
 
     /// <summary>Know how big things are without drawing.</summary>
-    internal static void Fit() { var d = Dock ?? new Rect(0, 0, App.Width, App.Height); gameScale = d.H / 1080; gameOrigin = new(d.X, d.Y); Use(gameOrigin, new(d.W, d.H), gameScale); }
+    internal static void Fit() { var d = Dock ?? new Rect(0, 0, App.Width, App.Height); gameScale = d.H / 1080; gameWide = d.W / gameScale; gameOrigin = new(d.X, d.Y); Use(gameOrigin, new(d.W, d.H), gameScale, true); }
     internal static void Begin(int width, int height)
     {
         foreach (var l in layers) l.Clear();
         layer = 0; opacity = 1; clips.Clear(); seeds.Clear(); seeds.Add(17);
         time = App.Clock; // goes on while the game stands still
         var d = Dock ?? new Rect(0, 0, width, height);
-        gameScale = d.H / 1080; gameOrigin = new(d.X, d.Y);
-        Use(gameOrigin, new(d.W, d.H), gameScale);
+        gameScale = d.H / 1080; gameWide = d.W / gameScale; gameOrigin = new(d.X, d.Y);
+        Use(gameOrigin, new(d.W, d.H), gameScale, true); turns.Clear();
         lastBlockers.Clear(); lastBlockers.AddRange(blockers); blockers.Clear();
         hotNow = 0;
         if (!Input.Down(Key.Mouse1) && !Input.Released(Key.Mouse1)) active = 0;
         BeginNavigation();
     }
     /// <summary>Change to other units, as the editor does.</summary>
-    internal static void Use(Vector2 at, Vector2 pixels, float unit)
+    internal static void Use(Vector2 at, Vector2 pixels, float unit, bool game = false)
     {
-        origin = at; scale = unit; size = pixels / unit;
+        origin = at; scale = unit; size = pixels / unit; (way, edge) = game && Language.RightToLeft ? (-1, size.X) : (1, 0);
         clip = new(at.X, at.Y, at.X + pixels.X, at.Y + pixels.Y);
         clips.Clear();
     }
@@ -158,9 +141,9 @@ public static unsafe class Ui
     /// </summary>
     public static void Canvas(Texture on, Action draw, Color? background = null, float height = 0, Vector2? pointer = null)
     {
-        var keep = (origin, scale, size, clip, layer, opacity, layers); var outer = clips.ToArray();
+        var keep = (origin, scale, size, clip, layer, opacity, layers); var turn = (way, edge); var outer = clips.ToArray();
         layers = canvas; foreach (var l in layers) l.Clear();
-        layer = 0; opacity = 1; Use(default, new(on.Width, on.Height), height > 0 ? on.Height / height : 1);
+        layer = 0; opacity = 1; Use(default, new(on.Width, on.Height), height > 0 ? on.Height / height : 1, true);
         onCanvas = true; pointed = pointer * scale; seeds.Add(Hash(seeds[^1], "canvas") + on.Id);
         try { draw(); }
         finally
@@ -169,7 +152,7 @@ public static unsafe class Ui
             var c = (background ?? Color.Black).Raw;
             fixed (AraQuad* q = CollectionsMarshal.AsSpan(canvasAll)) Native.ara_canvas(on.Id, c, q, canvasAll.Count);
             seeds.RemoveAt(seeds.Count - 1); onCanvas = false; pointed = null;
-            (origin, scale, size, clip, layer, opacity, layers) = keep; clips.Clear(); clips.AddRange(outer);
+            (origin, scale, size, clip, layer, opacity, layers) = keep; (way, edge) = turn; clips.Clear(); clips.AddRange(outer);
         }
     }
 
@@ -181,7 +164,8 @@ public static unsafe class Ui
     static double time;
     /// <summary>Later layers cover earlier ones, whatever the order of calls. 0 to 3.</summary>
     public static int Layer { get => layer; set => layer = Math.Clamp(value, 0, layers.Length - 1); }
-    static Vector4 Px(Rect r) => new(origin.X + r.X * scale, origin.Y + r.Y * scale, r.W * scale, r.H * scale);
+    static Vector4 Px(Rect r) => new(origin.X + (way > 0 ? r.X + edge : edge - r.X - r.W) * scale, origin.Y + r.Y * scale, r.W * scale, r.H * scale);
+    static Vector2 Px(Vector2 p) => new(origin.X + (p.X * way + edge) * scale, origin.Y + p.Y * scale);
     static Vector4 Snap(Rect r) { var p = Px(r); float x = MathF.Round(p.X), y = MathF.Round(p.Y); return new(x, y, MathF.Round(p.X + p.Z) - x, MathF.Round(p.Y + p.W) - y); }
     static void Put(ref AraQuad q)
     {
@@ -217,18 +201,20 @@ public static unsafe class Ui
     }
     /// <summary>Fade everything drawn until the result is disposed.</summary>
     public static Popper Fade(float amount) { var p = new Popper(1, opacity); opacity *= Maths.Clamp01(amount); return p; }
-    public readonly ref struct Popper(int kind, float old) { public void Dispose() { if (kind == 0) { if (clips.Count > 0) { clip = clips[^1]; clips.RemoveAt(clips.Count - 1); } } else if (kind == 1) opacity = old; else if (kind == 2) seeds.RemoveAt(seeds.Count - 1); } }
+    public readonly ref struct Popper(int kind, float old) { public void Dispose() { if (kind == 0) { if (clips.Count > 0) { clip = clips[^1]; clips.RemoveAt(clips.Count - 1); } } else if (kind == 1) opacity = old; else if (kind == 2) seeds.RemoveAt(seeds.Count - 1); else if (turns.Count > 0) { (way, edge) = turns[^1]; turns.RemoveAt(turns.Count - 1); } } }
 
     public static void Box(Rect r, Color color, float radius = 0, Color? bottom = null) => Box(r, color, new Vector4(radius), bottom);
     /// <summary>Corner radii go clockwise from the top left.</summary>
     public static void Box(Rect r, Color color, Vector4 radii, Color? bottom = null)
     {
+        if (way < 0) radii = new(radii.Y, radii.X, radii.W, radii.Z);
         var q = new AraQuad { rect = Snap(r), color = color.Raw, color2 = (bottom ?? color).Raw, radius = radii * scale };
         Put(ref q);
     }
     /// <summary>A box that goes from one colour on the left to another on the right.</summary>
     public static void Shade(Rect r, Color left, Color right)
     {
+        if (way < 0) (left, right) = (right, left);
         var s = Snap(r); var c = new Vector2(s.X + s.Z / 2, s.Y + s.W / 2);
         var q = new AraQuad { rect = new(c.X - s.W / 2, c.Y - s.Z / 2, s.W, s.Z), color = right.Raw, color2 = left.Raw, angle = MathF.PI / 2 };
         Put(ref q);
@@ -269,13 +255,13 @@ public static unsafe class Ui
     {
         if (MathF.Abs(sweep) < .01f) return;
         if (sweep < 0) { from += sweep; sweep = -sweep; }
-        var q = new AraQuad { rect = Px(new(center.X - radius, center.Y - radius, radius * 2, radius * 2)), color = color.Raw, color2 = (end ?? color).Raw, uv = new(from * Maths.Degrees, MathF.Min(sweep, 360) * Maths.Degrees, width * scale, 0), kind = 3 };
+        var q = new AraQuad { rect = Px(new Rect(center.X - radius, center.Y - radius, radius * 2, radius * 2)), color = color.Raw, color2 = (end ?? color).Raw, uv = new(from * Maths.Degrees, MathF.Min(sweep, 360) * Maths.Degrees, width * scale, 0), kind = 3 };
         Put(ref q);
     }
     public static void Circle(Vector2 center, float radius, Color color) => Box(new Rect(center.X - radius, center.Y - radius, radius * 2, radius * 2), color, radius);
     public static void Line(Vector2 a, Vector2 b, Color color, float width = 1)
     {
-        a = a * scale + origin; b = b * scale + origin;
+        a = Px(a); b = Px(b);
         var q = new AraQuad { rect = new(a.X, a.Y, b.X, b.Y), color = color.Raw, color2 = color.Raw, border = width * scale, kind = 4 };
         Put(ref q);
     }
@@ -284,14 +270,24 @@ public static unsafe class Ui
     // ---- text
     static readonly Dictionary<(uint, int, int), AraGlyph> glyphs = [];
     static readonly Dictionary<(uint, int), (float up, float down, float line)> metrics = [];
-    static AraGlyph Glyph(uint font, float px, int rune)
+    static AraGlyph Glyph(Font font, float px, int rune)
     {
         int key = (int)MathF.Round(px * 4);
-        if (glyphs.TryGetValue((font, key, rune), out var g)) return g;
+        if (glyphs.TryGetValue((font.Id, key, rune), out var g)) return g;
         AraGlyph n = default;
-        Native.ara_glyph(font, key / 4f, (uint)rune, &n);
-        return glyphs[(font, key, rune)] = n;
+        Native.ara_glyph(font.For(rune), key / 4f, (uint)rune, &n);
+        return glyphs[(font.Id, key, rune)] = n;
     }
+    /// <summary>A shape by its number in the font, as joined letters have it.</summary>
+    static AraGlyph Glyph(in AraLetter l, float px)
+    {
+        int key = (int)MathF.Round(px * 4), code = l.glyph | int.MinValue;
+        if (glyphs.TryGetValue((l.font, key, code), out var g)) return g;
+        AraGlyph n = default;
+        Native.ara_glyph(l.font, key / 4f, (uint)code, &n);
+        return glyphs[(l.font, key, code)] = n;
+    }
+    internal static void Forget() { glyphs.Clear(); Writing.Forget(); wrapped.Clear(); cut.Clear(); }
     static (float up, float down, float line) Metrics(uint font, float px)
     {
         int key = (int)MathF.Round(px * 4);
@@ -302,33 +298,39 @@ public static unsafe class Ui
     /// <summary>Width of one line of text.</summary>
     public static float Measure(ReadOnlySpan<char> text, float size, Font? font = null, float spacing = 0)
     {
-        uint f = (font ?? Theme.Font).Id; float px = size * scale, w = 0; int before = 0;
-        foreach (var r in text.EnumerateRunes()) { if (before != 0) w += Native.ara_kerning(f, px, (uint)before, (uint)r.Value); w += Glyph(f, px, r.Value).advance + spacing * scale; before = r.Value; }
+        var f = font ?? Theme.Font; float px = size * scale, w = 0; int before = 0;
+        if (Writing.Needed(text)) return Writing.Of(text, f, px).Width / scale;
+        foreach (var r in text.EnumerateRunes()) { if (before != 0) w += Native.ara_kerning(f.Id, px, (uint)before, (uint)r.Value); w += Glyph(f, px, r.Value).advance + spacing * scale; before = r.Value; }
         return w / scale;
     }
     /// <summary>One line of text. y is the top of the capital letters' line box. Returns the width.</summary>
-    public static float Text(ReadOnlySpan<char> text, float x, float y, float size, Color? color = null, Align align = Align.Left, Font? font = null, float spacing = 0)
+    public static float Text(ReadOnlySpan<char> text, float x, float y, float size, Color? color = null, Align align = Align.Left, Font? font = null, float spacing = 0) => Text(text, x, y, size, color, align, font, spacing, 0);
+    static float Text(ReadOnlySpan<char> text, float x, float y, float size, Color? color, Align align, Font? font, float spacing, int reading)
     {
         if (text.IsEmpty) return 0;
-        uint f = (font ?? Theme.Font).Id; float px = size * scale, slant = (font ?? Theme.Font).Slant;
-        float width = align == Align.Left ? 0 : Measure(text, size, font, spacing);
-        float pen = origin.X + (x - (align == Align.Center ? width / 2 : align == Align.Right ? width : 0)) * scale, start = pen;
-        var (up, down, _) = Metrics(f, px);
+        var f = font ?? Theme.Font; float px = size * scale, slant = f.Slant;
+        var line = Writing.Needed(text) ? Writing.Of(text, f, px, reading) : null;
+        if (way < 0) align = align switch { Align.Left => Align.Right, Align.Right => Align.Left, _ => align };
+        float width = line != null ? line.Width : align == Align.Left ? 0 : Measure(text, size, font, spacing) * scale;
+        float pen = Px(new Vector2(x, y)).X - (align == Align.Center ? width / 2 : align == Align.Right ? width : 0), start = pen;
+        var (up, down, _) = Metrics(f.Id, px);
         float baseline = MathF.Round(origin.Y + y * scale + (px * 1.25f + up - down) / 2);
         var c = (color ?? Theme.Text).Raw; var ink = color ?? Theme.Text; float drop = Math.Clamp(MathF.Round(px * .05f), 1, MathF.Max(1, MathF.Round(3 * scale))), halo = Math.Clamp(px * .2f, 2, MathF.Max(2, 9 * scale));
         var shade = ink.R + ink.G + ink.B > 1.2f ? (Theme.Shade with { A = Theme.Shade.A * ink.A }).Raw : default;
-        int before = 0;
-        foreach (var r in text.EnumerateRunes())
+        void Letter(in AraGlyph g, float at, float rise)
         {
-            if (before != 0) pen += Native.ara_kerning(f, px, (uint)before, (uint)r.Value);
+            if (g.w <= 0) return;
+            var q = new AraQuad { rect = new(at - slant * (g.y + g.h * .5f), baseline + rise + g.y, g.w, g.h), color = c, color2 = c, uv = g.uv, kind = 2, texture = g.texture, border = slant };
+            if (shade.W > 0) { var under = q; under.rect.Y += drop; under.soft = halo; under.color = under.color2 = shade; Put(ref under); }
+            letters.Add(q);
+        }
+        int before = 0;
+        if (line != null) foreach (var l in line.Letters) { var g = Glyph(l, px); Letter(g, pen + l.x + g.x, l.y); pen += l.advance; } // letters that join stand exactly where they meet
+        else foreach (var r in text.EnumerateRunes())
+        {
+            if (before != 0) pen += Native.ara_kerning(f.Id, px, (uint)before, (uint)r.Value);
             before = r.Value;
-            var g = Glyph(f, px, r.Value);
-            if (g.w > 0)
-            {
-                var q = new AraQuad { rect = new(MathF.Round((pen + g.x) * 3) / 3 - slant * (g.y + g.h * .5f), baseline + g.y, g.w, g.h), color = c, color2 = c, uv = g.uv, kind = 2, texture = g.texture, border = slant };
-                if (shade.W > 0) { var under = q; under.rect.Y += drop; under.soft = halo; under.color = under.color2 = shade; Put(ref under); }
-                letters.Add(q);
-            }
+            var g = Glyph(f, px, r.Value); Letter(g, MathF.Round((pen + g.x) * 3) / 3, 0);
             pen += g.advance + spacing * scale;
         }
         foreach (var letter in letters) { var q = letter; Put(ref q); } // after every shade, so that none falls on the letter before it
@@ -337,35 +339,53 @@ public static unsafe class Ui
     }
     static readonly List<AraQuad> letters = [];
     static readonly HashSet<string> cuts = [];
+    static readonly Dictionary<(uint font, int size, int width, float spacing), Dictionary<string, string>> cut = [];
     /// <summary>One line of text, centred vertically in a rectangle and cut with an ellipsis when it does not fit.</summary>
     public static float Text(ReadOnlySpan<char> text, Rect r, float size, Color? color = null, Align align = Align.Left, Font? font = null, float spacing = 0)
     {
         if (text.Length > 0 && Measure(text, size, font, spacing) > r.W + .5f)
         {
-            int n = text.Length; if (App.Headless && !App.Editing && !App.Tested && cuts.Count < 40 && cuts.Add(text.ToString())) Log.Warn($"\"{text}\" is {Measure(text, size, font, spacing):0} wide and is cut to {r.W:0}");
-            float dots = Measure("…", size, font, spacing);
-            while (n > 0 && Measure(text[..n], size, font, spacing) + dots > r.W) --n;
-            text = string.Concat(text[..n], "…");
+            var key = ((font ?? Theme.Font).Id, (int)(size * scale * 4), (int)(r.W * scale), spacing);
+            if (cut.Count > 500) cut.Clear(); if (!cut.TryGetValue(key, out var done)) cut[key] = done = [];
+            if (!done.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(text, out var shorter))
+            {
+                int n = text.Length; if (App.Headless && !App.Editing && !App.Tested && cuts.Count < 40 && cuts.Add(text.ToString())) Log.Warn($"\"{text}\" is {Measure(text, size, font, spacing):0} wide and is cut to {r.W:0}");
+                while (n > 0 && (n < text.Length && char.IsLowSurrogate(text[n]) || Measure(string.Concat(text[..n], "…"), size, font, spacing) > r.W)) --n;
+                if (done.Count > 200) done.Clear(); done[text.ToString()] = shorter = string.Concat(text[..n], "…");
+            }
+            text = shorter;
         }
         float x = align == Align.Left ? r.X : align == Align.Center ? r.X + r.W / 2 : r.Right;
         return Text(text, x, r.Y + (r.H - size * 1.25f) / 2, size, color, align, font, spacing);
     }
-    static readonly Dictionary<(string, int, int, uint), string[]> wrapped = [];
-    static string[] Wrap(string text, float width, float size, Font? font)
+    static readonly Dictionary<(string, int, int, uint), (string text, int reading)[]> wrapped = [];
+    static (string text, int reading)[] Wrap(string text, float width, float size, Font? font)
     {
         var key = (text, (int)(width * scale), (int)(size * scale * 4), (font ?? Theme.Font).Id);
         if (wrapped.TryGetValue(key, out var lines)) return lines;
         if (wrapped.Count > 2000) wrapped.Clear();
-        var list = new List<string>();
+        var list = new List<(string, int)>();
         foreach (var paragraph in text.Split('\n'))
         {
-            var line = "";
+            var line = ""; int reading = Writing.Reading(paragraph); // a line takes its direction from the whole paragraph
+            if (paragraph.AsSpan().IndexOfAnyExceptInRange('\0', '\u02ff') >= 0 && (Writing.Needed(paragraph) || paragraph.AsSpan().IndexOfAnyInRange('\u2e80', '\uffef') >= 0))
+            {
+                // Writing without spaces has rules for where a line may end. A piece that is too long by itself is cut anywhere.
+                int from = 0, last = 0; bool Fits(int to) => Measure(paragraph.AsSpan(from, to - from).TrimEnd(), size, font) <= width;
+                foreach (int at in Writing.Breaks(paragraph).Append(paragraph.Length))
+                {
+                    if (!Fits(at) && last > from) { list.Add((paragraph[from..last].TrimEnd(), reading)); from = last; }
+                    while (!Fits(at)) { int to = from + 1; while (to < at && Fits(to + 1)) ++to; if (to < at && char.IsLowSurrogate(paragraph[to])) ++to; if (to >= at) break; list.Add((paragraph[from..to], reading)); from = to; }
+                    last = at;
+                }
+                list.Add((paragraph[from..].TrimEnd(), reading)); continue;
+            }
             foreach (var word in paragraph.Split(' '))
             {
                 var next = line == "" ? word : line + " " + word;
-                if (line != "" && Measure(next, size, font) > width) { list.Add(line); line = word; } else line = next;
+                if (line != "" && Measure(next, size, font) > width) { list.Add((line, reading)); line = word; } else line = next;
             }
-            list.Add(line);
+            list.Add((line, reading));
         }
         return wrapped[key] = [.. list];
     }
@@ -373,9 +393,9 @@ public static unsafe class Ui
     public static float Paragraph(string text, Rect r, float size, Color? color = null, Align align = Align.Left, Font? font = null, float leading = 1.45f)
     {
         float y = r.Y;
-        foreach (var line in Wrap(text, r.W, size, font))
+        foreach (var (line, reading) in Wrap(text, r.W, size, font))
         {
-            Text(line, align == Align.Left ? r.X : align == Align.Center ? r.X + r.W / 2 : r.Right, y, size, color, align, font);
+            Text(line, align == Align.Left ? r.X : align == Align.Center ? r.X + r.W / 2 : r.Right, y, size, color, align, font, 0, reading);
             y += size * leading;
         }
         return y - r.Y;
@@ -387,9 +407,10 @@ public static unsafe class Ui
     public static void Icon(string name, Rect r, float size, Color? color = null)
     {
         icons ??= File.ReadLines(Path.Combine(App.EngineRoot, "fonts", "lucide.txt")).Select(l => l.Split(' ')).ToDictionary(p => p[0], p => int.Parse(p[1], NumberStyles.HexNumber));
+        if (way < 0 && (name.Contains("left") || name.Contains("right"))) { var other = name.Contains("left") ? name.Replace("left", "right") : name.Replace("right", "left"); if (icons.ContainsKey(other)) name = other; } // arrows point the way the layout runs
         if (!icons.TryGetValue(name, out int code)) code = icons["circle"];
         float px = size * scale;
-        var g = Glyph(Font.Icons.Id, px, code);
+        var g = Glyph(Font.Icons, px, code);
         var c = (color ?? Theme.Text).Raw;
         var at = Px(r);
         var q = new AraQuad { rect = new(MathF.Round(at.X + (at.Z - g.w) / 2), MathF.Round(at.Y + (at.W - g.h) / 2), g.w, g.h), color = c, color2 = c, uv = g.uv, kind = 2, texture = g.texture };
@@ -406,9 +427,9 @@ public static unsafe class Ui
     static int hotCursor, shownCursor;
     static bool inPopup;
     /// <summary>Pointer position in interface units.</summary>
-    public static Vector2 Mouse => (Hand - origin) / scale;
+    public static Vector2 Mouse { get { var p = (Hand - origin) / scale; return new((p.X - edge) * way, p.Y); } }
     static Vector2 Hand => onCanvas ? pointed ?? new(-1e6f) : Input.Mouse;
-    public static Vector2 MouseDelta => Input.MouseDelta / scale;
+    public static Vector2 MouseDelta => new Vector2(Input.MouseDelta.X * way, Input.MouseDelta.Y) / scale;
     static uint Hash(uint seed, ReadOnlySpan<char> s) { foreach (char c in s) seed = (seed ^ c) * 16777619; return seed == 0 ? 1 : seed; }
     /// <summary>A stable number for a control. Text after ## is not shown but makes it unique.</summary>
     public static uint Id(ReadOnlySpan<char> label)
@@ -426,6 +447,8 @@ public static unsafe class Ui
     /// <summary>Give the controls inside their own names, for repeated rows.</summary>
     public static Popper Group(object key) { seeds.Add(Hash(seeds[^1] ^ 2166136261, key.ToString())); return new(2, 0); }
     static ReadOnlySpan<char> Shown(string label) { int i = label.IndexOf("##", StringComparison.Ordinal); return i < 0 ? label : label.AsSpan(0, i); }
+    /// <summary>What a control says: its label in the player's language, when the language has it.</summary>
+    static ReadOnlySpan<char> Caption(string label) { var shown = Shown(label); return shown.IsEmpty ? shown : Language.Quiet(shown); }
     static bool Blocked(Vector2 p) { if (inPopup) return false; foreach (var b in lastBlockers) if (p.X >= b.X && p.Y >= b.Y && p.X < b.Z && p.Y < b.W) return true; return false; }
     /// <summary>Is the pointer over this, and nothing in front of it?</summary>
     public static bool Over(Rect r) { var p = Hand; return (onCanvas || !App.Captured) && r.Contains(Mouse) && p.X >= clip.X && p.Y >= clip.Y && p.X < clip.Z && p.Y < clip.W && (onCanvas || !Blocked(p)); }
@@ -443,7 +466,7 @@ public static unsafe class Ui
     {
         if (Sought != null && !onCanvas && names.TryGetValue(id, out var name))
         {
-            offered.Add(name); if (SoughtAt == null && name.Equals(Sought, StringComparison.OrdinalIgnoreCase)) SoughtAt = r.Center * scale + origin;
+            offered.Add(name); if (SoughtAt == null && name.Equals(Sought, StringComparison.OrdinalIgnoreCase)) SoughtAt = Px(r.Center);
         }
         bool over = Over(r), free = active == 0 || active == id;
         if (over && free) hotNow = id;
@@ -485,7 +508,7 @@ public static unsafe class Ui
         else if (Input.Pressed(Key.Right) || Input.Pressed(Pad.Right)) d.X = 1;
         else if (Input.Pressed(Key.Left) || Input.Pressed(Pad.Left)) d.X = -1;
         if (d != default || confirm) { if (!byKeys && reachableLast.Count > 0 && !reachableLast.Exists(x => x.id == focus)) { focus = reachableLast[0].id; byKeys = true; if (!confirm) return; } byKeys = true; }
-        if (d == default || reachableLast.Count == 0) return;
+        d.X *= way; if (d == default || reachableLast.Count == 0) return;
         int now = reachableLast.FindIndex(x => x.id == focus);
         var from = now < 0 ? new Vector2(0, 0) : reachableLast[now].r.Center;
         float best = float.MaxValue; uint pick = focus;
@@ -518,7 +541,7 @@ public static unsafe class Ui
         else { Box(body, Color.Mix(t.Fill, t.Hover, a.Warm), t.Radius); }
         if (a.Focused) Outline(body.Shrink(-3), t.Accent, 2, t.Radius + 3);
         var c = !enabled ? t.Faint : strong ? t.OnAccent : t.Text;
-        var text = Shown(label);
+        var text = Caption(label);
         var inner = body.Shrink(t.Pad * .6f, 0);
         if (icon != null)
         {
@@ -537,7 +560,7 @@ public static unsafe class Ui
         if (a.Clicked) value = !value;
         float k = Follow(id + 1, value ? 1 : 0, 20), h = MathF.Min(r.H * .62f, t.Size * 1.25f);
         var s = new Rect(r.Right - h * 1.8f, r.Y + (r.H - h) / 2, h * 1.8f, h);
-        Text(Shown(label), new Rect(r.X, r.Y, r.W - s.W - 8, r.H), t.Size, t.Text);
+        Text(Caption(label), new Rect(r.X, r.Y, r.W - s.W - 8, r.H), t.Size, t.Text);
         Box(s, Color.Mix(Color.Mix(t.Track, t.Hover, a.Warm), t.Accent, k), h / 2);
         if (a.Focused) Outline(s.Shrink(-3), t.Accent, 2, h);
         Circle(new(s.X + h / 2 + (s.W - h) * k, s.Center.Y), h * .36f, Color.Mix(t.Text, t.OnAccent, k));
@@ -546,12 +569,12 @@ public static unsafe class Ui
     public static bool Slider(Rect r, string label, ref float value, float min, float max, string format = "0.##")
     {
         var t = Theme; var id = Id(label); float old = value;
-        var text = Shown(label);
+        var text = Caption(label);
         if (!text.IsEmpty) { var head = r.CutTop(r.H * .5f); Text(text, head, t.Size * .9f, t.Text); Text(Plain(value, format), head, t.Size * .9f, t.Dim, Align.Right); }
         var a = Press(id, r);
         float bar = 6, y = r.Y + r.H / 2;
         if (a.Held) value = min + (max - min) * Maths.Clamp01((Mouse.X - r.X - 10) / (r.W - 20));
-        if (a.Focused) value = Math.Clamp(value + (max - min) * .01f * ((Input.Down(Key.Right) || Input.Down(Pad.Right) ? 1 : 0) - (Input.Down(Key.Left) || Input.Down(Pad.Left) ? 1 : 0)), min, max);
+        if (a.Focused) value = Math.Clamp(value + (max - min) * .01f * way * ((Input.Down(Key.Right) || Input.Down(Pad.Right) ? 1 : 0) - (Input.Down(Key.Left) || Input.Down(Pad.Left) ? 1 : 0)), min, max);
         float k = Maths.Unlerp(min, max, value), x = r.X + 10 + (r.W - 20) * k;
         Box(new Rect(r.X, y - bar / 2, r.W, bar), t.Track, bar / 2);
         Box(new Rect(r.X, y - bar / 2, x - r.X, bar), t.Accent, bar / 2);
@@ -565,7 +588,7 @@ public static unsafe class Ui
         var a = Press(id, r);
         Box(r, Color.Mix(t.Fill, t.Hover, a.Warm), t.Radius);
         if (a.Focused) Outline(r.Shrink(-3), t.Accent, 2, t.Radius + 3);
-        Text(index >= 0 && index < options.Count ? options[index] : "", new Rect(r.X + t.Pad * .6f, r.Y, r.W - t.Pad * .6f - t.Size * 1.4f, r.H), t.Size, t.Text);
+        Text(index >= 0 && index < options.Count ? Caption(options[index]) : "", new Rect(r.X + t.Pad * .6f, r.Y, r.W - t.Pad * .6f - t.Size * 1.4f, r.H), t.Size, t.Text);
         Icon("chevron-down", new(r.Right - t.Size * 1.4f, r.Y, t.Size, r.H), t.Size * .9f, t.Dim);
         uint Option(int i) => Hash(id, "option " + i);
         if (a.Clicked) { Open(id); if (IsOpen(id)) focus = Option(Math.Max(0, index)); }
@@ -585,7 +608,7 @@ public static unsafe class Ui
                     if ((line.Bottom < area.Y || line.Y > area.Bottom) && !Navigation) continue;
                     var o = Press(Option(i), line); if (o.Focused) Reveal("options", i * row, row, area.H);
                     if (o.Warm > 0 || i == chosen) Box(line, i == chosen ? t.Accent.Fade(.22f) : t.Hover.Fade(o.Warm), t.Radius * .6f);
-                    Text(options[i], line.Shrink(t.Pad * .5f, 0), t.Size, t.Text);
+                    Text(Caption(options[i]), line.Shrink(t.Pad * .5f, 0), t.Size, t.Text);
                     if (o.Clicked) { picked[id] = i; }
                 }
             });
@@ -608,13 +631,13 @@ public static unsafe class Ui
         shownOpen = true;
         r.X = Math.Clamp(r.X, 4, MathF.Max(4, Width - r.W - 4)); r.Y = Math.Clamp(r.Y, 4, MathF.Max(4, Height - r.H - 4));
         int above = Math.Max(layer, 2); // a list in a pause menu lies on the menu
-        var (o, s, u, c) = (origin, size, scale, new Vector4(origin.X, origin.Y, origin.X + size.X * scale, origin.Y + size.Y * scale));
+        var turn = (way, edge); var (o, s, u, c) = (origin, size, scale, new Vector4(origin.X, origin.Y, origin.X + size.X * scale, origin.Y + size.Y * scale));
         uint seed = seeds[^1]; var theme = Theme;
         var px = Px(r);
         blockers.Add(new(px.X, px.Y, px.X + px.Z, px.Y + px.W));
         popups.Add(() =>
         {
-            (origin, size, scale, clip) = (o, s, u, c);
+            (origin, size, scale, clip) = (o, s, u, c); (way, edge) = turn;
             var old = Theme; Theme = theme;
             layer = above; seeds.Add(seed); inPopup = true;
             if (frame) { Shadow(r.Shift(0, 6), Color.Black.Fade(.5f), 24, Theme.Radius); Box(r, Theme.Panel with { A = 1 }, Theme.Radius); Outline(r, Theme.Line, 1, Theme.Radius); }
@@ -685,44 +708,61 @@ public static unsafe class Ui
         if (!on && (a.Pressed || a.Clicked)) { Edit(id, value); on = true; }
         if (frame) { Box(r, on ? t.Fill.Fade(.6f) : Color.Mix(t.Fill, t.Hover, a.Warm), t.Radius); if (on) Outline(r, t.Accent, 1.5f, t.Radius); }
         var inner = r.Shrink(t.Pad * .5f, 0);
-        if (!on) { if (value == "") Text(hint, inner, t.Size, t.Faint, font: font); else Text(value, inner, t.Size, t.Text, font: font); return false; }
+        using var straight = AsIs(inner); // from here on x runs from left to right, and the text itself says where it starts
+        if (!on) { var shown = value == "" ? hint : value; Text(shown, inner, t.Size, value == "" ? t.Faint : t.Text, FromRight(shown) ? Align.Right : Align.Left, font); return false; }
 
         bool changed = Type(inner, a, t.Size, font);
-        Clip(inner);
-        float x0 = inner.X - textScroll;
-        int lo = Math.Min(caret, anchor), hi = Math.Max(caret, anchor);
-        float at = Measure(text.AsSpan(0, caret), t.Size, font);
-        if (at - textScroll > inner.W - 2) textScroll = at - inner.W + 2; else if (at < textScroll) textScroll = at;
-        if (hi > lo) { float l = Measure(text.AsSpan(0, lo), t.Size, font), w = Measure(text.AsSpan(0, hi), t.Size, font); Box(new Rect(x0 + l, r.Center.Y - t.Size * .68f, w - l, t.Size * 1.36f), t.Accent.Fade(.35f), 2); }
-        if (text == "") Text(hint, inner, t.Size, t.Faint, font: font);
-        Text(text, x0, r.Y + (r.H - t.Size * 1.25f) / 2, t.Size, t.Text, Align.Left, font);
-        if ((time - caretMoved) % 1.06 < .53) Box(new Rect(x0 + at, r.Center.Y - t.Size * .62f, MathF.Max(1, 1.5f), t.Size * 1.24f), t.Text);
-        new Popper(0, 0).Dispose();
+        using var clipped = Clip(inner);
+        // What an input method is still working on stands in the text with a line under it.
+        var full = Input.Composing == "" ? text : text.Insert(caret, Input.Composing); int at = caret + Input.Composing.Length;
+        var line = Lay(full, t.Size, font); float wide = line.Width / scale, here = line.Caret(at) / scale, from = FromRight(full) ? wide - here : here;
+        if (from - textScroll > inner.W - 2) textScroll = from - inner.W + 2; else if (from < textScroll) textScroll = from;
+        float x0 = Start(inner, line, full), mid = r.Center.Y;
+        if (Input.Composing != "") foreach (var (l, w) in line.Marked(caret, at)) Box(new Rect(x0 + l / scale, mid + t.Size * .6f, w / scale, 1.5f), t.Accent);
+        else if (caret != anchor) foreach (var (l, w) in line.Marked(Math.Min(caret, anchor), Math.Max(caret, anchor))) Box(new Rect(x0 + l / scale, mid - t.Size * .68f, w / scale, t.Size * 1.36f), t.Accent.Fade(.35f), 2);
+        if (full == "") Text(hint, inner, t.Size, t.Faint, FromRight(hint) ? Align.Right : Align.Left, font);
+        Text(full, x0, r.Y + (r.H - t.Size * 1.25f) / 2, t.Size, t.Text, Align.Left, font);
+        var bar = new Rect(x0 + here - (FromRight(full) ? 1.5f : 0), mid - t.Size * .62f, 1.5f, t.Size * 1.24f);
+        if ((time - caretMoved) % 1.06 < .53) Box(bar, t.Text);
+        if (!App.Headless) Native.ara_type_at(Px(bar));
         if (cancel) { editing = 0; cancel = false; return false; }
         if (commit) { editing = 0; commit = false; bool different = value != text; value = text; return different || live; }
         if (live && changed) { value = text; return true; }
         return false;
     }
+    /// <summary>Does a text in a field start on the right? Its letters decide, and without any the layout does.</summary>
+    static bool FromRight(string s) => Writing.Backwards(s) ? Writing.Reading(s) == 2 : (turns.Count > 0 ? turns[0].way : way) < 0 && !s.Any(char.IsLetter);
+    static float Start(Rect inner, Writing line, string s) => FromRight(s) ? inner.Right - line.Width / scale + textScroll : inner.X - textScroll;
+    /// <summary>Where every letter of a line stands.</summary>
+    static Writing Lay(string s, float size, Font? font)
+    {
+        var f = font ?? Theme.Font; float px = size * scale;
+        return Writing.Needed(s) ? Writing.Of(s, f, px) : Writing.Plain(s, (before, rune) => (before != 0 ? Native.ara_kerning(f.Id, px, (uint)before, (uint)rune) : 0, Glyph(f, px, rune).advance));
+    }
     static double caretMoved;
     static bool Type(Rect inner, Act a, float size, Font? font)
     {
-        bool changed = false; int before = caret;
-        int At(float x) { float w = 0; for (int i = 0; i < text.Length; ++i) { float g = Measure(text.AsSpan(i, 1), size, font); if (x < w + g / 2) return i; w += g; } return text.Length; }
-        if (a.Pressed) { caret = At(Mouse.X - inner.X + textScroll); if (!Input.Down(Key.LeftShift)) anchor = caret; }
-        else if (a.Held) caret = At(Mouse.X - inner.X + textScroll);
+        bool changed = false; int before = caret; var line = Lay(text, size, font); float x0 = Start(inner, line, text);
+        int At(float x) => line.Hit((x - x0) * scale);
+        if (a.Pressed) { caret = At(Mouse.X); if (!Input.Down(Key.LeftShift)) anchor = caret; }
+        else if (a.Held) caret = At(Mouse.X);
         if (a.Double) { anchor = 0; caret = text.Length; }
         caret = Math.Clamp(caret, 0, text.Length); anchor = Math.Clamp(anchor, 0, text.Length);
         bool shift = Input.Down(Key.LeftShift) || Input.Down(Key.RightShift);
-        int Word(int from, int step) { int i = from + step; while (i > 0 && i < text.Length && !(char.IsLetterOrDigit(text[step < 0 ? i : i - 1]) ^ true) == (step < 0 ? char.IsLetterOrDigit(text[i - 1]) : char.IsLetterOrDigit(text[i])) && char.IsLetterOrDigit(text[Math.Clamp(step < 0 ? i - 1 : i, 0, text.Length - 1)])) i += step; return Math.Clamp(i, 0, text.Length); }
+        int Word(int from, int step) { int i = from; if (step < 0) { while (i > 0 && !char.IsLetterOrDigit(text[i - 1])) --i; while (i > 0 && char.IsLetterOrDigit(text[i - 1])) --i; } else { while (i < text.Length && char.IsLetterOrDigit(text[i])) ++i; while (i < text.Length && !char.IsLetterOrDigit(text[i])) ++i; } return i; }
         void Go(int to) { caret = Math.Clamp(to, 0, text.Length); if (!shift) anchor = caret; }
         void Cut() { int lo = Math.Min(caret, anchor), hi = Math.Max(caret, anchor); text = text.Remove(lo, hi - lo); caret = anchor = lo; changed = true; }
         void Insert(string s) { if (caret != anchor) Cut(); s = s.Replace("\r", "").Replace("\n", " "); text = text.Insert(caret, s); caret = anchor = caret + s.Length; changed = true; }
-        if (Repeats(Key.Left)) Go(caret != anchor && !shift ? Math.Min(caret, anchor) : Control ? Word(caret, -1) : caret - 1);
-        if (Repeats(Key.Right)) Go(caret != anchor && !shift ? Math.Max(caret, anchor) : Control ? Word(caret, 1) : caret + 1);
+        // Forward in the text is to the left where it runs from right to left.
+        void Arrow(int step) => Go(caret != anchor && !shift ? step < 0 ? Math.Min(caret, anchor) : Math.Max(caret, anchor) : Control ? Word(caret, step) : line.Step(caret, step));
+        if (Input.Composing != "") return false; // these keys belong to the input method
+        if (Repeats(Key.Left)) Arrow(line.Right ? 1 : -1);
+        if (Repeats(Key.Right)) Arrow(line.Right ? -1 : 1);
         if (Input.Pressed(Key.Home)) Go(0);
         if (Input.Pressed(Key.End)) Go(text.Length);
-        if (Repeats(Key.Backspace)) { if (caret == anchor) anchor = Control ? Word(caret, -1) : Math.Max(0, caret - 1); Cut(); }
-        if (Repeats(Key.Delete)) { if (caret == anchor) anchor = Math.Min(text.Length, caret + 1); Cut(); }
+        // Backspace takes a mark off its letter, Delete takes the letter with its marks.
+        if (Repeats(Key.Backspace)) { if (caret == anchor) anchor = Control ? Word(caret, -1) : Math.Max(0, caret - (caret > 1 && char.IsLowSurrogate(text[caret - 1]) ? 2 : 1)); Cut(); }
+        if (Repeats(Key.Delete)) { if (caret == anchor) anchor = Math.Clamp(changed ? caret + 1 : line.Step(caret, 1), caret, text.Length); Cut(); }
         if (Control)
         {
             if (Input.Pressed(Key.A)) { anchor = 0; caret = text.Length; }

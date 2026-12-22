@@ -38,7 +38,8 @@ namespace Ara;
     public uint mouse_buttons;
     public uint mouse_taps;
     public AraPad4 pads;
-    public fixed byte text[64];
+    public fixed byte text[256];
+    public fixed byte composing[128];
     public int width;
     public int height;
     public int focused;
@@ -374,6 +375,17 @@ namespace Ara;
     public uint texture;
 }
 
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraLetter
+{
+    public uint font;
+    public int glyph;
+    public float x;
+    public float y;
+    public float advance;
+    public int start;
+    public int right;
+}
+
 [StructLayout(LayoutKind.Sequential)] internal unsafe struct AraModelInfo
 {
     public int nodes;
@@ -631,6 +643,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_viewport(int x, int y, int width, int height);
     [DllImport(Library)] public static extern void ara_title([MarshalAs(UnmanagedType.LPUTF8Str)] string title);
     [DllImport(Library)] public static extern void ara_cursor(int captured, int visible);
+    [DllImport(Library)] public static extern void ara_type_at(Vector4 rect);
     [DllImport(Library)] public static extern void ara_cursor_shape(int shape);
     [DllImport(Library)] public static extern byte* ara_clipboard();
     [DllImport(Library)] public static extern void ara_clipboard_set([MarshalAs(UnmanagedType.LPUTF8Str)] string text);
@@ -715,8 +728,12 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_canvas(uint texture, Vector4 clear, AraQuad* quads, int count);
     [DllImport(Library)] public static extern uint ara_font_load([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
     [DllImport(Library)] public static extern int ara_glyph(uint font, float size, uint codepoint, AraGlyph* @out);
+    [DllImport(Library)] public static extern int ara_font_has(uint font, uint codepoint);
     [DllImport(Library)] public static extern void ara_font_metrics(uint font, float size, float* ascent, float* descent, float* line);
     [DllImport(Library)] public static extern float ara_kerning(uint font, float size, uint left, uint right);
+    [DllImport(Library)] public static extern int ara_shape(uint* text, int count, uint* fonts, float size, int direction, uint language, AraLetter* @out, int capacity, int* right);
+    [DllImport(Library)] public static extern int ara_bidi(uint* text, int count, int direction, byte* @out);
+    [DllImport(Library)] public static extern void ara_breaks(uint* text, int count, byte* @out);
     [DllImport(Library)] public static extern int ara_model_parse([MarshalAs(UnmanagedType.LPUTF8Str)] string path, float scale, uint flags);
     [DllImport(Library)] public static extern int ara_model_picture([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int side, byte* rgba);
     [DllImport(Library)] public static extern int ara_model_commit(int model);

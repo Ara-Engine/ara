@@ -47,6 +47,7 @@ void init_ui() {
 }
 
 void clear_ui() {quads.clear();}
+const wi::vector<uint8_t>* font_data(uint32_t font) {return font && font<=fonts.size()?&fonts[font-1]->data:nullptr;}
 
 static void upload_pages(CommandList cmd) {
     auto* device=GetDevice();
@@ -139,14 +140,11 @@ static const AraGlyph* find_glyph(uint32_t font,float size,uint32_t code) {
     auto it=glyphs.find(key);
     if (it!=glyphs.end()) return &it->second;
     auto& f=*fonts[font-1];
-    int index=stbtt_FindGlyphIndex(&f.info,int(code));
-    // Characters outside this font come from the first one that has them.
-    const Font* source=&f;
-    if (!index && code>32) for (auto& other:fonts) if (int n=stbtt_FindGlyphIndex(&other->info,int(code))) {source=other.get();index=n;break;}
-    float scale=stbtt_ScaleForMappingEmToPixels(&source->info,px*.25f);
+    int index=code&0x80000000u?int(code&0x7fffffffu):stbtt_FindGlyphIndex(&f.info,int(code));
+    float scale=stbtt_ScaleForMappingEmToPixels(&f.info,px*.25f);
     int advance,bearing,x0,y0,x1,y1;
-    stbtt_GetGlyphHMetrics(&source->info,index,&advance,&bearing);
-    stbtt_GetGlyphBitmapBox(&source->info,index,scale,scale,&x0,&y0,&x1,&y1);
+    stbtt_GetGlyphHMetrics(&f.info,index,&advance,&bearing);
+    stbtt_GetGlyphBitmapBox(&f.info,index,scale,scale,&x0,&y0,&x1,&y1);
     AraGlyph g{};
     g.advance=advance*scale;
     int w=x1-x0,h=y1-y0;
@@ -158,7 +156,7 @@ static const AraGlyph* find_glyph(uint32_t font,float size,uint32_t code) {
             page=pages.back().get();
             page->pixels.assign(page_size*page_size,0);
         }
-        stbtt_MakeGlyphBitmap(&source->info,&page->pixels[size_t(page->y)*page_size+page->x],w,h,page_size,scale,scale,index);
+        stbtt_MakeGlyphBitmap(&f.info,&page->pixels[size_t(page->y)*page_size+page->x],w,h,page_size,scale,scale,index);
         g.x=float(x0);g.y=float(y0);g.w=float(w);g.h=float(h);
         g.uv={float(page->x)/page_size,float(page->y)/page_size,float(page->x+w)/page_size,float(page->y+h)/page_size};
         g.texture=glyph_bit|uint32_t(pages.size()-1);
@@ -194,6 +192,8 @@ ARA int ara_glyph(uint32_t font,float size,uint32_t code,AraGlyph* out) {
     *out=*g;
     return 1;
 }
+
+ARA int ara_font_has(uint32_t font,uint32_t code) {return font && font<=fonts.size() && stbtt_FindGlyphIndex(&fonts[font-1]->info,int(code))!=0;}
 
 ARA void ara_font_metrics(uint32_t font,float size,float* ascent,float* descent,float* line) {
     *ascent=size;*descent=0;*line=size*1.2f;

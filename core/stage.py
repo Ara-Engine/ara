@@ -681,7 +681,9 @@ def run(sdk, engine):
             publish(engine/"assets"/folder/p.name, p.read_bytes())
     for p in (here/"shaders/surfaces/previews").glob("*.png"):
         publish(engine/"assets/surfaces"/p.name, p.read_bytes())
-    for p in (here/"fonts").glob("*"):
+    for p in (here/"fonts").glob("*.*"):
         publish(engine/"fonts"/p.name, p.read_bytes())
+    import letters
+    letters.run(engine)
     if changed:
         print(f"  staged {changed} shader files")

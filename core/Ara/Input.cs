@@ -34,6 +34,8 @@ public static unsafe class Input
     public static Vector2 Wheel { get; private set; }
     /// <summary>Characters typed this frame.</summary>
     public static string Typed { get; private set; } = "";
+    /// <summary>What an input method for Chinese, Japanese or Korean is still working on. It becomes Typed once the player accepts it.</summary>
+    public static string Composing { get; private set; } = "";
     public static bool Focused { get; private set; } = true;
     /// <summary>True while an interface element uses the mouse, so the game should not.</summary>
     public static bool MouseTaken { get; internal set; }
@@ -132,7 +134,7 @@ public static unsafe class Input
         }
         if (!App.Headless) Mouse = s->mouse; // a capture's script moves it
         MouseDelta = s->mouse_delta; Wheel = s->wheel;
-        Typed = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->text) ?? "";
+        Typed = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->text) ?? ""; Composing = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->composing) ?? "";
         Focused = s->focused != 0;
         if (MouseDelta != default || frameTaps.Any(t => t > 0)) UsingPad = false;
         for (int i = 0; i < 4; ++i)
