@@ -9,6 +9,7 @@
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollidePointResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/CollisionDispatch.h>
 #include <Jolt/Physics/Collision/EstimateCollisionResponse.h>
@@ -692,6 +693,110 @@ ARA int ara_overlap(const AraShape* shape,vec3 position,quat rotation,uint32_t m
         if (n==max) break;
         BodyLockRead lock(physics->GetBodyLockInterface(),h->mBodyID2);
         if (lock.Succeeded()) value[n++]=hit_of(lock.GetBody(),h->mSubShapeID2,RVec3(h->mContactPointOn2),-h->mPenetrationAxis.NormalizedOr(Vec3::sAxisY()),h->mPenetrationDepth);
+    }
+    return n;
+}
+
+// ---- for liquids, see fluid.cpp
+struct StillFilter final : ObjectLayerFilter {
+    uint32_t mask;
+    explicit StillFilter(uint32_t m):mask(m) {}
+    bool ShouldCollide(ObjectLayer l) const override {return !pairs[l].moving && (mask>>pairs[l].layer&1);}
+};
+struct MovingFilter final : ObjectLayerFilter {
+    uint32_t mask;
+    explicit MovingFilter(uint32_t m):mask(m) {}
+    bool ShouldCollide(ObjectLayer l) const override {return pairs[l].moving && (mask>>pairs[l].layer&1);}
+};
+ARA float ara_body_volume(uint32_t body,vec3* min,vec3* max) {
+    BodyLockRead lock(physics->GetBodyLockInterface(),body_id(body));
+    if (!lock.Succeeded()) return 0;
+    const auto box=lock.GetBody().GetWorldSpaceBounds();
+    *min=out(box.mMin);*max=out(box.mMax);
+    const float v=lock.GetBody().GetShape()->GetVolume();
+    return v>0?v:box.GetVolume()*.5f;
+}
+ARA int ara_solid_key(vec3 min,vec3 max,uint32_t mask) {
+    AllHitCollisionCollector<CollideShapeBodyCollector> all;
+    physics->GetBroadPhaseQuery().CollideAABox(AABox(jv(min),jv(max)),all,SpecifiedBroadPhaseLayerFilter(BroadPhaseLayer(0)),StillFilter(mask));
+    uint32_t key=0;
+    for (auto& id:all.mHits) key+=id_of(id)*2654435761u;
+    return int(key);
+}
+ARA void ara_solid_field(vec3 origin,float cell,int nx,int ny,int nz,uint32_t mask,uint8_t* away) {
+    constexpr int side=8;
+    constexpr float reach=3.9f;
+    const StillFilter still(mask);
+    const SolidFilter solid(0);
+    wi::jobsystem::context work;
+    wi::jobsystem::Dispatch(work,uint32_t((nz+side-1)/side*((ny+side-1)/side)),1,[&](wi::jobsystem::JobArgs args) {
+        const int z0=int(args.jobIndex)/((ny+side-1)/side)*side,y0=int(args.jobIndex)%((ny+side-1)/side)*side;
+        const SphereShape ball(reach*cell);
+        ball.SetEmbedded();
+        auto& query=physics->GetNarrowPhaseQueryNoLock();
+        for (int x0=0;x0<nx;x0+=side) {
+            const Vec3 low=jv(origin)+Vec3(float(x0),float(y0),float(z0))*cell;
+            AnyHitCollisionCollector<CollideShapeBodyCollector> any;
+            AABox box(low,low+Vec3::sReplicate(side*cell));
+            box.ExpandBy(Vec3::sReplicate(reach*cell));
+            physics->GetBroadPhaseQuery().CollideAABox(box,any,SpecifiedBroadPhaseLayerFilter(BroadPhaseLayer(0)),still);
+            const bool near=any.HadHit();
+            for (int z=z0;z<std::min(z0+side,nz);++z) for (int y=y0;y<std::min(y0+side,ny);++y) for (int x=x0;x<std::min(x0+side,nx);++x) {
+                float far=reach;
+                if (near) {
+                    const RVec3 at(jv(origin)+Vec3(x+.5f,y+.5f,z+.5f)*cell);
+                    ClosestHitCollisionCollector<CollideShapeCollector> hit; // the deepest one
+                    CollideShapeSettings s;
+                    s.mBackFaceMode=EBackFaceMode::CollideWithBackFaces;
+                    query.CollideShape(&ball,Vec3::sOne(),RMat44::sTranslation(at),s,at,hit,SpecifiedBroadPhaseLayerFilter(BroadPhaseLayer(0)),still,solid);
+                    if (hit.HadHit()) {
+                        far=reach-hit.mHit.mPenetrationDepth/cell;
+                        AnyHitCollisionCollector<CollidePointCollector> inside;
+                        if (far>0) query.CollidePoint(at,inside,SpecifiedBroadPhaseLayerFilter(BroadPhaseLayer(0)),still,solid);
+                        if (inside.HadHit()) far=-far;
+                    }
+                }
+                away[(size_t(z)*size_t(ny)+size_t(y))*size_t(nx)+size_t(x)]=uint8_t(std::clamp(far*32+128,0.f,255.f));
+            }
+        }
+    });
+    wi::jobsystem::Wait(work);
+}
+ARA int ara_blockers(vec3 min,vec3 max,uint32_t mask,AraBlocker* value,int most) {
+    AllHitCollisionCollector<CollideShapeBodyCollector> all;
+    const AABox box(jv(min),jv(max));
+    physics->GetBroadPhaseQuery().CollideAABox(box,all,SpecifiedBroadPhaseLayerFilter(BroadPhaseLayer(1)),MovingFilter(mask));
+    std::sort(all.mHits.begin(),all.mHits.end());
+    int n=0;
+    for (auto& id:all.mHits) {
+        BodyLockRead lock(physics->GetBodyLockInterface(),id);
+        if (!lock.Succeeded() || lock.GetBody().IsSensor()) continue;
+        auto& body=lock.GetBody();
+        AllHitCollisionCollector<TransformedShapeCollector> parts;
+        body.GetTransformedShape().CollectTransformedShapes(box,parts);
+        for (auto& p:parts.mHits) {
+            if (n==most) return n;
+            auto& o=value[n++];
+            o={};
+            const Vec3 at(p.mShapePositionCOM);
+            o.at=out(at);o.turn=out(p.mShapeRotation);
+            const Vec3 scale=p.GetShapeScale().Abs();
+            if (p.mShape->GetSubType()==EShapeSubType::Sphere) o.radius=static_cast<const SphereShape*>(p.mShape.GetPtr())->GetRadius()*scale.GetX();
+            else if (p.mShape->GetSubType()==EShapeSubType::Capsule) {
+                auto* c=static_cast<const CapsuleShape*>(p.mShape.GetPtr());
+                o.kind=2;o.radius=c->GetRadius()*scale.GetX();o.half={0,c->GetHalfHeightOfCylinder()*scale.GetX(),0};
+            } else {
+                auto bounds=p.mShape->GetLocalBounds();
+                auto half=bounds.GetExtent()*scale;
+                const bool round=p.mShape->GetSubType()==EShapeSubType::Cylinder;
+                o.kind=1;o.radius=round?half.GetX()*.6f:0;
+                if (round) half=Vec3::sMax(half-Vec3::sReplicate(o.radius),Vec3::sReplicate(.01f));
+                o.half=out(half);
+                o.at=out(at+p.mShapeRotation*(bounds.GetCenter()*p.GetShapeScale()));
+            }
+            o.speed=out(body.GetPointVelocity(RVec3(jv(o.at))));
+            o.spin=out(body.GetAngularVelocity());
+        }
     }
     return n;
 }

@@ -458,6 +458,35 @@ ARA void ara_instance_sway(uint64_t instance,float seconds,vec3 wind); // let th
 struct AraBone {vec3 min,max; int points;}; // what a bone moves, in its own space
 ARA int ara_model_bones(int model,AraBone* out,int max);
 
+// ---- liquids: water that pours, splashes and fills what it runs into. See fluid.cpp
+struct AraPool {
+    vec3 origin; float cell;    // the lowest corner of its box, and metres per cell of the grid
+    int nx,ny,nz;               // cells
+    int room;                   // drops at most. The oldest make way for new ones
+    vec3 gravity;               // m/s²
+    float thick;                // 0 water, 1 honey
+    vec4 color;                 // what comes back out of it
+    vec3 loss;                  // how fast red, green and blue get lost in it, per metre
+    float glow,foam;
+    float crust;                // 0 to 1, how dark a skin it gets where it lies still in the open
+    uint32_t flags;             // 1 open at the sides: what gets there is gone, 2 not drawn
+};
+struct AraBlocker {vec3 at; int kind; quat turn; vec3 half; float radius; vec3 speed; float push; vec3 spin; int spare;}; // something solid that moves. 0 ball, 1 box with round edges, 2 capsule along its y. Or 3, a blast, which pushes everything away at that speed
+struct AraDrop {vec3 at; float foam; vec3 speed; float life;};
+ARA uint32_t ara_pool_create(const AraPool* pool);
+ARA void ara_pools_run(); // do the steps that are due without drawing a picture
+ARA void ara_pool_size(uint32_t pool,int* nx,int* ny,int* nz); // at least 8 and at most 256
+ARA void ara_pool_set(uint32_t pool,const AraPool* set); // all but its size and room
+ARA void ara_pool_remove(uint32_t pool);
+ARA void ara_pool_walls(uint32_t pool,const uint8_t* away); // see ara_solid_field
+ARA void ara_pool_pour(uint32_t pool,const AraDrop* drops,int count); // in metres
+ARA void ara_pool_step(uint32_t pool,const AraBlocker* solids,int count,const vec4* drains,int holes); // the next 1/60 s, with the next picture. drains: middle and radius
+ARA void ara_pool_ahead(float seconds); // how long ago the last step was
+ARA int ara_pool_look(uint32_t pool,vec4* columns); // for every x and z: its top in cells, 0 where it is dry, its bottom, and the speed to the sides in cells per second. A few pictures old
+ARA int ara_solid_key(vec3 min,vec3 max,uint32_t mask); // another number when other things stand there
+ARA void ara_solid_field(vec3 origin,float cell,int nx,int ny,int nz,uint32_t mask,uint8_t* away); // how far the nearest thing that does not move is from each cell: 128 at its surface, 32 more for each cell further away
+ARA int ara_blockers(vec3 min,vec3 max,uint32_t mask,AraBlocker* out,int max_count); // what moves there
+
 // ---- physics
 struct AraShape {
     int kind;               // 0 box, 1 sphere, 2 capsule, 3 cylinder, 4 convex hull, 5 triangles, 6 heightfield, 7 made before by ara_shape_bake, whose number is in mesh
@@ -501,6 +530,7 @@ ARA void ara_body_push(uint32_t body,int mode,vec3 value,vec3 point); // 0 force
 ARA void ara_body_tune(uint32_t body,float friction,float bounce,float drag,float spin_drag,float gravity,float mass);
 ARA void ara_body_motion(uint32_t body,int motion,int layer,uint32_t mask,int enabled);
 ARA float ara_body_mass(uint32_t body,vec3* center,vec3* inverse_inertia);
+ARA float ara_body_volume(uint32_t body,vec3* min,vec3* max); // cubic metres, and the box around it
 ARA int ara_contacts(const AraContact** out);
 ARA int ara_ray(vec3 origin,vec3 direction,float distance,uint32_t mask,uint32_t ignore,AraHit* out);
 ARA int ara_rays(int count,const vec3* origin,const vec3* direction,float distance,uint32_t mask,uint32_t ignore,AraHit* out);

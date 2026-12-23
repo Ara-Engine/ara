@@ -43,7 +43,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
-- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Side RoomPlan Opening Lamps Building Caves Cinema Dialogue DoorKind Door FixtureKind Fixture Face Feet Bone TrackKind Cue Track Film Flashlight Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap Usable VideoOn Video VolumeKind Volume Ask Answer Web Corner WorldMap MapMark Shroud Sight
+- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Side RoomPlan Opening Lamps Building Caves Cinema Dialogue DoorKind Door FixtureKind Fixture Face Feet Bone TrackKind Cue Track Film Flashlight Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language Liquid Spout LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap Usable VideoOn Video VolumeKind Volume Ask Answer Web Corner WorldMap MapMark Shroud Sight
 
 ## App
 
@@ -901,9 +901,9 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 ## Movers
 
-**static class Water** — All the water there is: the sea of World.Weather, every River and every Lake.
+**static class Water** — All the water there is: the sea of World.Weather, every River, Lake and Liquid.
 - `static bool Any`
-- `static Vector3 Flow(float x, float z)` Which way and how fast the water moves at a place, in m/s. Zero outside rivers.
+- `static Vector3 Flow(float x, float z)` Which way and how fast the water moves at a place, in m/s. Zero in still water.
 - `static float Height(float x, float z)` Height of the water at a place, waves included. Below everything where there is none.
 - `static float Over(Vector3 at)` Metres of water above a point, 0 when it is dry. Cheap for points high above the sea.
 - `static void Heights(ReadOnlySpan<Vector3> at, Span<float> height)` Heights at many places at once, which costs about as much as one.
@@ -2292,6 +2292,37 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static void Use(string code)` Speak another language from now on: Language.Use("ar"). The settings menu does this and remembers it.
 - `static string Name(string code)` The language as its speakers write it.
 - `static IEnumerable<string> Missing(string code)` What other languages say and this one does not. A test can demand that this is empty for every language but the first.
+
+**component Liquid** — Water that moves by itself: it pours, splashes, runs downhill, fills what it runs into and carries things away. It lives in a box, whose floor has its middle at the node, and sees everything solid in there: what stands still, what moves and who walks through. Level fills the box at the start, Pour adds more, a Spout pours all the time and Drain lets it out. Other liquids are a matter of Color, Loss, Thick and Glow: see Liquid.Lava and its neighbours. The card does the work, so 100,000 drops cost little. For a sea, a lake or a river that only has to look like one, use those.
+- `Vector3 Size` Metres of the box it lives in: across, up and along.
+- `float Cell` Metres of one cell of its grid. Half the cell gives finer splashes and eight times the drops for the same water.
+- `int Drops` How many drops there are at most. A cell holds eight, and when there would be more, the oldest vanish. 0 for as many as the box holds, up to 400,000.
+- `float Level` Metres of liquid in the box at the start.
+- `bool Open` Runs out at the sides of the box and is gone. Otherwise the box has walls of glass.
+- `Color Color` What comes back out of deep liquid, as seen on a grey day.
+- `Vector3 Loss` How fast red, green and blue get lost in it, per metre. Clear water takes red first.
+- `float Thick` 0 runs like water, .5 like oil, 1 like honey.
+- `float Glow` Shines by itself, for lava and slime.
+- `float Foam` How white it gets where it is torn and thrown.
+- `float Crust` How dark a skin it gets where it lies still in the open, as lava does.
+- `bool Lifts` Lifts and carries whatever dynamic body lies in it. Those with a Floats see to it themselves.
+- `float Litres` Litres in the box, as far as the height over each place tells.
+- `Liquid Lava()` Make it slow and glowing, with a skin that cracks.
+- `Liquid Oil()` Make it black and lazy.
+- `Liquid Slime()` Make it green and thick, with a glow.
+- `Liquid Blood()` Make it red.
+- `Liquid Mud()` Make it brown and heavy.
+- `(float, float, Vector3)? At(float x, float z)` The top and the bottom of the liquid over a place, and which way it runs there in m/s. Nothing where it is dry.
+- `void Pour(Vector3 at, float litres, Vector3 speed = default, float radius = 0.1)` Pour some litres at once. They leave the place with this speed in m/s, from a ball of this radius.
+- `void Fill(Bounds part)` Fill a part of the box, wherever nothing stands.
+- `void Drain(Vector3 at, float radius)` Whatever comes this close to the place is gone. Call it in every tick for as long as the plug is out.
+- `void Push(Vector3 at, float radius, float speed)` Throw everything within a radius away from a place, at up to this speed in m/s. Explosive.Blast does it to every Liquid by itself.
+- `void Look()` Look again at what stands in the box. It does that by itself about once a second when something came or went.
+
+**component Spout** — Pours into the Liquid around it all the time, along the blue axis of its node: a tap, a burst pipe, a spring, a waterfall.
+- `float Litres` Litres per second. A garden hose has half a litre, a fire hose 15, a small waterfall 500.
+- `float Speed` Metres per second at which it comes out.
+- `float Radius` Metres of the opening.
 
 **component LookZone** — A place that looks different: the picture changes as the camera comes in and changes back as it leaves. What is left empty stays as it is outside. 03f; });
 - `float? Exposure` Instead of World.Picture.Exposure.

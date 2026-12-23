@@ -627,7 +627,7 @@ public static unsafe class App
         double Left() => moment < 0 ? Recording.Left + moment : moment - Script; // before the end of a recording
         for (int n = 0; Left() is > 1e-4 and var left && !quit; ++n)
         {
-            bool skip = !Editing && Script > .5 && left > 1 && n % (left > 30 ? 40 : 10) != 0; float dt = Time.Step;
+            bool skip = !Editing && Liquid.All.Count == 0 && Script > .5 && left > 1 && n % (left > 30 ? 40 : 10) != 0; float dt = Time.Step;
             if (left > 5 && watch.Elapsed.TotalSeconds > told && !options.Test) { told += 4; Log.Info($"at {Script:0} s, {left:0} to go"); }
             Net.Pace(dt); dt = Poll(dt); Step(dt, 4, !skip); if (options.Film != null || options.Hear != null) Audio.Render(dt); // nobody hears it, but every sound has to get on
             if (options.Flaws && !skip && Flaws(out var spot) is > 0 and var some) { Log.Warn($"{some} undefined pixels at {Time.Now:0.00} s, the first at {spot.X:0}, {spot.Y:0}"); }
@@ -699,7 +699,7 @@ public static unsafe class App
         {
             Net.Pace(Time.Step); if (Recording.On) { Again(Time.Step, draw); continue; }
             Poll(Time.Step); if (draw) Step(Time.Step, 2);
-            else { Net.Receive(); World.RunTick(); Net.Speak(); Input.EndTick(); World.RunFrame(Time.Step, 1); Unseen(Time.Step); }
+            else { Net.Receive(); World.RunTick(); Net.Speak(); Input.EndTick(); World.RunFrame(Time.Step, 1); if (Liquid.All.Count > 0) Native.ara_pools_run(); Unseen(Time.Step); }
         }
     }
     /// <summary>The last picture that was drawn, for tests: row by row from the top, 0xAABBGGRR.</summary>
@@ -718,7 +718,7 @@ public static unsafe class App
             var name = $"{test.DeclaringType!.Name}.{test.Name}";
             var clock = Stopwatch.StartNew();
             string? problem = null;
-            try { test.Invoke(null, null); if (Failures > 0) problem = "the game logged errors"; }
+            try { test.Invoke(null, null); DrainLog(); if (Failures > 0) problem = "the game logged errors"; }
             catch (TargetInvocationException e) { problem = e.InnerException is Check.Failed f ? f.Message : e.InnerException!.ToString(); }
             Console.WriteLine(problem == null ? $"  ok    {name} ({clock.ElapsedMilliseconds} ms)" : $"  FAIL  {name}: {problem}");
             if (problem != null) ++failed;

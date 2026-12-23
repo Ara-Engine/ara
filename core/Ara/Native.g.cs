@@ -518,6 +518,45 @@ namespace Ara;
     public int points;
 }
 
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraPool
+{
+    public Vector3 origin;
+    public float cell;
+    public int nx;
+    public int ny;
+    public int nz;
+    public int room;
+    public Vector3 gravity;
+    public float thick;
+    public Vector4 color;
+    public Vector3 loss;
+    public float glow;
+    public float foam;
+    public float crust;
+    public uint flags;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraBlocker
+{
+    public Vector3 at;
+    public int kind;
+    public Quaternion turn;
+    public Vector3 half;
+    public float radius;
+    public Vector3 speed;
+    public float push;
+    public Vector3 spin;
+    public int spare;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraDrop
+{
+    public Vector3 at;
+    public float foam;
+    public Vector3 speed;
+    public float life;
+}
+
 [StructLayout(LayoutKind.Sequential)] internal unsafe struct AraShape
 {
     public int kind;
@@ -887,6 +926,19 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_instance_springs(ulong instance, AraSpring* bones, int count, AraCapsule* solid, int solids);
     [DllImport(Library)] public static extern void ara_instance_sway(ulong instance, float seconds, Vector3 wind);
     [DllImport(Library)] public static extern int ara_model_bones(int model, AraBone* @out, int max);
+    [DllImport(Library)] public static extern uint ara_pool_create(AraPool* pool);
+    [DllImport(Library)] public static extern void ara_pools_run();
+    [DllImport(Library)] public static extern void ara_pool_size(uint pool, int* nx, int* ny, int* nz);
+    [DllImport(Library)] public static extern void ara_pool_set(uint pool, AraPool* set);
+    [DllImport(Library)] public static extern void ara_pool_remove(uint pool);
+    [DllImport(Library)] public static extern void ara_pool_walls(uint pool, byte* away);
+    [DllImport(Library)] public static extern void ara_pool_pour(uint pool, AraDrop* drops, int count);
+    [DllImport(Library)] public static extern void ara_pool_step(uint pool, AraBlocker* solids, int count, Vector4* drains, int holes);
+    [DllImport(Library)] public static extern void ara_pool_ahead(float seconds);
+    [DllImport(Library)] public static extern int ara_pool_look(uint pool, Vector4* columns);
+    [DllImport(Library)] public static extern int ara_solid_key(Vector3 min, Vector3 max, uint mask);
+    [DllImport(Library)] public static extern void ara_solid_field(Vector3 origin, float cell, int nx, int ny, int nz, uint mask, byte* away);
+    [DllImport(Library)] public static extern int ara_blockers(Vector3 min, Vector3 max, uint mask, AraBlocker* @out, int max_count);
     [DllImport(Library)] public static extern void ara_physics_world(Vector3 gravity, int substeps);
     [DllImport(Library)] public static extern void ara_physics_step(float dt);
     [DllImport(Library)] public static extern void ara_physics_reset();
@@ -903,6 +955,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_body_tune(uint body, float friction, float bounce, float drag, float spin_drag, float gravity, float mass);
     [DllImport(Library)] public static extern void ara_body_motion(uint body, int motion, int layer, uint mask, int enabled);
     [DllImport(Library)] public static extern float ara_body_mass(uint body, Vector3* center, Vector3* inverse_inertia);
+    [DllImport(Library)] public static extern float ara_body_volume(uint body, Vector3* min, Vector3* max);
     [DllImport(Library)] public static extern int ara_contacts(AraContact** @out);
     [DllImport(Library)] public static extern int ara_ray(Vector3 origin, Vector3 direction, float distance, uint mask, uint ignore, AraHit* @out);
     [DllImport(Library)] public static extern int ara_rays(int count, Vector3* origin, Vector3* direction, float distance, uint mask, uint ignore, AraHit* @out);

@@ -1,17 +1,18 @@
 namespace Ara;
 
-/// <summary>All the water there is: the sea of World.Weather, every River and every Lake.</summary>
+/// <summary>All the water there is: the sea of World.Weather, every River, Lake and Liquid.</summary>
 public static unsafe class Water
 {
-    public static bool Any => World.Weather.Ocean || River.All.Count > 0 || Lake.All.Count > 0;
-    /// <summary>Which way and how fast the water moves at a place, in m/s. Zero outside rivers.</summary>
-    public static Vector3 Flow(float x, float z) { foreach (var r in River.All) if (r.At(x, z) is { } w) return w.flow; return default; }
+    public static bool Any => World.Weather.Ocean || River.All.Count > 0 || Lake.All.Count > 0 || Liquid.All.Count > 0;
+    /// <summary>Which way and how fast the water moves at a place, in m/s. Zero in still water.</summary>
+    public static Vector3 Flow(float x, float z) { foreach (var r in River.All) if (r.At(x, z) is { } w) return w.flow; foreach (var l in Liquid.All) if (l.At(x, z) is { } w) return w.flow; return default; }
     // Rivers and lakes lie above the sea or run into it.
-    static float Fresh(float x, float z)
+    static float Fresh(float x, float z, float y = float.NaN)
     {
         float top = -1e9f;
         foreach (var r in River.All) if (r.At(x, z) is { } w) top = MathF.Max(top, w.height);
         foreach (var l in Lake.All) if (l.At(x, z) is { } h) top = MathF.Max(top, h);
+        foreach (var l in Liquid.All) if (l.At(x, z) is { } w && !(w.bottom > y + .5f)) top = MathF.Max(top, w.height); // not what is in a tank above one's head
         return top > -1e9f && World.Weather.Ocean ? MathF.Max(top, World.Weather.SeaLevel) : top;
     }
     /// <summary>Height of the water at a place, waves included. Below everything where there is none.</summary>
@@ -25,7 +26,7 @@ public static unsafe class Water
     {
         if (!Any) return 0;
         bool sea = World.Weather.Ocean && at.Y < World.Weather.SeaLevel + World.Weather.WaveHeight * 1.5f;
-        return MathF.Max(0, (sea ? Height(at.X, at.Z) : Fresh(at.X, at.Z)) - at.Y);
+        return MathF.Max(0, (sea ? Height(at.X, at.Z) : Fresh(at.X, at.Z, at.Y)) - at.Y);
     }
     // The ground at the edge of the nearest water is wet, and light dances on its bed.
     internal static void Send()
@@ -48,7 +49,7 @@ public static unsafe class Water
             int ok; fixed (Vector3* a = at) fixed (Vector3* t = top) ok = Native.ara_ocean_height(at.Length, a, t);
             for (int i = 0; i < at.Length; ++i) height[i] = ok != 0 ? top[i].Y : World.Weather.SeaLevel;
         }
-        if (River.All.Count + Lake.All.Count > 0) for (int i = 0; i < at.Length; ++i) if (Fresh(at[i].X, at[i].Z) is > -1e9f and var h) height[i] = h;
+        if (River.All.Count + Lake.All.Count + Liquid.All.Count > 0) for (int i = 0; i < at.Length; ++i) if (Fresh(at[i].X, at[i].Z, at[i].Y) is > -1e9f and var h) height[i] = h;
     }
 }
 

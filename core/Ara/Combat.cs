@@ -153,7 +153,7 @@ public sealed class Explosive : Component
             var blow = new Damage(damage * k, middle, way * force * k * mass * .55f, from) { Whole = true };
             if (h.Get<Explosive>() != null) World.After(.08f + far * .02f + Rng.Game.Range(0, .08f), () => { bool was = Net.Echo; Net.Echo = echo; h.Take(blow); Net.Echo = was; }, h.Node); else h.Take(blow);
         }
-        Fx.Explosion(at, radius); Physics.Blast(at, radius, force); Senses.Noise(at, radius * 14, from);
+        Fx.Explosion(at, radius); Physics.Blast(at, radius, force); Liquid.Blast(at, radius); Senses.Noise(at, radius * 14, from);
         if (crater <= 0) return; var ground = Physics.Overlap(Shape.Ball(crater), at, null, Layers.Only(Layers.World)).Select(h => h.Node).FirstOrDefault(n => n?.Above<Terrain>() != null || n?.Above<Blocks>() != null || n?.Above<Volume>() != null);
         if (ground != null) for (int i = 0; i < 3; ++i) Fx.Crumbs(at, Vector3.UnitY + Rng.Game.Direction * .8f, Fx.DustOf(ground, at - Vector3.UnitY * crater * .5f), crater * .8f, Stuff.Stone);
         if (!echo) World.Dig(Form.Ball(at, crater).Rough(crater * .22f, crater * .7f, (int)(Time.Tick & 1023))); // the others hear about the ground by itself

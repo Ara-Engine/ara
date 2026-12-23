@@ -209,7 +209,7 @@ public static partial class World
         Time.Blend = alpha;
         Main.Run();
         StartPending();
-        BlendMovers(alpha);
+        BlendMovers(alpha); Liquid.Ahead(alpha);
         RunTweens(dt);
         frame.Run(static c => c.Frame());
         lateFrame.Run(static c => c.LateFrame());

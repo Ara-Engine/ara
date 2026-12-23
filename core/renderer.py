@@ -1762,7 +1762,8 @@ bool SurfaceKeeps(int id) {""", where)
 def each_pixel_once(text):
     """The picture goes the way of once.cpp whenever visibility_shading_in_compute is on, which used to choose the renderer's own version of that."""
     where = "wiRenderPath3D.cpp"
-    text = replace(text, "namespace wi\n{\n", "#include \"once.hpp\"\nnamespace wi\n{\n", where)
+    text = replace(text, "namespace wi\n{\n", "#include \"once.hpp\"\n#include \"fluid.hpp\"\nnamespace wi\n{\n", where)
+    text = replace(text, "	void RenderPath3D::RenderTransparents(CommandList cmd) const\n	{\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", "	void RenderPath3D::RenderTransparents(CommandList cmd) const\n	{\n		GraphicsDevice* device = wi::graphics::GetDevice();\n		ara::draw_fluids(*this, rtMain, depthBuffer_Main, rtVelocity, cmd);\n", where)
     text = replace(text, "		prerender_happened = false;\n\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", "		prerender_happened = false;\n		if (visibility_shading_in_compute) ara::once_of(*this).prepare(*scene, rtMain);\n\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", where)
     text = replace(text, "			desc.bind_flags = BindFlag::DEPTH_STENCIL;\n			device->CreateTexture(&desc, nullptr, &depthBuffer_Main);\n", "			desc.bind_flags = BindFlag::DEPTH_STENCIL | BindFlag::SHADER_RESOURCE;\n			device->CreateTexture(&desc, nullptr, &depthBuffer_Main);\n", where)
     frame = "ara::Once::Frame{ &depthBuffer_Main, visibilityResources.depthbuffer, &rtVelocity, &rtMain, &visibilityResources.texture_normal_roughness }"

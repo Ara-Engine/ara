@@ -2,6 +2,7 @@
 #include <iostream>
 #include "ara.hpp"
 #include "once.hpp"
+#include "fluid.hpp"
 #include <thread>
 #include "Utility/stb_image.h"
 #include "Utility/stb_image_write.h"
@@ -53,6 +54,7 @@ struct View final : wi::RenderPath3D {
     gpu::Texture hidden;    // what is seen through things that stand in front of it
     mutable Room room;      // what its reflections find off the screen
     mutable Once once;      // what its pixels are made of
+    mutable Wet wet;        // the liquids it sees
     void ResizeBuffers() override {RenderPath3D::ResizeBuffers();cut=true;}
 };
 
@@ -288,6 +290,7 @@ ARA void ara_shutdown() {
     shutdown_physics();
     shutdown_models();
     end_once();
+    clear_fluids();
     sit(0);
     others.clear();
     view->Stop();
@@ -523,7 +526,7 @@ void ReloadSurfaceFunction(int id);
 int CookSurfaceFunctions();
 void SetSkyBeat(int beat);
 }
-ARA int ara_pending() {return wi::renderer::IsPipelineCreationActive() || room_pending() || once_pending();}
+ARA int ara_pending() {return wi::renderer::IsPipelineCreationActive() || room_pending() || once_pending() || fluids_pending();}
 ARA void ara_keep_shaders() {KeepPipelines(false);}
 ARA void ara_tidy() {
 #ifdef _WIN32
@@ -549,7 +552,7 @@ ARA int ara_compile(const char* source,const char* define_a,const char* define_b
     compiler::CompilerOutput out; compiler::Compile(in,out);
     return out.IsValid() && compiler::SaveShaderAndMetadata(target,out);
 }
-ARA int ara_cook() {return wi::renderer::CookSurfaceFunctions()+(cook_flat()?0:1);}
+ARA int ara_cook() {return wi::renderer::CookSurfaceFunctions()+(cook_flat()?0:1)+(cook_fluids()?0:1);}
 ARA void ara_surface_reload(int id) {wi::renderer::ReloadSurfaceFunction(id);once_again(id);keep_again(id);}
 
 // Whatever has a colour for it is drawn once more in that colour, where the depth of the picture says that something else is in front.
@@ -790,6 +793,7 @@ static bool look_ahead(float dt) {
 
 // Called while the frame is recorded, see surroundings in renderer.py. The probes of the bounced light must be there, for the rays read them and need the same scene.
 Once& ara::once_of(const wi::RenderPath3D& path) {return static_cast<const View&>(path).once;}
+Wet& ara::wet_of(const wi::RenderPath3D& path) {return static_cast<const View&>(path).wet;}
 void ara::trace_room(const wi::RenderPath3D& path,CommandList cmd) {
     auto& own=static_cast<const View&>(path); // there are no others
     if (ray_tracing() && wi::renderer::GetDDGIEnabled()) own.room.trace(*own.scene,own.camera->Eye,cmd);
@@ -830,6 +834,7 @@ ARA void ara_render(float dt) {
         draw_videos(cmd);
         upload_materials(cmd);
         draw_canvases(cmd);
+        step_fluids(cmd);
     }
     ribbons_drawn=std::move(ribbons);
     ribbons.clear();
