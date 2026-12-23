@@ -260,6 +260,12 @@ static class InputTests
         App.Simulate(.2f); Check.That(!Input.Down("Wave"), "And let go"); App.Simulate(.2f); Check.That(Input.Down(Pad.Y, 1) && !Input.Down(Key.H), "The second gamepad presses its button");
         Input.Script("Wive@.1"); string said = ""; try { App.Simulate(.3f); } catch (InvalidOperationException e) { said = e.Message; } Input.Script(""); Check.That(said.Contains("Wive") && said.Contains("Wave"), $"A wrong name is told, with the right ones: {said}");
     }
+    [Test] static void OnAMapTheLettersCanBelongToTheGame()
+    {
+        var rig = World.Spawn("View").Add<MapCamera>(); World.Camera(default, Vector3.UnitZ); Input.Script("W@.1-.4"); App.Simulate(.5f, true); float walked = rig.Focus.Z; Check.That(walked > 1, $"W moves the view, {walked:0.0} m");
+        rig.Letters = false; Input.Script("W@.1-.4,Q@.1-.4"); App.Simulate(.5f, true); Check.That(rig.Focus.Z == walked && rig.Yaw == 0, "Without letters it stays"); Input.Script("Up@.1-.4,1:PadRB@.2-.3"); App.Simulate(.25f, true);
+        Check.That(Input.Down(Pad.RightShoulder, 0), "PadRB is the right shoulder"); App.Simulate(.25f, true); Check.That(rig.Focus.Z > walked + 1, "The arrows go on moving it"); Input.Script("");
+    }
     class Reader : Component { public Action? act; public override void Tick() => act?.Invoke(); }
     class Sign : Component { public int Clicks; public Rect At; public override void Draw() { if (Ui.Button(At, "Build")) ++Clicks; } }
     [Test] static void ButtonsAnswerAndPlacesAreFoundWithoutDrawing()

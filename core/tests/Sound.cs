@@ -158,3 +158,12 @@ static class SongTests
         var here = Walk(0, out var l0, out var h0); var between = Walk(10, out var l1, out var h1); var there = Walk(20, out var l2, out var h2); Hear.Say($"First and second zone in dB: inside {here}, between {between}, in the other {there}"); Check.That(l0 > -24 && h0 < -60 && h2 > -24 && l2 < -60 && MathF.Abs(l1 - h1) < 6 && l1 is > -34 and < -20, "They cross over");
     }
 }
+
+static class SoundListTests
+{
+    [Test] static void EverySoundOfTheEngineIsInTheList()
+    {
+        var there = Assets.Files("engine/sounds", "*.ogg").Select(f => System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(f), @"_\d+$", "")).Distinct().Order(StringComparer.Ordinal);
+        var told = File.ReadLines(Assets.Full("engine/sounds/sounds.txt")).Select(l => l.Split(" | ")[0]).Order(StringComparer.Ordinal); Check.That(there.SequenceEqual(told), $"core/sounds/sounds.txt does not say what these are, or they are gone: {string.Join(", ", there.Except(told).Concat(told.Except(there)))}");
+    }
+}

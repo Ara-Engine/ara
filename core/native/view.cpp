@@ -49,6 +49,7 @@ struct View final : wi::RenderPath3D {
     CameraComponent drawn;  // the game has already moved the camera, so the last picture's is kept here
     XMFLOAT3 last{},moving{}; // where the eye was, and how fast it goes, for the rain
     double travel=0;
+    gpu::Texture hidden;    // what is seen through things that stand in front of it
     void ResizeBuffers() override {RenderPath3D::ResizeBuffers();cut=true;}
 };
 
@@ -93,7 +94,12 @@ static double elapsed_time;
 static size_t log_read;
 static std::vector<Entity> highlighted;
 static gpu::Texture highlight_mask;     // white where a highlighted object is visible
-constexpr uint8_t highlight_stencil=15;
+constexpr uint8_t highlight_stencil=15,behind_stencil=14;
+static std::unordered_map<Entity,uint32_t> behind; // these show in a colour where something hides them
+static void mark(Entity id) {
+    auto* o=scene->objects.GetComponent(id);
+    if (o) o->SetUserStencilRef(std::find(highlighted.begin(),highlighted.end(),id)!=highlighted.end()?highlight_stencil:behind.count(id)?behind_stencil:0);
+}
 
 bool ray_tracing() {return device->CheckCapability(GraphicsDeviceCapability::RAYTRACING);}
 
@@ -531,6 +537,80 @@ ARA int ara_compile(const char* source,const char* define_a,const char* define_b
 ARA int ara_cook() {return wi::renderer::CookSurfaceFunctions()+(cook_flat()?0:1);}
 ARA void ara_surface_reload(int id) {wi::renderer::ReloadSurfaceFunction(id);keep_again(id);}
 
+// Whatever has a colour for it is drawn once more in that colour, where the depth of the picture says that something else is in front.
+// The stencil leaves out the places where it is seen itself, or its far arm would shine through its chest.
+static bool draw_behind(CommandList cmd) {
+    auto* depth=view->GetDepthStencil();
+    auto& size=depth->GetDesc();
+    if (behind.empty() || size.sample_count>1) return false;
+    static Shader vs,ps;
+    static PipelineState pso;
+    if (!pso.IsValid()) {
+        wi::renderer::LoadShader(ShaderStage::VS,vs,"araBehindVS.cso");
+        wi::renderer::LoadShader(ShaderStage::PS,ps,"araBehindPS.cso");
+        static BlendState solid;
+        static RasterizerState raster;
+        raster.cull_mode=CullMode::NONE;
+        static DepthStencilState hidden;
+        hidden.depth_enable=true;
+        hidden.depth_write_mask=DepthWriteMask::ZERO;
+        hidden.depth_func=ComparisonFunc::LESS; // near is 1
+        hidden.stencil_enable=true;
+        hidden.stencil_read_mask=behind_stencil<<4; // highlighted ones have these bits too
+        hidden.stencil_write_mask=0;
+        hidden.front_face.stencil_func=hidden.back_face.stencil_func=ComparisonFunc::NOT_EQUAL;
+        PipelineStateDesc desc;
+        desc.vs=&vs;desc.ps=&ps;desc.bs=&solid;desc.rs=&raster;desc.dss=&hidden;
+        desc.pt=PrimitiveTopology::TRIANGLELIST;
+        device->CreatePipelineState(&desc,&pso);
+        if (!pso.IsValid()) return false;
+    }
+    auto& mask=view->hidden;
+    if (!mask.IsValid() || mask.desc.width!=size.width || mask.desc.height!=size.height) {
+        TextureDesc desc;
+        desc.width=size.width;desc.height=size.height;
+        desc.format=Format::R8G8B8A8_UNORM;
+        desc.bind_flags=BindFlag::RENDER_TARGET|BindFlag::SHADER_RESOURCE;
+        desc.layout=ResourceState::SHADER_RESOURCE;
+        device->CreateTexture(&desc,nullptr,&mask);
+        device->SetName(&mask,"ara_behind");
+    }
+    RenderPassImage targets[]={RenderPassImage::RenderTarget(&mask,RenderPassImage::LoadOp::CLEAR),RenderPassImage::DepthStencil(depth)};
+    device->RenderPassBegin(targets,arraysize(targets),cmd);
+    Viewport port;
+    port.width=float(size.width);port.height=float(size.height);
+    device->BindViewports(1,&port,cmd);
+    Rect all{0,0,int(size.width),int(size.height)};
+    device->BindScissorRects(1,&all,cmd);
+    device->BindPipelineState(&pso,cmd);
+    device->BindStencilRef(behind_stencil<<4,cmd);
+    auto eye=camera; // held still, or its edges would tremble
+    eye.jitter={};
+    eye.UpdateCamera();
+    const auto to_screen=eye.GetViewProjection();
+    for (auto [id,color]:behind) {
+        const size_t i=scene->objects.GetIndex(id);
+        if (i==~size_t(0) || i>=scene->matrix_objects.size()) continue;
+        auto& o=scene->objects[i];
+        auto* mesh=scene->meshes.GetComponent(o.meshID);
+        if (!mesh || !o.IsRenderable() || !eye.frustum.CheckBoxFast(scene->aabb_objects[i])) continue;
+        const bool moved=mesh->so_pos.IsValid();
+        XMMATRIX world=XMLoadFloat4x4(&scene->matrix_objects[i]);
+        if (!moved && IsFormatUnorm(mesh->position_format)) mesh->aabb.unormRemap(world);
+        struct {XMFLOAT4X4 to_screen; int positions; uint32_t color;} push;
+        XMStoreFloat4x4(&push.to_screen,world*to_screen);
+        push.positions=moved?mesh->so_pos.descriptor_srv:mesh->vb_pos_wind.descriptor_srv;
+        push.color=color;
+        device->PushConstants(&push,sizeof(push),cmd);
+        device->BindIndexBuffer(&mesh->generalBuffer,mesh->GetIndexFormat(),mesh->ib.offset,cmd);
+        uint32_t first,last;
+        mesh->GetLODSubsetRange(o.lod,first,last);
+        for (uint32_t s=first;s<last;++s) if (mesh->subsets[s].indexCount) device->DrawIndexed(mesh->subsets[s].indexCount,mesh->subsets[s].indexOffset,0,cmd);
+    }
+    device->RenderPassEnd(cmd);
+    return true;
+}
+
 static void draw_highlight(CommandList cmd) {
     auto* depth=view->GetDepthStencil();
     auto& size=depth->GetDesc();
@@ -709,14 +789,14 @@ ARA void ara_render(float dt) {
     wi::renderer::ProcessDeferredTextureRequests(cmd);
     if (flat) draw_flat(cmd); else keep_eyes(cmd);
     wi::image::SetCanvas(*view);
-    auto blit=[&](const gpu::Texture& image,Rect to,wi::image::QUALITY quality) {
+    auto blit=[&](const gpu::Texture& image,Rect to,wi::image::QUALITY quality,BLENDMODE mode=BLENDMODE_OPAQUE) {
         Viewport port;
         port.top_left_x=float(to.left);port.top_left_y=float(to.top);
         port.width=float(to.right-to.left);port.height=float(to.bottom-to.top);
         device->BindViewports(1,&port,cmd);
         device->BindScissorRects(1,&to,cmd);
         wi::image::Params fx;
-        fx.blendFlag=BLENDMODE_OPAQUE;
+        fx.blendFlag=mode;
         fx.quality=quality;
         fx.enableFullScreen();
         wi::image::Draw(&image,fx,cmd);
@@ -725,10 +805,16 @@ ARA void ara_render(float dt) {
         auto range=wi::profiler::BeginRangeGPU("Interface",cmd);
         bool lines=!flat && !highlighted.empty();
         if (lines) draw_highlight(cmd);
+        bool through=false;
+        if (!flat) for (int i=0;i<seats();++i) {sit(i);through=draw_behind(cmd);}
         GetDevice()->RenderPassBegin(&final_image,cmd);
         if (flat) finish_flat(cmd);
         else {
-            for (int i=0;i<seats();++i) {sit(i);blit(view->GetRenderResult3D(),frame,wi::image::QUALITY_LINEAR);}
+            for (int i=0;i<seats();++i) {
+                sit(i);
+                blit(view->GetRenderResult3D(),frame,wi::image::QUALITY_LINEAR);
+                if (through) blit(view->hidden,frame,wi::image::QUALITY_LINEAR,BLENDMODE_ALPHA);
+            }
             sit(0);
         }
         device->RenderPassEnd(cmd);
@@ -839,9 +925,10 @@ ARA const uint8_t* ara_image_read(const char* path,int* width,int* height) {
 }
 
 ARA void ara_highlight(const uint64_t* objects,int count) {
-    for (auto id:highlighted) if (auto* o=scene->objects.GetComponent(id)) o->SetUserStencilRef(0);
+    auto before=std::move(highlighted);
     highlighted.assign(objects,objects+count);
-    for (auto id:highlighted) if (auto* o=scene->objects.GetComponent(id)) o->SetUserStencilRef(highlight_stencil);
+    for (auto id:before) mark(id);
+    for (auto id:highlighted) mark(id);
 }
 namespace wi::renderer {extern int ara_look;}
 ARA void ara_look(int what) {wi::renderer::ara_look=std::clamp(what,0,5);}
@@ -982,12 +1069,13 @@ ARA void ara_object_set(uint64_t id,const AraObject* v) {
     o->SetWetmapEnabled(false); // AraWeather wets surfaces
     o->SetNotVisibleInMainCamera(v->flags&32);
     o->_flags=(o->_flags&~(7u<<29))|(v->flags&64?1u<<29:0)|(v->flags>>8&3)<<30; // see sky_probe and seats in renderer.py
-    o->SetUserStencilRef(uint8_t(v->stencil));
+    if (v->behind>>24) behind[id]=v->behind; else behind.erase(id);
+    mark(id);
 }
 
 ARA void ara_remove(uint64_t id) {
     if (!id) return;
-    if (scene->objects.Contains(id)) {inverted.erase(id);scene->Entity_Remove(id,false,false);return;} // order only matters for lights
+    if (scene->objects.Contains(id)) {inverted.erase(id);behind.erase(id);scene->Entity_Remove(id,false,false);return;} // order only matters for lights
     forget_twin(id);
     release_instance(id);
     forget_material(id);

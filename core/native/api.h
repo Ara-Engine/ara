@@ -215,7 +215,7 @@ struct AraObject {
     float lod_bias;
     float fade;             // 0 solid, 1 invisible, dithered
     uint32_t flags;         // 1 hidden, 2 no shadow, 4 foreground (weapons), 8 hidden from reflections, 32 only shadows, 64 part of the sky, bits 8 and 9 the seat that 4 and 32 are about
-    int stencil;
+    uint32_t behind;        // rgba in which it shows where something hides it, 0 for not at all
 };
 ARA uint64_t ara_object_create(uint64_t mesh);
 ARA void ara_object_set(uint64_t object,const AraObject* value);

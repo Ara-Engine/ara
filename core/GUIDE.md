@@ -33,7 +33,7 @@ public sealed class Player : Component
 }
 ```
 
-A `Node` has a name, a place and children. A `Component` gives it behaviour. Public fields of a component show up in the editor and are saved in scene files; `[Range]`, `[Section]`, `[Menu]` and `[Hide]` arrange them, and the `///` comment becomes the tooltip.
+A `Node` has a name, a place and children. A `Component` gives it behaviour. All types of the engine are in the namespace `Ara`: write `Ara.Look` where something of your own hides the name. Public fields of a component show up in the editor and are saved in scene files; `[Range]`, `[Section]`, `[Menu]` and `[Hide]` arrange them, and the `///` comment becomes the tooltip.
 
 | Override | When |
 |---|---|
@@ -196,7 +196,8 @@ Add an `Animator` and a `Gait` and they walk without sliding, whatever moves the
 
 ```csharp
 var knight = World.Model("engine/models/knight.glb", at);
-knight.Dress("cloth", new Material("#26447a", .9f));                      // team colours: another material for one part of this copy
+knight.Dye("#26447a");                                                     // team colours: the clothes of this copy, not its skin, steel or leather
+knight.Dress("cloth", new Material("#26447a", .9f));                      // or another material for one part of it
 knight.Hold(Arms.Sword()); knight.Strap(Arms.Shield("#26447a"));           // in the fist, on the arm; hands close around it
 knight.Node.Add<Animator>().Overlay("strike", "Bip01 Spine1");           // strikes with the upper body while the legs go on
 ```
@@ -218,7 +219,7 @@ What follows a fixed way, such as a train, a patrol or a wave of attackers, need
 
 **Things to use.** `node.Add<Usable>(u => { u.Text = "Read the letter"; u.Used += who => ...; })` shows its text beside the key when a player looks at it from near by, and E or X raises `Used`. `Reach` is how near, `Hold` the seconds to hold the key, `Ready` when it can be used at all. It works with both player rigs; a rig of your own calls `Usable.Offer`. Doors have one already.
 
-**The pointer.** `Ui.Mouse` is in interface units like everything in `Ui`. In a game seen from above, `land.Pick(Ui.Mouse, out var spot)` finds the point of the ground under it, `Physics.Ray(Camera.Ray(Ui.Mouse), …)` the thing, a `Ring` marks a place or a range on the ground, and `Hud.Life` draws the bar over somebody's head. `MapCamera` listens near the ground it looks at, not up in the sky, so sounds keep their loudness; other cameras can set `Camera.Ears`.
+**The pointer.** `Ui.Mouse` is in interface units like everything in `Ui`. In a game seen from above, `land.Pick(Ui.Mouse, out var spot)` finds the point of the ground under it, `Physics.Ray(Camera.Ray(Ui.Mouse), …)` the thing, a `Ring` marks a place or a range on the ground, and `Hud.Life` draws the bar over somebody's head. `view.Behind = "#5a90ff"` on a `ModelView` or `MeshView` draws its silhouette in that colour wherever something hides it, so units stay in sight behind trees and walls. `MapCamera.Letters = false` leaves WASD, Q and E to the game's orders. `MapCamera` listens near the ground it looks at, not up in the sky, so sounds keep their loudness; other cameras can set `Camera.Ears`.
 
 ## 2D games
 
@@ -400,7 +401,7 @@ static readonly Mix Dream = new() { World = new() { LowPass = 1500, Reverb = .4f
 Dream.Blend(1, seconds: 2);                                         // everything sounds like that from now on. Blend(0) ends it
 ```
 
-`SoundSource` stays on a node. Steps, knocks, breaking, rain, wind, thunder and engines play by themselves, chosen by what things are made of (`Material.Stuff`). Give a walking figure or animal `Steps`: it is heard, and leaves prints in snow, sand and bare earth (`Prints = false` for none).
+`ara sounds` lists what comes with the engine: weapons from sword to rifle, bells and horns, steps, hits, weather, animals, music, the interface. `SoundSource` stays on a node. Steps, knocks, breaking, rain, wind, thunder and engines play by themselves, chosen by what things are made of (`Material.Stuff`). Give a walking figure or animal `Steps`: it is heard, and leaves prints in snow, sand and bare earth (`Prints = false` for none).
 
 Much happens without a word. Walls muffle what is behind them, and rays look for walls and roofs around the listener, so a cave rings and a field does not (`Audio.Room(size, wet)` decides it by hand, `Audio.Walls = false` lets everything through). Under water it gets dull, `PauseMenu` holds the game's sounds where they are, `Hud.Wounds` brings the heartbeat. Music makes room for voices and explosions; `Audio.Duck` adds pairs of your own. What stays loud for long is turned down, nothing ever clips, and the player chooses the range in the settings. There is room for 128 voices; with more, the quietest give way, and `Priority` counts for 6 dB a step. `Sound.Copies` limits one sound.
 

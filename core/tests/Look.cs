@@ -23,4 +23,22 @@ static class LookTests
         float inside = Changes(); Camera.Main!.Node.Position = new(0, 1.6f, -12); float outside = Changes(); World.Picture = new(); World.Weather = new();
         Check.That(inside < .02f && outside > .1f, $"Rain changes {inside:0.000} % of the picture under a roof, which should be none, and {outside:0.000} % in the open");
     }
+    static int Count(Func<int, int, int, bool> like) { App.Simulate(.4f, true); int n = 0; foreach (var c in App.Pixels(out _, out _)) if (like((int)(c & 255), (int)(c >> 8 & 255), (int)(c >> 16 & 255))) ++n; return n; }
+    [Test] static void WhoeverIsHiddenShowsInTheirColour()
+    {
+        World.Picture.AutoExposure = false; World.Sun(150, 40); World.Ground(60, Surfaces.Concrete()); World.Camera(new(0, 2, -8), new(0, 1, 0)); World.Box(new(0, 1.5f, -2), new(4, 3, .2f), Surfaces.Concrete());
+        static bool Pink(int r, int g, int b) => r > g * 1.6f && b > g * 1.6f; var hidden = World.Model("engine/models/knight.glb", new(0, 0, 2)); int none = Count(Pink); hidden.Behind = "#ff10ff"; int some = Count(Pink);
+        hidden.Node.Position = new(0, 0, -4); int before = Count(Pink); hidden.Node.Position = new(0, 0, 2); hidden.Behind = Color.Clear; int off = Count(Pink); World.Picture = new();
+        Check.That(none == 0 && off == 0, $"Without a colour the wall hides them: {none} and {off} points"); Check.That(some > 150, $"With one they show through it: {some} points"); Check.That(before < 12, $"In front of the wall nothing is painted over: {before} points");
+    }
+    [Test] static void TeamsWearTheirColour()
+    {
+        World.Picture.AutoExposure = false; World.Sun(150, 40); World.Ground(60, Surfaces.Concrete()); World.Camera(new(0, 1.3f, -3), new(0, 1, 0)); static bool Red(int r, int g, int b) => r > 90 && r > g * 3 && r > b * 3;
+        foreach (var who in new[] { "knight", "man", "ogre" })
+        {
+            var one = World.Model($"engine/models/{who}.glb", default); int plain = Count(Red); one.Dye("#d01010"); int dyed = Count(Red); one.Dye("#1010d0"); int other = Count(Red); one.Node.Destroy();
+            Check.That(dyed > plain * 3 + 400 && other < plain + 100, $"{who}: {plain} red points, {dyed} dyed red, {other} dyed blue");
+        }
+        World.Picture = new();
+    }
 }

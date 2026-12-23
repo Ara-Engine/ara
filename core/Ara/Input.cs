@@ -108,7 +108,7 @@ public static unsafe class Input
     /// <summary>What a script presses for a control of the game: its first key, or its button when it plays a gamepad.</summary>
     internal static (Key key, Pad? button) Means(string control, bool pad, float at)
     {
-        if (!actions.TryGetValue(control, out var b)) throw new InvalidOperationException($"The script presses '{control}' at {at} s, which is no key and no control of this game. Its controls: {string.Join(", ", Actions)}. Keys are named as in Key: W, Space, LeftShift, Mouse1.");
+        if (!actions.TryGetValue(control, out var b)) throw new InvalidOperationException($"The script presses '{control}' at {at} s, which is no key and no control of this game. Its controls: {string.Join(", ", Actions)}. Keys are named as in Key: W, Space, LeftShift, Mouse1. A gamepad has PadA, PadX, PadStart, PadRB, PadRT, PadUp and the sticks LX, LY, RX, RY.");
         var keys = For(control, b); return (pad || keys.Length == 0) && b.pads.Length > 0 ? (default, b.pads[0]) : (keys.Length > 0 ? keys[0] : default, null);
     }
     /// <summary>Names of the controls this game uses.</summary>
@@ -229,7 +229,8 @@ static class Scripted
             var span = at[1].Split('-');
             float from = float.Parse(span[0]), to = span.Length > 1 ? float.Parse(span[1]) : from + .05f;
             var named = at[0].Split('=', 2); int pad = -1; if (named[0] is [>= '1' and <= '4', ':', _, ..]) { pad = named[0][0] - '1'; named[0] = named[0][2..]; }
-            named[0] = named[0].ToUpperInvariant() switch { "SHIFT" => "LeftShift", "CTRL" => "LeftCtrl", "ALT" => "LeftAlt", "ESC" => "Escape", "RETURN" => "Enter", "DEL" => "Delete", "CONTROL" => "LeftCtrl", _ => named[0] };
+            named[0] = named[0].ToUpperInvariant() switch { "SHIFT" => "LeftShift", "CTRL" => "LeftCtrl", "ALT" => "LeftAlt", "ESC" => "Escape", "RETURN" => "Enter", "DEL" => "Delete", "CONTROL" => "LeftCtrl",
+                "PADLB" => "PadLeftShoulder", "PADRB" => "PadRightShoulder", "PADLT" => "PadLeftTrigger", "PADRT" => "PadRightTrigger", "PADLS" => "PadLeftStick", "PADRS" => "PadRightStick", _ => named[0] };
             var value = Vector2.One;
             bool click = named[0].ToUpperInvariant() is "CLICK" or "DOUBLE", text = click || named[0].Equals("type", StringComparison.OrdinalIgnoreCase);
             if (click && span.Length == 1) to = from + 1; // it may still have to appear

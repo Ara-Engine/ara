@@ -228,6 +228,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `Color Tint` Multiplies the material's colour, for this object only.
 - `Color Glow` Multiplies the glow of the material, to switch lamps on and off.
 - `Color Flash` Light added over the whole object, for hits and highlights.
+- `Color Behind` Where something stands in front of it, it shows in this colour: troops behind trees, a companion behind a wall, a key in a drawer. Color.Clear, as at first, hides it like everything else.
 - `bool OnlyShadow` Only its shadow is there: a plain hull that casts for something finely modelled whose own Shadows are off.
 - `float DrawDistance` Metres after which it disappears, 0 never.
 - `bool Foreground` Drawn over everything else, for first-person hands and weapons.
@@ -237,10 +238,12 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **component ModelView** — Shows a loaded model with its parts, skeleton and materials.
 - `Model Model` File in Assets, such as "Models/robot.glb".
+- `Color Behind` Where something stands in front of it, it shows in this colour: troops behind trees, a companion behind a wall, a key in a drawer. Color.Clear, as at first, hides it like everything else.
 - `bool OnlyShadow` The player does not see it, but shadows and mirrors do: the whole body in a first-person game whose view leaves out its head.
 - `Color Tint; Color Glow; Color Flash; bool Rim; float Fade; bool Shadows; float DrawDistance; bool Foreground; bool InEditor`
 - `ModelView.Handle Part(string name)` Get a part by name.
 - `ModelView Dress(string name, Material material)` Use another material wherever this copy has the named one: team colours, car paint, a worn coat. Geometry stays shared.
+- `ModelView Dye(Color color, params string[] materials)` The clothes of a person in another colour, for sides that must be told apart. Folds, metal, leather, skin and hair stay as they are. On a model with no part that is called like clothes, name the materials. A colour with less opacity dyes less.
 - `Node Attach(string part)` A node that stays on a bone or part, for held items and effects.
 - `Node Hold(Mesh mesh, bool left = false, float thick = 0.032)` Put something into the closed fist of a person, by its handle at the origin: +Y comes out on the side of the thumb, +Z points where the knuckles do. Arms has weapons made this way. It follows every movement. Remove the node to let go. For a rifle, or a wheel that both hands hold, use Grip.
 - `Node Strap(Mesh mesh, bool left = true)` Put a shield on the forearm: its face is +Z and its top +Y. It stays upright as the arm moves.
@@ -837,10 +840,11 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `Node Target; float Distance; float Height; float Fov`
 - `void Reset()` Jump behind the target.
 
-**component MapCamera** — Looks down on a map: strategy, city builders, action seen from above. WASD, arrows or the screen edge move, the wheel zooms, the middle button or Q and E turn.
+**component MapCamera** — Looks down on a map: strategy, city builders, action seen from above. WASD, arrows or the screen edge move, the wheel zooms, the middle button or Q and E turn. Letters = false keeps the letters for the game.
 - `Node Target` Followed when set, otherwise the player moves the view.
 - `Vector2 Tilt` Degrees it looks down, close up and far away.
 - `bool Edges` Moves at the edge of the screen.
+- `bool Letters` WASD, Q and E move and turn it too. Without them the arrows, the edges, the mouse and the gamepad do, and the letters are free for orders.
 - `Vector2 Limit` Half the size of the area the focus stays in. Zero is unlimited.
 - `Vector3 Focus; float Distance; float Nearest; float Farthest; float Yaw; bool Control`
 

@@ -13,7 +13,7 @@ sealed record Game(string Folder)
     static string Games => Path.Combine(Engine.Root, "games");
     public static IEnumerable<Game> Examples => Directory.Exists(Games) ? Directory.GetDirectories(Games).Where(d => File.Exists(Path.Combine(d, "Game.cs"))).Order(StringComparer.Ordinal).Select(d => new Game(d)) : [];
 
-    static string? Named(string word) => word.StartsWith('-') ? null : new[] { word, Path.Combine(Games, word) }.FirstOrDefault(Book.IsGame) is { } found ? Path.GetFullPath(found) : null;
+    static string? Named(string word) => word.StartsWith('-') ? null : new[] { word, Path.Combine(Games, word), Path.Combine(Engine.Root, word) }.FirstOrDefault(Book.IsGame) is { } found ? Path.GetFullPath(found) : null;
     static string? Around() { for (var d = new DirectoryInfo(Directory.GetCurrentDirectory()); d != null; d = d.Parent) if (Book.IsGame(d.FullName)) return d.FullName; return null; }
     /// <summary>Take the game off the front of the arguments, or the one around the current folder.</summary>
     public static Game Take(List<string> args)
@@ -112,7 +112,7 @@ sealed record Game(string Folder)
             - The examples in {Games} are the best source to copy from. `ara games` says what each one shows.
             - `ara shot . out.png --at 2` shows what the game looks like. Look at the picture after every visual change.
             - `--input "W@0-3,Space@1"` plays with scripted input first, `--at 1..3` shows nine moments of a movement on one picture, `--look Player` one thing from close by, `--do Class.Method` calls a static method of yours that brings the game to a moment.
-            - `ara find WORDS` and `ara get . NAME` bring free models, `ara show . NAME out.png` shows one from four sides with its size. Look before you place it.
+            - `ara find WORDS` and `ara get . NAME` bring free models, `ara show . NAME out.png` shows one from four sides with its size. Look before you place it. `ara sounds` lists the sounds that are there.
             - `ara test .` runs the methods marked `[Test]`, which play the game at full speed.
             - The MCP server `ara mcp` offers the same as tools, plus a running game that can be stepped, looked at and changed: the fastest way to try things.
             - `ara check . out.png` finds what is easily overlooked, with a picture of each: things in the air or in the ground, flickering surfaces, missing files, texts that are cut. Run it before you call a place done.

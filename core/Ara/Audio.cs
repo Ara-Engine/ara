@@ -34,12 +34,20 @@ public sealed unsafe class Sound
             if (Assets.Exists(name)) { if (Load(name) is { } whole) all.Add(whole); }
             else foreach (var type in new[] { ".ogg", ".wav" }) if (Assets.Exists(name + type)) { if (Load(name + type) is { } one) all.Add(one); }
             else for (int i = 0; Assets.Exists($"{name}_{i}{type}") && Load($"{name}_{i}{type}") is { } s; ++i) all.Add(s);
-            if (all.Count == 0) Log.Error($"No sounds named {name}_0.ogg, {name}_1.ogg …");
+            if (all.Count == 0) Log.Error($"No sound named {name}, neither {name}.ogg nor {name}_0.ogg.{Near(name)}");
             families[name] = f = new() { all = [.. all] };
         }
         if (f.all.Length == 0) return null;
         // Its own dice: sounds must not change what happens in the game.
         int i2 = Rng.Aside.Range(0, f.all.Length); if (i2 == f.last) i2 = (i2 + 1) % f.all.Length; f.last = i2; return f.all[i2];
+    }
+    /// <summary>What the folder has instead: those that share a word with the name, else all, for a message.</summary>
+    static string Near(string name)
+    {
+        int cut = name.LastIndexOf('/'); string folder = cut < 0 ? "" : name[..cut]; var words = name[(cut + 1)..].ToLowerInvariant().Split('_', ' ', '-');
+        var there = Assets.Files(folder, "*.*").Where(f => f.EndsWith(".ogg") || f.EndsWith(".wav")).Select(f => System.Text.RegularExpressions.Regex.Replace(Path.ChangeExtension(f, null)!, @"_\d+$", "")).Distinct().ToList();
+        var close = there.Where(t => words.Any(w => w.Length > 2 && t[(folder.Length)..].Contains(w, StringComparison.OrdinalIgnoreCase))).ToList(); if (close.Count > 0) there = close;
+        return (there.Count == 0 ? "" : $" {(close.Count > 0 ? "Close" : "There is")}: {string.Join(", ", there.Take(100).Select(t => t[(t.LastIndexOf('/') + 1)..]))}") + (folder == "engine/sounds" ? ". ara sounds says what each is" : "");
     }
     /// <summary>Play once by name, with or without the ending: Sound.Play("engine/sounds/reload"). Several versions take turns.</summary>
     public static Voice? Play(string name, float gain = 1, float pitch = 1, Bus bus = Bus.Interface) => Pick(name)?.Play(gain, pitch, bus);

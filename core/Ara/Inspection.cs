@@ -22,7 +22,7 @@ static unsafe class Inspection
         foreach (var f in order) if (f.At != null) f.Eye = Stand(f);
         Log.Info(order.Count == 0 ? $"{App.Title} at {Time.Now:0.#} s: nothing looks wrong in {count} things" : $"{App.Title} at {Time.Now:0.#} s: {Some(faults, "fault")}, and {Some(order.Count - faults, "more thing")} that may be meant");
         for (int i = 0; i < order.Count; ++i) { if (i == 0 && faults > 0) Log.Info("Faults"); if (i == faults) Log.Info("Look at"); Log.Info($"  {i + 1}  {order[i].Text}{(order[i].Eye is { } eye ? $"   --eye {eye}" : "")}"); }
-        var parts = string.Join(", ", cost.Parts.Take(6).Select(p => FormattableString.Invariant($"{p.Name} {p.Ms:0.0#}"))); string all = FormattableString.Invariant($"{cost.Tick:0.0} ms of the processor, the longest {cost.Longest:0.0}");
+        var parts = string.Join(", ", cost.Parts.Take(6).Select(p => FormattableString.Invariant($"{p.Name} {p.Ms:0.0#}"))); string all = FormattableString.Invariant($"{cost.Tick:0.0} ms of the processor, the longest {cost.Longest:0.0}{(cost.Longest > 5 && cost.Longest > cost.Tick * 2 ? $" at {cost.At:0.##} s, mostly {cost.Of}" : "")}");
         Log.Info($"Speed: a tick takes {all}, of the 16.7 it has.{(parts != "" ? $" What takes most, frames included: {parts}." : "")} {FormattableString.Invariant($"A picture takes {App.Stats.Gpu:0.0} ms of {App.Adapter}, {App.Width} × {App.Height}, {World.Picture.Quality}")}{(cost.Tick > 8 ? ". The ticks are too slow for smaller computers" : "")}");
         if (picture != null && !Show(order, texts, picture)) return 1; return faults == 0 ? 0 : 1;
     }

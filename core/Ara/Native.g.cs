@@ -206,7 +206,7 @@ namespace Ara;
     public float lod_bias;
     public float fade;
     public uint flags;
-    public int stencil;
+    public uint behind;
 }
 
 [StructLayout(LayoutKind.Sequential)] internal unsafe struct AraLight

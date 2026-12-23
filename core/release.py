@@ -103,7 +103,7 @@ def prove(engine_file):
         tool.chmod(0o755)
         about = {"cwd": place, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True, "env": os.environ | {"PATH": f"{Path(dotnet()).parent}{os.pathsep}{os.environ['PATH']}"}}
         # Its own examples are its own work: it once handed them over to "another" engine, itself, without end
-        said = subprocess.run([str(tool), "build", "games/start"], timeout=180, **about)
+        said = subprocess.run([str(tool), "build", "start"], timeout=180, **about)
         if said.returncode:
             sys.exit(f"{engine_file.name} does not build its own examples:\n{said.stdout[-4000:]}")
         said = subprocess.run([str(tool), "test", str(top / "core/tests")], **about)

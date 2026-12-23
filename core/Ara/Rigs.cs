@@ -243,7 +243,7 @@ public sealed class Chase : Component
     }
 }
 
-/// <summary>Looks down on a map: strategy, city builders, action seen from above. WASD, arrows or the screen edge move, the wheel zooms, the middle button or Q and E turn.</summary>
+/// <summary>Looks down on a map: strategy, city builders, action seen from above. WASD, arrows or the screen edge move, the wheel zooms, the middle button or Q and E turn. Letters = false keeps the letters for the game.</summary>
 [Menu("Gameplay", "map")]
 public sealed class MapCamera : Component
 {
@@ -258,6 +258,8 @@ public sealed class MapCamera : Component
     public float Yaw { get; set; }
     /// <summary>Moves at the edge of the screen.</summary>
     public bool Edges { get; set; }
+    /// <summary>WASD, Q and E move and turn it too. Without them the arrows, the edges, the mouse and the gamepad do, and the letters are free for orders.</summary>
+    public bool Letters { get; set; } = true;
     /// <summary>Half the size of the area the focus stays in. Zero is unlimited.</summary>
     public Vector2 Limit { get; set; }
     public bool Control { get; set; } = true;
@@ -268,12 +270,12 @@ public sealed class MapCamera : Component
         if (Control && !Input.MouseTaken)
         {
             Distance = Math.Clamp(Distance * MathF.Exp(-Input.Wheel.Y * .16f), Nearest, Farthest);
-            Yaw += Input.Axis(Key.Q, Key.E) * 90 * dt + (Input.Down(Key.Mouse3) ? Input.MouseDelta.X * .25f : 0) + Input.RightStick().X * 120 * dt;
+            Yaw += (Letters ? Input.Axis(Key.Q, Key.E) * 90 * dt : 0) + (Input.Down(Key.Mouse3) ? Input.MouseDelta.X * .25f : 0) + Input.RightStick().X * 120 * dt;
         }
         if (Target is { Alive: true } t) Focus = t.Position;
         else if (Control)
         {
-            var move = Input.Move;
+            var move = Letters ? Input.Move : new Vector2(Input.Axis(Key.Left, Key.Right), Input.Axis(Key.Down, Key.Up)) + Input.LeftStick();
             if (Edges && Input.Focused) { var m = Ui.Mouse; if (m.X < 6) move.X -= 1; if (m.X > Ui.Width - 6) move.X += 1; if (m.Y < 6) move.Y += 1; if (m.Y > Ui.Height - 6) move.Y -= 1; }
             Focus += Vector3.Transform(new(move.X, 0, move.Y), Maths.Yaw(Yaw)) * Distance * 1.1f * dt;
             if (Limit != default) Focus = new(Math.Clamp(Focus.X, -Limit.X, Limit.X), Focus.Y, Math.Clamp(Focus.Z, -Limit.Y, Limit.Y));

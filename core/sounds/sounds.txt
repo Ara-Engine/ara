@@ -1,0 +1,92 @@
+alarm | a siren of two tones, a loop
+anvil | a hammer on an anvil
+arrow | an arrow stops in wood
+beep | a short tone, as before a race
+bell | one stroke of a church bell, 8 s
+bird | a phrase of birdsong
+bleat | a sheep
+boom | a large explosion
+boom_far | an explosion behind the hills
+boom_small | a grenade, a barrel
+bow | a bow lets go of its arrow
+break_glass | a pane shatters
+break_stone | masonry breaks
+break_wood | boards break
+cave | the air of large rooms of stone, a loop
+chop | an axe in a trunk
+coin | money
+crickets | a warm night, a loop
+door | a door slides or swings open
+drip | a drop into a pool
+engine_off | a car engine without gas, by revolutions: use CarSound
+engine_on | a car engine with gas, by revolutions: use CarSound
+fail | lost, a falling chord
+fire | a fire burns, a loop
+go | the tone at which a race starts
+gravel | tyres on gravel, a loop
+gull | a seagull
+heart | a heartbeat as one hears one's own, a loop
+hit_metal | something hard on metal
+hit_soft | a blow on cloth, flesh or earth
+hit_stone | something hard on stone
+hit_wood | something hard on wood
+hoof | a hoof on earth
+horn | a war horn across a field
+hum | a transformer, a fridge, a loop
+impact | a car hits something
+laser | a laser gun
+leaves | wind in leaves, a loop
+music_action | music for danger, a loop
+music_calm | music for quiet places, a loop
+music_tense | music for uneasy places, a loop
+owl | an owl
+pickup | something collected
+quest_bass | the bass of the orchestra piece, for Score
+quest_brass | the horns of the orchestra piece, for Score
+quest_drums | the drums of the orchestra piece, for Score
+quest_harp | the harp of the orchestra piece, for Score
+quest_pads | the soft chords of the orchestra piece, for Score
+quest_strings | the strings of the orchestra piece, for Score
+rain | rain on the ground, a loop
+rain_roof | rain on a roof, a loop
+rapids | white water, a loop
+reload | a magazine out and in
+ricochet | a bullet glances off
+road | tyres on asphalt, a loop
+shield | an energy shield is hit
+shift | a gear engages
+shot_pistol | a pistol
+shot_rifle | a rifle
+shot_shotgun | a shotgun
+slide | tyres slide, a loop
+speech | one syllable of somebody, for texts that appear letter by letter
+splash | something falls into water
+spray | tyres on a wet road, a loop
+step_dirt | a footstep on earth
+step_grass | a footstep on grass
+step_gravel | a footstep on gravel
+step_metal | a footstep on metal
+step_sand | a footstep on sand
+step_snow | a footstep on snow
+step_stone | a footstep on stone
+step_water | a footstep in shallow water
+step_wood | a footstep on wood
+stream | a brook, a loop
+success | won, a rising chord
+surf | waves on a beach, a loop
+sword | blade on blade
+teleport | gone, and somewhere else
+thruster | a rocket engine, a loop
+thunder | thunder
+tick | a small click, as of a clock or a list
+ui_back | the interface: back
+ui_click | the interface: a button
+ui_error | the interface: not possible
+ui_move | the interface: the choice moves
+ui_ok | the interface: accepted
+underwater | below the surface, a loop
+wastegate | a turbo lets off
+whoosh | something swings through the air
+wind | wind, a loop
+wings | air over a glider's cloth, a loop
+zap | electricity

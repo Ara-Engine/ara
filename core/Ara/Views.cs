@@ -15,6 +15,8 @@ public sealed unsafe class MeshView : Component
     /// <summary>Light added over the whole object, for hits and highlights.</summary>
     public Color Flash { get; set { field = value; Changed(); } } = Color.Black;
     [Range(0, 1)] public float Fade { get; set { field = value; Changed(); } }
+    /// <summary>Where something stands in front of it, it shows in this colour: troops behind trees, a companion behind a wall, a key in a drawer. Color.Clear, as at first, hides it like everything else.</summary>
+    public Color Behind { get; set { field = value; Changed(); } } = Color.Clear;
     public bool Shadows { get; set { field = value; Changed(); } } = true;
     /// <summary>Only its shadow is there: a plain hull that casts for something finely modelled whose own Shadows are off.</summary>
     public bool OnlyShadow { get; set { field = value; Changed(); } }
@@ -55,7 +57,7 @@ public sealed unsafe class MeshView : Component
         if (id == 0) return;
         var o = new AraObject
         {
-            color = Tint.Linear, emissive = Glow.Linear with { W = 1 }, rim = Flash.Linear with { W = Rim ? 3 : .01f }, draw_distance = DrawDistance, lod_bias = 0, fade = Fade,
+            color = Tint.Linear, emissive = Glow.Linear with { W = 1 }, rim = Flash.Linear with { W = Rim ? 3 : .01f }, draw_distance = DrawDistance, lod_bias = 0, fade = Fade, behind = Behind.Bytes,
             flags = (running ? 0u : 1u) | (Shadows ? 0 : 2u) | (Foreground ? 4u : 0) | (OnlyShadow ? 32u : 0) | (Sky ? 64u : 0) | (uint)Math.Max(0, Node.Seat - 1) << 8
         };
         Native.ara_object_set(id, &o);
@@ -79,6 +81,8 @@ public sealed unsafe class ModelView : Component
     public Color Flash { get; set { field = value; Changed(); } } = Color.Black;
     public bool Rim { get; set { field = value; Changed(); } }
     [Range(0, 1)] public float Fade { get; set { field = value; Changed(); } }
+    /// <summary>Where something stands in front of it, it shows in this colour: troops behind trees, a companion behind a wall, a key in a drawer. Color.Clear, as at first, hides it like everything else.</summary>
+    public Color Behind { get; set { field = value; Changed(); } } = Color.Clear;
     public bool Shadows { get; set { field = value; Changed(); } } = true;
     public float DrawDistance { get; set { field = value; Changed(); } }
     public bool Foreground { get; set { field = value; Changed(); } }
@@ -117,6 +121,23 @@ public sealed unsafe class ModelView : Component
         _ = material.Ready; dressed[name] = material; Wear(); return this;
     }
     static readonly HashSet<(Model?, string)> missed = [];
+    static readonly string[] clothes = ["cloth", "cape", "wool", "linen", "wraps", "shirt", "coat", "robe", "tunic", "jacket", "dress", "trousers", "pants"];
+    static readonly Dictionary<string, string[]> wears = new() { ["raider"] = ["wool", "leather"], ["ogre"] = ["fur"] };
+    static readonly Dictionary<(Material, Color), Material> dyed = [];
+    /// <summary>The clothes of a person in another colour, for sides that must be told apart. Folds, metal, leather, skin and hair stay as they are. On a model with no part that is called like clothes, name the materials.
+    /// A colour with less opacity dyes less.</summary>
+    public ModelView Dye(Color color, params string[] materials)
+    {
+        if (Model is not { } model) return this;
+        var worn = materials.Length > 0 ? materials : wears.GetValueOrDefault(Path.GetFileNameWithoutExtension(model.Source)) ?? [.. model.Materials.Select(m => m.Name).Where(n => clothes.Any(c => n.Contains(c, StringComparison.OrdinalIgnoreCase)))]; bool one = worn.Length == 0; // scanned people are one picture from the neck down
+        foreach (var name in one ? ["body"] : worn)
+        {
+            if (model.Material(name) is not { } plain) { Dress(name, new Material(color)); continue; }
+            if (!dyed.TryGetValue((plain, color), out var m)) { dyed[(plain, color)] = m = plain.Copy(); m.Surface = "Dyed"; m.With(0, color.Linear); m.With(1, one ? 1 : 0); }
+            Dress(name, m);
+        }
+        return this;
+    }
     void Wear()
     {
         if (root == 0 || dressed.Count == 0) return;
@@ -173,7 +194,7 @@ public sealed unsafe class ModelView : Component
         if (Model == null) { Free(); return; }
         var o = new AraObject
         {
-            color = Tint.Linear, emissive = Glow.Linear with { W = 1 }, rim = Flash.Linear with { W = Rim ? 3 : .01f }, draw_distance = DrawDistance, fade = Fade,
+            color = Tint.Linear, emissive = Glow.Linear with { W = 1 }, rim = Flash.Linear with { W = Rim ? 3 : .01f }, draw_distance = DrawDistance, fade = Fade, behind = Behind.Bytes,
             flags = (running ? 0u : 1u) | (Shadows ? 0 : 2u) | (Foreground ? 4u : 0) | (OnlyShadow ? 32u : 0) | (uint)Math.Max(0, Node.Seat - 1) << 8
         };
         foreach (var id in objects) Native.ara_object_set(id, &o);

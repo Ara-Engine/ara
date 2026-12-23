@@ -960,6 +960,92 @@ def heart(r, i):
     return x
 
 
+# ---- fields and castles
+@sound("bell", loud=.7)
+def bell(r, i):
+    """A church bell: hum, prime, tierce, quint, nominal and those above, each beating a little and dying at its own pace."""
+    s = t(8.)
+    sides = []
+    for _ in range(2):
+        x = np.zeros(len(s))
+        for ratio, gain, lasts in ((.5, .8, 7.5), (1, .7, 5.2), (1.19, .75, 4.4), (1.5, .3, 3.), (2, 1, 3.4), (2.52, .32, 2.), (3.01, .38, 1.6), (4.1, .3, 1.), (5.4, .2, .7), (6.8, .16, .45), (8.4, .1, .3)):
+            for spread in (.0011, .0022):
+                x += gain*.5*np.sin(2*np.pi*165*ratio*(1+r.uniform(-spread, spread))*s+r.uniform(0, 6.28))*np.exp(-s*3/lasts)
+        sides.append((x+fade(noise(r, 8.), .0006, .011)*.25)*np.clip((8-s)*1.5, 0, 1))
+    return space_wide(r, sides, .5, .12)
+
+
+def space_wide(r, sides, seconds, wet):
+    both = [space(r, x, seconds, wet) for x in sides]
+    return np.stack([b[:min(map(len, both))] for b in both])
+
+
+@sound(*names("horn", 2), loud=.7)
+def horn(r, i):
+    """A war horn from far across a field: one long call, or two notes a fifth apart. It opens up as the breath gets stronger."""
+    calls = (((0, 2.9, 98),), ((0, .75, 98), (.72, 2.4, 147)))[i]
+    x = np.zeros(int(3.6*RATE))
+    for at, seconds, hz in calls:
+        s = t(seconds)
+        breath = swell(seconds, .22, .5)*(.8+.2*np.clip(s/1.2, 0, 1))
+        p = 2*np.pi*np.cumsum(hz*(1-.05*np.exp(-s/.07)+.004*np.sin(2*np.pi*4.6*s)*np.clip(s/.9, 0, 1)))/RATE
+        y = sum(np.sin(p*h+r.uniform(0, .4))*breath**(1+h*.13)*np.exp(-hz*h/1300)/h**.25 for h in range(1, 30))
+        put(x, at, bend(y*.5, 1.4)+band(noise(r, seconds), 300, 2200)[:len(s)]*breath*.02)
+    return space(r, x, 1.8, .4, 90, 2600, .04)
+
+
+@sound(*names("bow", 3), loud=.6)
+def bow(r, i):
+    """An arrow leaves: the string slaps, the wood answers, and air closes behind it."""
+    x = np.zeros(int(.5*RATE))
+    put(x, 0, pluck(r, r.uniform(92, 118), .3, .9)*np.linspace(1, 0, int(.3*RATE)), .7)
+    put(x, 0, fade(band(noise(r, .1), 500, 4200), .0006, .009), .7)
+    put(x, .004, ring(r, [(310, .03, .5), (720, .018, .35)], .2, .06), .5)
+    put(x, .012, band(noise(r, .3), 1400, 6500)*np.exp(-t(.3)/.06)*(1-np.exp(-t(.3)/.01)), .22)
+    return space(r, x, .2, .08)
+
+
+@sound(*names("arrow", 3), loud=.65)
+def arrow(r, i):
+    """An arrow stops in wood: a hard knock, and the shaft trembles."""
+    x = ring(r, [(190, .04, .8), (430, .03, .6), (1150, .012, .4)], .5, .08)
+    put(x, 0, fade(band(noise(r, .1), 700, 6000), .0003, .006), .9)
+    s = t(.4)
+    put(x, .004, np.sin(2*np.pi*r.uniform(62, 80)*s)*np.exp(-s/.09)*(1+.6*np.sin(2*np.pi*31*s)), .4)
+    return space(r, x, .2, .1)
+
+
+@sound(*names("sword", 5), loud=.7)
+def sword(r, i):
+    """Blade on blade: thin steel rings high and long, and the edges scrape along each other."""
+    base = r.uniform(620, 900)
+    x = ring(r, [(base*k, d, g) for k, d, g in ((1, .16, .35), (1.63, .3, .5), (2.41, .34, .55), (3.37, .26, .5), (4.74, .2, .42), (6.6, .13, .33), (9.1, .07, .22))], 2.4, .02)
+    put(x, 0, fade(band(noise(r, .1), 1500, 12000), .0002, .006), 1.2)
+    length = r.uniform(.05, .16)
+    put(x, .008, band(noise(r, length), 3200, 11000)*np.sin(np.pi*np.linspace(0, 1, int(length*RATE)))*r.uniform(.05, .3))
+    put(x, 0, thud(150, .018), .5)
+    return space(r, x, .4, .14)
+
+
+@sound(*names("chop", 3), loud=.75)
+def chop(r, i):
+    """An axe in a trunk: deeper than a knock on a board, with chips that fly."""
+    x = ring(r, [(96, .06, 1), (205, .045, .8), (390, .03, .55), (860, .014, .35)], .5, .07)
+    put(x, 0, fade(band(noise(r, .1), 500, 6500), .0004, .011), 1)
+    put(x, .02, grains(r, .3, 16, lambda: tick(r, 900, 3800, .004), lambda u: (1-u)**2*r.uniform(.1, 1)), .3)
+    return space(r, x, .5, .2)
+
+
+@sound(*names("anvil", 3), loud=.65)
+def anvil(r, i):
+    """A hammer on an anvil: a clear high tone over a heavy block."""
+    base = r.uniform(1150, 1210)
+    x = ring(r, [(base, .42, .7), (base*1.49, .3, .4), (base*2.34, .34, .5), (base*3.61, .2, .35), (base*5.2, .1, .25)], 3., .006)
+    put(x, 0, fade(band(noise(r, .1), 900, 9000), .0002, .006), 1.1)
+    put(x, 0, thud(120, .035), 1)
+    return space(r, x, .4, .14)
+
+
 def make(name):
     f, i, loud, loop = made[name]
     seed = sum(ord(c)*131**k for k, c in enumerate(name)) % (1 << 32)

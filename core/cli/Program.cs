@@ -22,6 +22,7 @@ static class Program
           ara api WORDS                     exact names of types and methods, such as ara api Vehicle or ara api spawn particles
           ara find [WORDS] [OUT.png]        search free models: props, plants, rocks, furniture, people of every trade, animals. With OUT.png also what they look like
           ara get [GAME] MODEL...           add some of them to a game    --detail 1k|2k|4k   (textures, 1k unless told otherwise)
+          ara sounds [WORDS]                the sounds that come with the engine and what they are, such as ara sounds sword
           ara show [GAME] MODEL [OUT.png]   a model from four sides, its size, parts, materials and movements. MODEL is a file or an engine figure such as knight
           ara games                         list the examples
           ara mcp                           the engine as tools for an AI agent: claude mcp add ara -- ara mcp
@@ -87,6 +88,7 @@ static class Program
                 case "show": return Shown(rest);
                 case "guide": Console.WriteLine(Manual.Guide(string.Join(' ', rest), Engine.Core)); break;
                 case "api": Console.WriteLine(rest.Count > 0 ? Manual.Api(string.Join(' ', rest), Engine.Core).TrimEnd() : "Give a type or some words: ara api Vehicle, ara api spawn particles"); break;
+                case "sounds": Console.WriteLine(Manual.Sounds(string.Join(' ', rest), Engine.Core)); break;
                 case "games": foreach (var e in Game.Examples) Console.WriteLine($"  {e.Name,-12}{e.About}"); break;
                 case "mcp": return new Mcp().Serve();
                 case "engine": Engine.Command(rest); break;
