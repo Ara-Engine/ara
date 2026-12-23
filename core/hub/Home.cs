@@ -5,15 +5,19 @@ sealed partial class Hub
     static void HomePage(Rect r)
     {
         if (Games.Count == 0) { Welcome(r); return; }
-        var shown = Games.Where((g, i) => search == "" ? i > 0 : g.Name.Contains(search, StringComparison.OrdinalIgnoreCase)).ToList(); var first = Games[0]; var ideas = Games.Count < 5 && search == "" ? Examples.Where(e => e.Name != "blank").Take(4).ToList() : [];
-        float tall = Math.Clamp(r.H * .47f, 330, 460), wide = r.W, grid = Grid(new(0, 0, wide, 0), shown.Count, 270, 58, null), more = ideas.Count > 0 ? 58 + Grid(new(0, 0, wide, 0), ideas.Count, 230, 52, null) : 0;
-        using var _ = Rolling(r, "home", 30 + tall + 30 + 52 + grid + more + 20, out var c); c.W = wide; c.CutTop(30);
+        var shown = Games.Where((g, i) => search == "" ? i > 0 : g.Name.Contains(search, StringComparison.OrdinalIgnoreCase)).ToList(); var first = Games[0]; var ideas = Games.Count < 5 && search == "" ? Examples.Where(e => e.Name != "blank").Take(Math.Clamp((int)((r.W + 20) / 250), 3, 6)).ToList() : [];
+        bool alone = Games.Count == 1; // then the large picture says it all
+        float tall = Math.Clamp(r.H * .47f, 330, 460), wide = r.W, grid = alone ? 0 : 52 + Grid(new(0, 0, wide, 0), shown.Count, 270, 58, null), more = ideas.Count > 0 ? 58 + Grid(new(0, 0, wide, 0), ideas.Count, 230, 52, null) : 0;
+        using var _ = Rolling(r, "home", 30 + tall + 30 + grid + more + 20, out var c); c.W = wide; c.CutTop(30);
         lit = Covers.FileOf(first.Path); Latest(c.CutTop(tall, 30), first);
-        var head = c.CutTop(52); Look.Heading(search == "" ? Games.Count > 1 ? "Your games" : "Only one so far" : "Found", head.X, head.Y + 6); var strip = new Rect(head.X, head.Y, head.W, 34);
-        if (Look.Right(ref strip, "Add a folder", "folder-plus")) AddFolder(); if (Games.Count > 6) Look.Search(strip.CutRight(230, 8), "search games", ref search, "Search");
-        if (shown.Count == 0 && search != "") Ui.Text("Nothing has this name.", c.X, c.Y + 4, 14, Look.Dim); Grid(c, shown.Count, 270, 58, (i, cell) => Card(cell, shown[i])); c.CutTop(grid);
+        void Add(Rect strip) { if (Look.Right(ref strip, "Add a folder", "folder-plus")) AddFolder(); if (Games.Count > 6) Look.Search(strip.CutRight(230, 8), "search games", ref search, "Search"); }
+        if (!alone)
+        {
+            var part = c.CutTop(grid); var head = part.CutTop(52); Look.Heading(search == "" ? "Your games" : "Found", head.X, head.Y + 6); Add(new(head.X, head.Y, head.W, 34));
+            if (shown.Count == 0 && search != "") Ui.Text("Nothing has this name.", part.X, part.Y + 4, 14, Look.Dim); Grid(part, shown.Count, 270, 58, (i, cell) => Card(cell, shown[i]));
+        }
         if (ideas.Count == 0) return;
-        Look.Heading("Begin with something that works", c.X, c.CutTop(58).Y + 16);
+        var last = c.CutTop(58); Look.Heading("Begin with something that works", last.X, last.Y + (alone ? 8 : 16)); if (alone) Add(new(last.X, last.Y, last.W, 34));
         using (Ui.Group("ideas")) Grid(c, ideas.Count, 230, 52, (i, cell) => { var e = ideas[i]; if (Look.Tile(new(cell.X, cell.Y, cell.W, cell.H - 52), ExamplePicture(e.Name), ExampleStrip(e.Name)).Clicked) { from = e.Name; Go(Page.New); } Caption(cell, e); });
     }
 
@@ -77,7 +81,7 @@ sealed partial class Hub
         if (Job.Of(folder) is { Up: false }) return; // one thing at a time
         if (engine == null) { Missing(folder); return; }
         if (!Dotnet.Here) { NeedDotnet(() => Command(folder, title, engine, args, then)); return; }
-        Job.Start(folder, title, engine, args, j => { if (j.Code != 0) Trouble($"{title}: {Path.GetFileName(folder)}", j.Text); else then?.Invoke(j); });
+        Job.Start(folder, title, engine, args, j => { if (j.Code != 0) Trouble($"{Look.Named(Path.GetFileName(folder))} {(j.Text.Contains("error CS") ? "does not compile" : title is "Game" or "Editor" ? "stopped with an error" : $"could not be finished: {title.ToLowerInvariant()}")}", j.Text, folder); else then?.Invoke(j); });
     }
     static void Missing(string folder)
     {

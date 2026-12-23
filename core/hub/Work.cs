@@ -15,7 +15,9 @@ sealed class Work
     public string Folder { get; } public string Name => Look.Named(Path.GetFileName(Folder));
     public List<Line> Lines { get; } = []; public string Agent { get; private set; } = ""; string session = "";
     public bool Running => process != null; public double Since { get; private set; }
-    Process? process; bool stopped; readonly StringBuilder errors = new();
+    Process? process; bool stopped; int asked; Book.Installed? with; readonly StringBuilder errors = new();
+    /// <summary>What somebody wrote while the agent was busy. It is asked as soon as the agent is done.</summary>
+    public string Next = "";
     string File => Path.Combine(Folder, ".ara", "agent.json");
     /// <summary>The newest picture anybody took of the game.</summary>
     public string Seen => Path.Combine(Folder, ".ara", "seen") is var f && System.IO.File.Exists(f) ? f : Covers.FileOf(Folder);
@@ -62,7 +64,7 @@ sealed class Work
 
     public void Ask(string text, string agent, Book.Installed engine, string? shown = null)
     {
-        if (Running) return; if (agent != Agent) session = ""; Agent = agent; Lines.Add(new("ask", shown ?? text)); stopped = false; errors.Clear(); Since = App.Clock;
+        if (Running) return; if (agent != Agent) session = ""; Agent = agent; Lines.Add(new("ask", shown ?? text)); asked = Lines.Count; stopped = false; with = engine; errors.Clear(); Since = App.Clock;
         var path = Hub.PathOf(agent); var info = new ProcessStartInfo(path.EndsWith(".cmd") ? "cmd.exe" : path) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Folder, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         if (path.EndsWith(".cmd")) { info.ArgumentList.Add("/c"); info.ArgumentList.Add(path); }
         var servers = Path.Combine(Folder, ".ara", "mcp.json"); Directory.CreateDirectory(Path.GetDirectoryName(servers)!);
@@ -81,7 +83,8 @@ sealed class Work
             p.EnableRaisingEvents = true; p.Exited += (_, _) => { p.WaitForExit(); Hub.Soon(() => Ended(p)); };
             p.BeginOutputReadLine(); p.BeginErrorReadLine(); p.StandardInput.Write(first ? Manner + "\n\n" + text : text); p.StandardInput.Close();
         }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException) { Lines.Add(new("fail", e.Message)); process = null; }
+        catch (System.ComponentModel.Win32Exception e) { Lines.Add(new("fail", e.Message)); process = null; }
+        catch (IOException) { } // it ended before it read the question, and Ended says why
         Keep();
     }
     public void Stop() { stopped = true; try { process?.Kill(true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }
@@ -90,8 +93,9 @@ sealed class Work
     {
         int code = p.ExitCode; p.Dispose(); process = null; App.Wake(1);
         if (stopped) Lines.Add(new("do", "Stopped", "square")); else if (code != 0) { string why; lock (errors) why = errors.ToString().Trim(); Lines.Add(new("fail", why == "" ? $"{Agent} ended with {code}" : why.Length > 600 ? why[^600..] : why)); }
-        else Skin.Say($"{Name} is ready to look at", "bot", seconds: 6);
-        Keep(); Covers.Take(Folder);
+        else if (Lines.Count == asked) Lines.Add(new("fail", $"{(Agent == "claude" ? "Claude Code" : "Codex")} said nothing. Start \"{Agent}\" once in a terminal: it may have to be signed in."));
+        else if (Lines[^1].Kind != "fail" && Next == "") Skin.Say($"{Name} is ready to look at", "bot", seconds: 6);
+        Keep(); Covers.Take(Folder); if (Next != "" && with != null) { var next = Next; Next = ""; if (stopped) return; Ask(next, Agent, with); }
     }
 
     // ---- what the agent says, in the words of both programs
@@ -184,7 +188,7 @@ sealed partial class Hub
         // ---- the game
         float tall = MathF.Min(r.W * 9 / 16, r.H - 130); var frame = r.CutTop(tall, 18); Ui.Shadow(frame.Shift(0, 14), Color.Black.Fade(.45f), 40, 18); Ui.Box(frame, Look.Card, 18);
         heroOfWork.Draw(Pictures.Get(shown, 1600) ?? Pictures.Invent(Path.GetFileName(working)), (t, k) => Ui.Image(frame, t, Color.White.Fade(k), Look.Cover(t, frame), 18)); Ui.Outline(frame, Color.White.Fade(.09f), 1, 18);
-        if (w.Running) { var chip = new Rect(frame.X + 16, frame.Y + 16, 0, 30) { W = 58 + Ui.Measure(Doing(w), 13, Font.Medium) }; Ui.Box(chip, Color.Black.Fade(.6f), 15); Look.Spinner(new(chip.X + 18, chip.Center.Y), 7, Color.White); Ui.Text(Doing(w), new Rect(chip.X + 36, chip.Y, chip.W, chip.H), 13, Color.White, font: Font.Medium); }
+        if (w.Running) { var chip = new Rect(frame.X + 16, frame.Y + 16, 0, 30) { W = 58 + Ui.Measure(Doing(w), 13, Font.Medium) }; Ui.Box(chip, "#101013e6", 15); Ui.Outline(chip, Color.White.Fade(.1f), 1, 15); Look.Spinner(new(chip.X + 18, chip.Center.Y), 7, Color.White); Ui.Text(Doing(w), new Rect(chip.X + 36, chip.Y, chip.W, chip.H), 13, Color.White, font: Font.Medium); }
         var head = r.CutTop(44, 8); Look.Title(w.Name, head.X, head.Y, 28); Ui.Text(Look.Fit(Look.Short(working), r.W, 13), r.CutTop(20, 14), 13, Look.Faint);
         var row = r.CutTop(40);
         if (job is { Up: false }) { Look.Spinner(new(row.X + 14, row.Center.Y), 11, Color.White, job.Share); Ui.Text(Doing(job), new Rect(row.X + 38, row.Y, 260, row.H), 14, Look.Text, font: Font.Medium); }
@@ -201,8 +205,9 @@ sealed partial class Hub
         Look.Panel(talk, 18); talk = talk.Shrink(18, 16); var makers = Makers; var box = talk.CutBottom(96); talk.CutBottom(12);
         float width = talk.W - 12; if (countedFor != working) { countedFor = working; counted = -1; }
         float Height(Work.Line l) => l.Kind switch { "ask" => Ui.ParagraphHeight(l.Text, width - 28, 14, leading: 1.5f) + 20 + 16, "do" => 27, "fail" => Ui.ParagraphHeight(l.Text, width, 13) + 14, _ => Ui.ParagraphHeight(Bare(l.Text), width, 14, leading: 1.5f) + 22 };
-        float all = w.Lines.Sum(Height) + 8;
+        float all = w.Lines.Sum(Height) + 8 + (w.Next == "" ? 0 : Height(new("ask", w.Next)));
         using (Ui.Scroll(talk, "talk " + working, all, out var c))
+        {
             foreach (var l in w.Lines)
             {
                 var at = c.CutTop(Height(l)); if (at.Bottom < talk.Y || at.Y > talk.Bottom) continue; at.W = width;
@@ -214,14 +219,17 @@ sealed partial class Hub
                     default: at.Y += 7; Ui.Paragraph(Bare(l.Text), at, 14, Look.Text, leading: 1.5f); break;
                 }
             }
+            if (w.Next != "") { var at = c with { W = width, H = Height(new("ask", w.Next)) - 16 }; Ui.Outline(at, Color.White.Fade(.14f), 1, 12); Ui.Paragraph(w.Next, at.Shrink(14, 10), 14, Look.Dim, leading: 1.5f); if (Skin.Tool(new(at.Right - 28, at.Y + 6, 22, 22), "x", "Do not ask this", size: 13)) w.Next = ""; }
+        }
         if (w.Lines.Count == 0) Ui.Paragraph("Say what should change, or what is missing. Your agent writes it, plays it and shows you.", talk.Shrink(0, 6), 14, Look.Dim, leading: 1.5f);
-        if (counted != w.Lines.Count) { counted = w.Lines.Count; Ui.Reveal("talk " + working, all - 1, 1, talk.H); }
+        if (w.Lines.Count + (w.Next == "" ? 0 : 1) is var lines && counted != lines) { counted = lines; Ui.Reveal("talk " + working, all - 1, 1, talk.H); }
 
         Look.Field(box); var send = new Rect(box.Right - 46, box.Bottom - 46, 38, 38);
         if (makers.Count == 0) { Ui.Paragraph("Claude Code or Codex can do this. Neither was found on this computer.", box.Shrink(14, 12), 13, Look.Faint); return; }
         whom = Math.Min(whom, makers.Count - 1); var mine = makers.Find(a => a.Program == w.Agent) ?? makers[whom];
-        bool enter = Ui.Area(new(box.X + 2, box.Y + 2, box.W - 54, box.H - 4), "message", ref message, w.Running ? "It is working. Write what comes next" : $"Ask {mine.Name}"); bool ready = message.Trim() != "" && !w.Running;
-        if (w.Running) { if (Look.Round(send.Center, 18, "square", "Stop", true)) w.Stop(); }
+        bool enter = Ui.Area(new(box.X + 2, box.Y + 2, box.W - 54, box.H - 4), "message", ref message, w.Running ? "It is working. What you write now comes next" : $"Ask {mine.Name}"); bool ready = message.Trim() != "";
+        if (w.Running && !ready) { if (Look.Round(send.Center, 18, "square", "Stop", true)) w.Stop(); }
+        else if (w.Running) { if (Look.Round(send.Center, 18, "arrow-up", "Ask this when it is done", true) || enter) { w.Next = w.Next == "" ? message.Trim() : w.Next + "\n" + message.Trim(); message = ""; } }
         else if ((Look.Round(send.Center, 18, "arrow-up", "Send", ready) || enter) && ready && EngineFor(working) is { } e) { w.Ask(message.Trim(), mine.Program, e); message = ""; }
     }
     static string Doing(Work w) { int s = (int)(App.Clock - w.Since); App.Wake(1); return w.Lines.LastOrDefault(l => l.Kind == "do")?.Text is { } last && w.Lines[^1].Kind != "ask" ? $"{Look.Fit(last, 260, 13)}   {s / 60}:{s % 60:00}" : $"Thinking   {s / 60}:{s % 60:00}"; }

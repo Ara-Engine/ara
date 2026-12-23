@@ -61,7 +61,7 @@ sealed partial class Hub
             foreach (var (name, game) in inside)
             {
                 var row = list.CutTop(30); if (row.Bottom < r.Y || row.Y > r.Bottom) continue; var a = Ui.Press(Ui.Id("in " + name), row); if (a.Warm > 0) Ui.Box(row, Color.White.Fade(.07f * a.Warm), 5);
-                Ui.Icon(game ? "gamepad-2" : "folder", new(row.X + 8, row.Y, 18, row.H), 15, game ? Look.Warm : Look.Dim); Ui.Text(name, new Rect(row.X + 34, row.Y, row.W - 110, row.H), 13, Look.Text); if (game) Ui.Text("game", new Rect(row.X, row.Y, row.W - 12, row.H), 12, Look.Warm, Align.Right);
+                Ui.Icon(game ? "gamepad-2" : "folder", new(row.X + 8, row.Y, 18, row.H), 15, game ? Look.Blue : Look.Dim); Ui.Text(name, new Rect(row.X + 34, row.Y, row.W - 110, row.H), 13, Look.Text); if (game) Ui.Text(Games.Any(g => g.Path == Path.Combine(at, name)) ? "in your list" : "game", new Rect(row.X, row.Y, row.W - 12, row.H), 12, Look.Blue, Align.Right);
                 if (a.Clicked) at = Path.Combine(at, name);
             }
         if (inside.Count == 0) Ui.Text("No folders in here", r, 13, Look.Faint, Align.Center);
@@ -78,14 +78,19 @@ sealed partial class Hub
     }
 
     // ---- when something went wrong
-    static (string title, string text)? trouble;
-    public static void Trouble(string title, string text) { trouble = (title, text); App.Wake(1); }
+    static (string title, string text, string folder)? trouble;
+    /// <summary>With the folder of a game an agent can be asked to repair it.</summary>
+    public static void Trouble(string title, string text, string folder = "") { trouble = (title, text.Trim(), folder); App.Wake(1); }
     static void DrawTrouble()
     {
         if (trouble is not { } t) return;
-        var r = Window("trouble", 760, 520); var head = r.CutTop(28, 12); Ui.Icon("triangle-alert", head.CutLeft(24, 8), 19, Look.Red); Ui.Text(t.title, head, 18, Look.Text, font: Font.Strong);
+        float high = Ui.ParagraphHeight(t.text, 660, 12.5f, Font.Mono) + 24; var r = Window("trouble", 760, 140 + Math.Clamp(high, 90, 380)); var head = r.CutTop(28, 12); Ui.Icon("triangle-alert", head.CutLeft(24, 8), 19, Look.Red); Ui.Text(t.title, head, 18, Look.Text, font: Font.Strong);
         var foot = r.CutBottom(38); r.CutBottom(14); Look.Field(r);
         using (Ui.Scroll(r.Shrink(6), "trouble text", Ui.ParagraphHeight(t.text, r.W - 40, 12.5f, Font.Mono) + 16, out var c)) Ui.Paragraph(t.text, c.Shrink(8, 6), 12.5f, "#d7dbe0", font: Font.Mono);
         if (Look.Right(ref foot, "Close", strong: true) || Input.Pressed(Key.Escape)) trouble = null; if (Look.Right(ref foot, "Copy", "copy")) Copy(t.text);
+        if (t.folder != "" && Makers is [var maker, ..] && EngineFor(t.folder) is { } e && Work.Of(t.folder) is { Running: false } w && Look.Left(ref foot, $"Let {maker.Name} fix it", "sparkles"))
+        {
+            trouble = null; w.Ask($"This went wrong with the game in the current folder:\n\n{t.text[^Math.Min(t.text.Length, 6000)..]}\n\nFind the cause, repair it, and check that the game builds, starts and still looks right.", maker.Program, e, "Repair what is wrong"); Together(t.folder);
+        }
     }
 }

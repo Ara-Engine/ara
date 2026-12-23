@@ -77,6 +77,8 @@ def hub(system):
     folder.parent.mkdir(parents=True)
     run(ROOT / "ara", "pack", "core/hub", "--for", system, "--to", folder)
     os.remove(str(folder) + ".zip")
+    for part in ("scans", "leaves", "assets/effects", "assets/sounds"):  # a window with text and pictures needs none of it
+        shutil.rmtree(folder / "engine" / part)
     pictures = folder / "Assets/Pictures"  # what the Hub shows before there is an engine
     pictures.mkdir(parents=True)
     for f in (ROOT / "docs/pictures").glob("*.jpg"):
