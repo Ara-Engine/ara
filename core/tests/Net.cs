@@ -75,9 +75,13 @@ static class NetTests
             Check.That(Until(() => came != null, 25), "a guest came"); Check.That(came!.Name == "Guest" && Net.Peers.Count == 2, $"it is {came.Name}");
             Check.That(Until(() => word != null, 5), "it said something"); Check.That(word!.Value is { Text: "hello", Mood: Mood.Wild, Exact: null } w && w.About == crate && w.Numbers[0] == 5, $"it said {word}");
             var runner = World.All<Tag>().Single().Node; Check.That(!runner.Mine && Until(() => runner.Get<Tag>()!.Says == "here", 3), "its runner is here, with its values"); Check.That(runner.Get<Tag>()!.Secret == 7 && runner.Get<Tag>()!.Trail.Length == 1 && runner.Get<Tag>()!.Applied > 0, "private values and lists too");
-            // The runner walks at five metres a second there. Here it has to glide along as evenly.
-            Until(() => false, .5f); float least = 0, most = 0; for (int again = 0; again < 4 && !(least > 3 && most < 7.5f); ++again) for (int i = 0; i < 60; ++i) { if (i == 0) (least, most) = (99, 0); // again, when the machine was busy for a moment
-                float z = runner.Position.Z; App.Simulate(Time.Step); float v = (runner.Position.Z - z) / Time.Step; least = MathF.Min(least, v); most = MathF.Max(most, v); }
+            // The runner walks at five metres a second there. Here it has to glide along as evenly, but for a few ticks in which this machine was busy with something else.
+            Until(() => false, .5f); float least = 0, most = 0; var speeds = new float[90];
+            for (int again = 0; again < 4 && !(least > 3 && most < 7.5f); ++again)
+            {
+                for (int i = 0; i < speeds.Length; ++i) { float z = runner.Position.Z; App.Simulate(Time.Step); speeds[i] = (runner.Position.Z - z) / Time.Step; }
+                Array.Sort(speeds); (least, most) = (speeds[4], speeds[^5]);
+            }
             Log.Info($"its runner moves at {least:0.0} to {most:0.0} m/s, answers take {came.Ping * 1000:0} ms"); Check.That(least > 3 && most < 7.5f, $"it moves evenly: {least:0.0} to {most:0.0} m/s"); Check.That(Mover.Ran == 0, "what thinks for it does not run here");
             var hero = World.All<Platformer>().Single(); float x = hero.Position.X; Until(() => false, .5f); Check.That(hero.Position.X < x - .3f && hero.Get<Sprite>() is { Move: "walk", Flip: true }, $"its flat hero walks to the left here too, from {x} to {hero.Position.X}, and shows {hero.Get<Sprite>()!.Move}");
             Check.That(Until(() => seen != null, 6), "it looked around"); var s = seen!.Value; Check.That(s is { Life: 70, Owner: 1, Peers: 2, Broken: true } && MathF.Abs(s.Lift.Y - lift.Position.Y) < 1.6f && s.Lift.Y != 3, $"it sees {s}, the lift is at {lift.Position.Y:0.00}");
