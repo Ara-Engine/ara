@@ -207,9 +207,17 @@ void know_body(Model& m) {
     size_t joints=size_t(std::count(joint.begin(),joint.end(),1));
     if (joints<8) return;
     for (auto& n:m.nodes) words.push_back(read_name(n.name));
-    // "horse Spine", "Alice_Spine": a word that nearly every bone begins with says nothing
-    for (size_t n=0;n<count;++n) if (joint[n]) for (auto& t:words[n].list) if (!std::isdigit(uint8_t(t[0]))) {if (t!="l" && t!="r" && t!="left" && t!="right") ++first[t];break;}
-    for (auto& [word,times]:first) if (times>joints/2) for (auto& w:words) if (w.key.rfind(word,0)==0 && w.key.size()>word.size()) w.key=w.key.substr(word.size());
+    // "horse Spine", "roe_deer Spine", "Alice_Spine": words that nearly every bone begins with say nothing
+    std::vector<size_t> past(count);
+    auto next=[&](size_t n) {auto& l=words[n].list;size_t k=past[n];while (k<l.size() && std::isdigit(uint8_t(l[k][0]))) ++k;return k;};
+    for (bool again=true;again;) {
+        again=false;first.clear();
+        for (size_t n=0;n<count;++n) if (joint[n]) if (size_t k=next(n);k<words[n].list.size()) if (auto& t=words[n].list[k];t!="l" && t!="r" && t!="left" && t!="right") ++first[t];
+        for (auto& [word,times]:first) if (times>joints/2) for (size_t n=0;n<count;++n) if (size_t k=next(n);k<words[n].list.size() && words[n].list[k]==word) {
+            again=true;past[n]=k+1;
+            if (auto& key=words[n].key;key.rfind(word,0)==0 && key.size()>word.size()) key=key.substr(word.size());
+        }
+    }
     std::vector<int> body(Places,-1);
     std::vector<int> rank(Places,INT_MAX);
     auto hangs=[&](int n,int on) {for (;n>=0;n=m.nodes[size_t(n)].parent) if (n==on) return true;return false;};

@@ -102,14 +102,14 @@ public sealed unsafe class Cinema : Component
     /// <summary>Everything that has a place or a value at this time.</summary>
     void Set(float time)
     {
-        foreach (var r in Reels)
+        Settle(); foreach (var r in Reels)
         {
             int i = r.Of.Before(time); if (r.Of.Kind is TrackKind.Value && i < 0 && r.Of.Cues[0].At > time || i < 0) continue;
             if (r.Of.Kind == TrackKind.Value && Ready(r)) r.Knob!.Value = r.Of.Now(time);
             else if (r.Of.Kind == TrackKind.Move && Ready(r))
             {
                 var (at, turn) = Stand(r, i, time); var n = r.Who!; bool jump = jumping || !World.Playing || r.Shot < 0 && Vector3.Distance(n.Position, at) > .4f || Vector3.Distance(n.Position, at) > MathF.Max(1, 90 * Time.Step * Speed); r.Shot = i;
-                if (jump) n.Teleport(at, turn); else { n.Position = at; n.Rotation = turn; }
+                if (jump) n.Teleport(at, turn); else { n.Position = at; n.Rotation = turn; } if (n == Node) left = n.LocalPosition;
             }
         }
     }
@@ -153,7 +153,18 @@ public sealed unsafe class Cinema : Component
     /// <summary>What places and turns of a cue are measured from.</summary>
     (Vector3 at, Quaternion turn) Space(Reel r, Cue c)
     {
-        var from = c.On != "" ? Find(c.On) ?? Node : Node; if (c.Place is not { } p) return (r.At, c.Turn is { } t ? from.Rotation * t : r.Turn); return (from.ToWorld(p), c.Turn is { } q ? from.Rotation * q : r.Turn);
+        var (from, how) = c.On != "" && Find(c.On) is { } on && on != Node ? (on.Matrix, on.Rotation) : Here; return (c.Place is { } p ? Vector3.Transform(p, from) : r.At, c.Turn is { } t ? how * t : r.Turn);
+    }
+    /// <summary>Where its node stood before the film moved it, in its parent. A door that opens by its own film is measured from the closed door.</summary>
+    (Vector3 at, Quaternion turn, Vector3 scale)? home; Vector3 left;
+    (Matrix4x4 from, Quaternion how) Here => home is { } h ? (Matrix4x4.CreateScale(h.scale) * Matrix4x4.CreateFromQuaternion(h.turn) * Matrix4x4.CreateTranslation(h.at) * (Node.Parent?.Matrix ?? Matrix4x4.Identity), (Node.Parent?.Rotation ?? Quaternion.Identity) * h.turn) : (Node.Matrix, Node.Rotation);
+    internal Vector3 In(Vector3 world) => Matrix4x4.Invert(Here.from, out var back) ? Vector3.Transform(world, back) : world;
+    internal Quaternion In(Quaternion world) => Quaternion.Conjugate(Here.how) * world;
+    void Settle()
+    {
+        bool own = false; foreach (var r in Reels) own |= r.Of.Kind == TrackKind.Move && (r.Who ?? Find(r.Of.Target)) == Node;
+        if (!own) home = null; else if (home == null || Vector3.Distance(left, Node.LocalPosition) > .001f) home = (Node.LocalPosition, Node.LocalRotation, Node.LocalScale);
+        left = Node.LocalPosition;
     }
     Vector3 Spot(Reel r, int i) => Space(r, r.Of.Cues[Math.Clamp(i, 0, r.Of.Cues.Count - 1)]).at;
     Vector3 Way(Reel r, int i, float time, float rest) => r.Of.Curve(i, time, rest, new(Spot(r, i - 1), 0), new(Spot(r, i), 0), new(Spot(r, i + 1), 0), new(Spot(r, i + 2), 0)).XYZ();
@@ -326,5 +337,5 @@ public sealed unsafe class Cinema : Component
     {
         if (r.Who is not { Alive: true } n) return; if (r.Of.Kind == TrackKind.Move) n.Teleport(r.At, r.Turn); if (r.Knob != null) { r.Knob.Again(); r.Knob.Value = r.Value; } if (r.Of.Kind is TrackKind.Act or TrackKind.Move or TrackKind.Say && r.Figure is { } f) { f.Shown.Clear(); f.Show(); }
     }
-    internal void Back() { if (reels == null) return; foreach (var r in reels) if (r.Begun) Restore(r); reels = null; heads.Clear(); }
+    internal void Back() { if (reels == null) return; foreach (var r in reels) if (r.Begun) Restore(r); reels = null; home = null; heads.Clear(); }
 }

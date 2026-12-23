@@ -53,22 +53,22 @@ static class Timeline
     static Cue At(Track t, float when) { foreach (var c in t.Cues) if (MathF.Abs(c.At - when) < .02f) return c; var made = t.Before(when) is >= 0 and var i ? new Cue { Ease = t.Cues[i].Ease } : new(); made.At = when; return t.Add(made); }
     static void KeyCamera(bool cut)
     {
-        var from = Stand().Node; var view = through && Lens is { } l ? (l.At, l.Turn, l.Fov) : (Stage.At, Maths.Angles(Stage.Pitch, Stage.Yaw), Stage.Fov); Cue? made = null;
+        var from = Stand(); var view = through && Lens is { } l ? (l.At, l.Turn, l.Fov) : (Stage.At, Maths.Angles(Stage.Pitch, Stage.Yaw), Stage.Fov); Cue? made = null;
         Edit(cut ? "cut to this view" : "camera here", () =>
         {
             var t = track = Film!.Track(TrackKind.Camera); int i = t.Before(time); var before = i >= 0 ? t.Cues[i] : null; made = cut && before != null && time - before.At > .02f ? t.Add(new() { At = time }) : At(t, time);
             if (before != null && before != made) (made.Aperture, made.Shake, made.Ease) = (before.Aperture, before.Shake, before.Ease);
-            made.Cut = cut || t.Cues.Count == 1; made.Place = from.ToLocal(view.Item1); made.Turn = Quaternion.Conjugate(from.Rotation) * view.Item2; made.Look = ""; made.On = ""; made.Fov = view.Item3;
+            made.Cut = cut || t.Cues.Count == 1; made.Place = from.In(view.Item1); made.Turn = from.In(view.Item2); made.Look = ""; made.On = ""; made.Fov = view.Item3;
         });
         Choose(made, track); through = true;
     }
     /// <summary>A cue on the chosen track with what is true now.</summary>
     static void KeyNow()
     {
-        if (track is not { } t) return; if (t.Kind == TrackKind.Camera) { KeyCamera(false); return; } var from = Stand().Node; var who = t.Target == "" ? from : from.Find(t.Target) ?? World.Find(t.Target); Cue? made = null;
+        if (track is not { } t) return; if (t.Kind == TrackKind.Camera) { KeyCamera(false); return; } var from = Stand(); var who = t.Target == "" ? from.Node : from.Node.Find(t.Target) ?? World.Find(t.Target); Cue? made = null;
         Edit("add a cue", () =>
         {
-            made = At(t, time); if (t.Kind == TrackKind.Move && who != null) { made.Place = from.ToLocal(who.Position); if (who.Below<Animator>().FirstOrDefault() == null) made.Turn = Quaternion.Conjugate(from.Rotation) * who.Rotation; }
+            made = At(t, time); if (t.Kind == TrackKind.Move && who != null) { made.Place = from.In(who.Position); if (who.Below<Animator>().FirstOrDefault() == null) made.Turn = from.In(who.Rotation); }
             if (t.Kind == TrackKind.Value) made.Value = Knob.Find(who, t.Field, on!)?.Value ?? default; if (t.Kind == TrackKind.Say && made.Text == "") made.Text = "…"; if (t.Kind == TrackKind.Act && made.Text == "") made.Text = "idle"; if (t.Kind == TrackKind.Event && made.Text == "") made.Text = "event";
         });
         Choose(made, t);
@@ -104,9 +104,9 @@ static class Timeline
         if (History.Count < mark) { states.Clear(); mark = History.Count; return; }
         foreach (var (n, was) in states.ToArray())
         {
-            if (!n.Alive || n == on?.Node) { states.Remove(n); continue; } var now = Take(n); bool moved = Vector3.Distance(now.At, was.At) > 1e-4f, turned = MathF.Abs(Quaternion.Dot(now.Turn, was.Turn)) < .999999f, sized = Vector3.Distance(now.Scale, was.Scale) > 1e-4f; var other = now.Values.Where(v => was.Values.TryGetValue(v.Key, out var w) && !Equals(w, v.Value)).ToList();
+            if (!n.Alive) { states.Remove(n); continue; } var now = Take(n); bool moved = Vector3.Distance(now.At, was.At) > 1e-4f, turned = MathF.Abs(Quaternion.Dot(now.Turn, was.Turn)) < .999999f, sized = Vector3.Distance(now.Scale, was.Scale) > 1e-4f; var other = now.Values.Where(v => was.Values.TryGetValue(v.Key, out var w) && !Equals(w, v.Value)).ToList();
             if (!moved && !turned && !sized && other.Count == 0) continue;
-            var name = PathOf(n); var from = Stand().Node; int steps = History.Count - mark; bool person = n.Below<Animator>().Any(); var back = Quaternion.Conjugate(from.Rotation);
+            var name = PathOf(n); var from = Stand(); int steps = History.Count - mark; bool person = n.Below<Animator>().Any();
             // The film remembers how things were before it: give it the state from before this change
             n.Position = was.At; n.Rotation = was.Turn; n.LocalScale = was.Scale; foreach (var ((type, field), _) in other) { var c = n.Components.First(c => c.GetType().Name == type); Property.Of(c.GetType()).First(p => p.Name == field).Set(c, was.Values[(type, field)]); }
             void Value(string field, object? before, object? after) { var t = track = Film!.Track(TrackKind.Value, name, field); if (t.Cues.Count == 0 && time > .02f) t.Add(new() { Value = Knob.Of(before) }); var c = At(t, time); c.Value = Knob.Of(after); chosen.Clear(); chosen.Add(c); }
@@ -114,8 +114,8 @@ static class Timeline
             {
                 if (moved || turned)
                 {
-                    var t = track = Film!.Track(TrackKind.Move, name); if (t.Cues.Count == 0 && time > .02f) t.Add(new() { Place = from.ToLocal(was.At), Turn = person ? null : back * was.Turn });
-                    var c = At(t, time); c.Place = from.ToLocal(now.At); if (turned || !person || c.Turn != null) c.Turn = back * now.Turn; c.On = ""; chosen.Clear(); chosen.Add(c);
+                    var t = track = Film!.Track(TrackKind.Move, name); if (t.Cues.Count == 0 && time > .02f) t.Add(new() { Place = from.In(was.At), Turn = person ? null : from.In(was.Turn) });
+                    var c = At(t, time); c.Place = from.In(now.At); if (turned || !person || c.Turn != null) c.Turn = from.In(now.Turn); c.On = ""; chosen.Clear(); chosen.Add(c);
                 }
                 if (sized) Value("Scale", was.Scale, now.Scale); foreach (var ((type, field), v) in other) Value($"{type}.{field}", was.Values[(type, field)], v);
             });
@@ -278,7 +278,7 @@ static class Timeline
         if (t.Kind != TrackKind.Value) return []; var type = Knob.Find(Find(t), t.Field, Stand())?.Type ?? typeof(float); int count = type == typeof(Vector2) ? 2 : type == typeof(Vector3) || type == typeof(Color) ? 3 : type == typeof(Vector4) ? 4 : 1;
         return [.. Enumerable.Range(0, count).Select(i => (count == 1 ? "" : (type == typeof(Color) ? "RGB" : "XYZW")[i].ToString(), count == 1 ? looks[TrackKind.Value].color : i < 3 ? rgb[i] : Skin.Dim, (Func<Cue, float>)(c => c.Value[i]), (Action<Cue, float>)((c, v) => c.Value = count == 1 ? new(v, v, v, 1) : With4(c.Value, i, v))))];
     }
-    static float Sample(Track t, int i, float at) => t.Kind == TrackKind.Value ? t.Now(at)[i] : Stand().Node.ToLocal(Stand().Path(t, at))[i];
+    static float Sample(Track t, int i, float at) => t.Kind == TrackKind.Value ? t.Now(at)[i] : Stand().In(Stand().Path(t, at))[i];
     static float Y(float v) => lanes.Bottom - 20 - (v - range.low) / (range.high - range.low) * (lanes.H - 40); static float V(float y) => range.low + (lanes.Bottom - 20 - y) / (lanes.H - 40) * (range.high - range.low);
     static void Curves(Track t)
     {

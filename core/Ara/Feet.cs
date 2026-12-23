@@ -36,7 +36,7 @@ public sealed unsafe class Feet : Component
     {
         of = model; legs = model.Legs.Length; hips = -1; back = []; if (legs == 0) return; var parts = model.Parts;
         List<int> Up(int n) { var l = new List<int>(); for (; n >= 0; n = parts[n].Parent) l.Add(n); return l; }
-        hips = model.PartOf(Bone.Hips)?.Index ?? Up(model.Legs[0].Hip).Skip(1).First(n => model.Legs.All(l => Up(l.Hip).Contains(n)));
+        hips = model.PartOf(Bone.Hips)?.Index ?? Up(model.Legs[0].Hip).Skip(1).LastOrDefault(n => parts[n].Matrix.Translation.Y > .01f); // the whole body of an animal, with its rump
         if (model.Human) { var list = Up((model.PartOf(Bone.UpperChest) ?? model.PartOf(Bone.Neck) ?? model.PartOf(Bone.Head)!).Index); var thighs = Up(model.Legs[0].Hip); back = [.. list.TakeWhile(n => n != hips && !thighs.Contains(n))]; }
         Vector3 At(int n) => parts[n].Matrix.Translation; var a = model.Legs[0]; leg = Vector3.Distance(At(a.Hip), At(a.Knee)) + Vector3.Distance(At(a.Knee), At(a.Foot));
         Array.Clear(feet);

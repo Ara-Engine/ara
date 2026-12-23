@@ -52,6 +52,16 @@ static class MotionTests
         var (n, _, v) = Figure(); World.Box(new(.35f, .1f, 0), new(.6f, .2f, 1), Surfaces.Concrete()); n.Position = new(0, .02f, 0); n.Add<Gait>(); App.Simulate(2); float l = At(v, Bone.LeftFoot).Y, r = At(v, Bone.RightFoot).Y;
         Check.That(MathF.Abs(MathF.Abs(l - r) - .2f) < .05f, $"one foot stands on the step, {MathF.Abs(l - r):0.00} m higher");
     }
+    [Test] static void AnimalsLieAlongTheSlope()
+    {
+        foreach (var kind in (string[])["deer", "horse"])
+        {
+            World.Clear(); var hill = World.Box(default, new(6, .4f, 40), Surfaces.Concrete()); hill.Rotation = Maths.Angles(-18, 0, 0); World.Camera(new(5, 1.6f, 0), default); var n = World.Spawn("Animal", new(0, 1.2f, 0)); n.Add<Character>(c => { c.Speed = 1.2f; c.Wish = Vector3.UnitZ; });
+            var v = n.Add<ModelView>(v => v.Model = Model.Load($"engine/models/{kind}.glb")); n.Add<Animator>(); n.Add<Gait>(); App.Simulate(2); float worst = 0, up = hill.Up.Y; var legs = v.Model!.Legs; Check.That(legs.Length == 4, $"the {kind} has {legs.Length} legs");
+            for (int i = 0; i < 60; ++i) { App.Simulate(Time.Step); float least = 9; foreach (var l in legs) { int foot = l.Toe >= 0 ? l.Toe : l.Foot; float high = Vector3.Dot(v.Part(v.Model.Parts[foot].Name)!.World.Translation - hill.Position, hill.Up) - .2f - v.Model.Parts[foot].Matrix.Translation.Y; least = MathF.Min(least, high); } worst = MathF.Max(worst, MathF.Abs(least)); }
+            Check.That(worst < .06f, $"the {kind} stands {worst:0.00} m away from the hill");
+        }
+    }
     [Test] static void NobodyWalksOnTheSpotAtAWall()
     {
         var m = new Moves(); m.State("stand", "idle"); m.State("go", "walk"); m.Go("stand", "go", "speed > .3"); m.Go("go", "stand", "speed < .2"); var (n, a, _) = Figure(moves: m); World.Box(new(0, 1, 1.5f), new(4, 2, .4f)); n.Get<Character>()!.Wish = Vector3.UnitZ;
@@ -134,6 +144,13 @@ static class MotionTests
     {
         var (n, _, _) = Figure(); n.Add<Gait>(); var c = n.Get<Character>()!; new Film { Bars = false }.Move("Hero", (0, default), (2, new(0, 0, 3))).Play(); App.Simulate(1); Check.That(!c.Enabled && n.Position.Z is > .8f and < 2.2f, $"the film walks the hero, {n.Position.Z:0.0} m"); App.Simulate(1.3f);
         Check.That(c.Enabled && MathF.Abs(n.Position.Z - 3) < .05f, "leaves them where it ends"); c.Wish = Vector3.UnitX; App.Simulate(1); Check.That(n.Position.X > .8f, "and the game has them back");
+    }
+
+    [Test] static void ALiftGoesUpAndDownForever()
+    {
+        World.Clear(); World.Camera(new(0, 2, -9), default); var shaft = World.Spawn("Shaft", new(10, 5, 0), Maths.Yaw(90)); var lift = World.Box(default, Vector3.One); lift.SetParent(shaft, false); lift.LocalPosition = new(0, 0, 2);
+        lift.Add<Cinema>(c => { c.Loop = true; c.Film = new Film().Move("", (0, default), (1, new(0, 3, 1)), (2, default)); }); float low = 99, high = -99;
+        for (int i = 0; i < 60 * 9; ++i) { App.Simulate(Time.Step); low = MathF.Min(low, lift.Position.Y); high = MathF.Max(high, lift.Position.Y); } Check.That(MathF.Abs(low - 5) < .02f && MathF.Abs(high - 8) < .02f, $"between {low:0.00} and {high:0.00}"); Check.That(!Film.Showing, "and the player keeps the camera"); Check.That(Vector3.Distance(lift.LocalPosition, new(0, 3, 3)) < .1f, $"measured from where it stood, {lift.LocalPosition}");
     }
 
     // ---- the panels
