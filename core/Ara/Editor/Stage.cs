@@ -301,11 +301,11 @@ static unsafe class Stage
     {
         bool over = false;
         Rect Bar(float x, float w) { var b = new Rect(x, r.Y + 10, w, 34); Skin.Glass(b); over |= Ui.Over(b); return b.Shrink(4); }
-        var left = Bar(r.X + 10, 4 * 30 + 8 + (Studio.HasTerrain ? 30 : 0) + (Painter.Map != null ? 30 : 0) + (Gizmo.Line != null ? 30 : 0));
+        var left = Bar(r.X + 10, 4 * 30 + 8 + (Studio.HasGround ? 30 : 0) + (Painter.Map != null ? 30 : 0) + (Gizmo.Line != null ? 30 : 0));
         foreach (var (name, icon, keys, tool) in tools) if (Skin.Tool(left.CutLeft(28, 2), icon, name, !Brush.Active && !Painter.Active && Studio.Tool == tool, keys)) { Studio.Tool = tool; Brush.Active = Painter.Active = false; }
         if (Gizmo.Line != null && Skin.Tool(left.CutLeft(28, 2), "spline-pointer", "Edit the points of this line", !Brush.Active && Studio.Tool == Tool.Points, "T")) { Studio.Tool = Tool.Points; Brush.Active = false; }
         if (Painter.Map != null && Skin.Tool(left.CutLeft(28, 2), "grid-3x3", "Paint tiles", Painter.Active, "B")) Painter.Active = !Painter.Active;
-        if (Studio.HasTerrain && Skin.Tool(left.CutLeft(28, 2), "mountain", "Shape and paint the terrain", Brush.Active, "B")) Brush.Active = !Brush.Active;
+        if (Studio.HasGround && Skin.Tool(left.CutLeft(28, 2), "mountain", "Shape, dig and paint the ground", Brush.Active, "B")) Brush.Active = !Brush.Active;
         var s = Studio.State;
         var middle = Bar(left.X + left.W + 14, 30 * 2 + 8 + 66);
         if (Skin.Tool(middle.CutLeft(28, 2), s.Local ? "box" : "globe", s.Local ? "Handles follow the object" : "Handles follow the world", false, "X")) s.Local = !s.Local;

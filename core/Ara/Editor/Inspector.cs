@@ -163,6 +163,7 @@ static class Inspector
             case MeshView { Mesh: { } m }: var size = m.Bounds.Size; Fact($"{size.X:0.##} × {size.Y:0.##} × {size.Z:0.##} m"); break;
             case ModelView { Model: { } m }: Fact($"{m.Triangles:N0} triangles, {m.Parts.Count} parts, {m.Clips.Count} animations"); break;
             case Terrain t: Fact($"{t.Cell:0.##} m between heights. Press B to shape it."); break;
+            case Volume or Blocks: Fact("Press B to dig and build."); break;
             case Spline l: Fact($"{l.Length:0.#} m long. Press T to move its points, Ctrl click adds one."); break;
             case Scatter f: if (Ui.Button(at.Take(28).Shrink(12, 0), "Plant again", icon: "refresh-cw")) f.Regrow(); break;
             case SoundSource { Sound: { } s }: if (Ui.Button(at.Take(28).Shrink(12, 0), "Listen", icon: "play")) s.Play(); break;

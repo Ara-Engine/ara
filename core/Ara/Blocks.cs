@@ -161,12 +161,21 @@ public sealed class Blocks : Component
     /// <summary>Fill a box from one block to another, both included. null clears it.</summary>
     public void Fill(Vector3 from, Vector3 to, Block? block) { var (x0, y0, z0) = Whole(Vector3.Min(from, to) - corner); var (x1, y1, z1) = Whole(Vector3.Max(from, to) - corner); for (int z = z0; z <= z1; ++z) for (int x = x0; x <= x1; ++x) for (int y = y0; y <= y1; ++y) Put(x, y, z, block?.id ?? 0); }
     /// <summary>Take away every block with its middle in the shape, except what never breaks. Returns how many that were.</summary>
-    public int Dig(Form form)
+    public int Dig(Form form) => Each(form, b => b is { Hard: > 0 }, null);
+    /// <summary>Put blocks wherever nothing stands in the shape. Plants only go on top of something.</summary>
+    public int Fill(Form form, Block block) => Each(form, b => b is null or { Form: BlockForm.Water or BlockForm.Plant }, block);
+    /// <summary>Turn every block in the shape into another one.</summary>
+    public int Paint(Form form, Block block) => Each(form, b => b is { Hard: > 0 }, block);
+    int Each(Form form, Func<Block?, bool> which, Block? to)
     {
         int n = 0; var (x0, y0, z0) = Whole(form.Bounds.Min - corner); var (x1, y1, z1) = Whole(form.Bounds.Max - corner);
-        for (int z = z0; z <= z1; ++z) for (int x = x0; x <= x1; ++x) for (int y = Math.Max(0, y0); y <= Math.Min(Height - 1, y1); ++y) if (Named(Id(x, y, z)) is { Hard: > 0 } && form.Distance(corner + new Vector3(x + .5f, y + .5f, z + .5f)) < 0) { Put(x, y, z, 0); ++n; }
+        for (int z = z0; z <= z1; ++z) for (int x = x0; x <= x1; ++x) for (int y = Math.Max(0, y0); y <= Math.Min(Height - 1, y1); ++y) if (which(Named(Id(x, y, z))) && (to is not { Form: BlockForm.Plant } || this.form[Id(x, y - 1, z)] is Full_ or Clear) && form.Distance(corner + new Vector3(x + .5f, y + .5f, z + .5f)) < 0) { Put(x, y, z, to?.id ?? 0); ++n; }
         return n;
     }
+
+    // ---- for the editor
+    internal Texture? Pictures => pictures.made.look;
+    internal Rect? Picture(Block b) => b.Material != null || b.Form == BlockForm.Water ? null : new Rect(b.tiles[0] % Block.Across / (float)Block.Across, b.tiles[0] / Block.Across / (float)Block.Across, 1f / Block.Across, 1f / Block.Across);
 
     // ---- saves, scenes and other machines
     /// <summary>Every block that was broken or placed since the world was made, in few bytes. Put it into your save, and give it back to a world with the same seed and kinds.</summary>

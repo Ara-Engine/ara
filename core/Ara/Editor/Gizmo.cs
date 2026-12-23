@@ -255,25 +255,30 @@ static class Gizmo
     public static bool HasPoint => Studio.Tool == Tool.Points && Line != null && point >= 0;
 }
 
-/// <summary>Shapes and paints the terrain with the mouse.</summary>
+/// <summary>Shapes and paints the terrain with the mouse. Tools that dig into the depth are in Digger.</summary>
 static class Brush
 {
-    public static bool Active { get => on && Studio.HasTerrain; set => on = value; }
+    public static bool Active { get => on && Studio.HasGround; set => on = value; }
     static bool on, working;
-    static int mode; static float size = 12, strength = .5f; static object? was; static float level;
+    static int mode; static float tall = 128, size = 12, strength = .5f; static object? was; static float level;
     static readonly (string name, string icon)[] modes = [("Raise", "chevrons-up"), ("Lower", "chevrons-down"), ("Smooth", "waves"), ("Flatten", "minus"), ("Path", "footprints"), ("Rock", "mountain"), ("Clean", "eraser")];
     public static bool Panel(Rect r)
     {
-        var b = new Rect(r.X + 10, r.Y + 52, 196, 128);
+        // The first row shapes the heights of a landscape, the second one goes into the depth of any ground
+        bool land = Terrain.Main != null; if (!land && mode < modes.Length) mode = modes.Length;
+        var b = new Rect(r.X + 10, r.Y + 52, 198, tall + 16);
         Skin.Glass(b);
-        bool over = Ui.Over(b); var i = b.Shrink(8);
-        var row = i.CutTop(26, 6);
-        for (int m = 0; m < modes.Length; ++m) if (Skin.Tool(row.CutLeft(25, .8f), modes[m].icon, modes[m].name, mode == m)) mode = m;
+        bool over = Ui.Over(b); var i = b.Shrink(8); float top = i.Y;
+        if (land) { var row = i.CutTop(26, 2); for (int m = 0; m < modes.Length; ++m) if (Skin.Tool(row.CutLeft(25, .8f), modes[m].icon, modes[m].name, mode == m)) mode = m; }
+        var deep = i.CutTop(26, 6); for (int m = 0; m < Digger.Modes.Length; ++m) if (Skin.Tool(deep.CutLeft(25, .8f), Digger.Modes[m].icon, Digger.Modes[m].name, mode == modes.Length + m)) mode = modes.Length + m;
+        if (mode >= modes.Length) { Ui.Slider(i.CutTop(40, 2), "Strength", ref strength, .02f, 1, "0%"); tall = i.Y - top + Digger.Panel(i, mode - modes.Length); return over; }
+        tall = i.Y - top + 82;
         Ui.Slider(i.CutTop(40, 2), "Size", ref size, 1, 80, "0.# m"); Ui.Slider(i.CutTop(40), "Strength", ref strength, .02f, 1, "0%");
-        return over || working && false;
+        return over;
     }
     public static void Work()
     {
+        if (mode >= modes.Length) { Digger.Work(mode - modes.Length, strength); return; }
         var land = Terrain.Main!; var hit = Stage.Under();
         if (Input.Down(Key.LeftCtrl) && Input.Wheel.Y != 0) size = Math.Clamp(size * MathF.Pow(1.12f, Input.Wheel.Y), 1, 80);
         if (!land.Covers(hit.at.X, hit.at.Z)) return;

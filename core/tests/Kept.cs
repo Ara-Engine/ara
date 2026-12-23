@@ -48,6 +48,17 @@ static class KeptTests
         Explosive.Blast(new(0, 212, 0), crater: 3); Check.That(w.blocks.Top(0, 0) < 211, "in blocks too");
     }
 
+    [Test] static void TheEditorDigsAndTakesItBack()
+    {
+        var w = Make(); Ara.Editor.History.Clear(); float before = w.land.Height(0, 0); foreach (var ground in new Component[] { w.land, w.rock, w.blocks })
+        {
+            var was = ground.Keep(); var untouched = Look(w); if (ground == w.land) w.land.Dig(new(0, before, 0), 3); else if (ground == w.rock) w.rock.Dig(w.rock.Position + new Vector3(6, 0, 0), 4); else w.blocks.Dig(Form.Ball(new(0, 211, 0), 3)); App.Simulate(.2f);
+            var (now, dug) = (ground.Keep(), Look(w)); Check.That(dug != untouched, "something happened"); var find = Ara.Editor.History.Find(ground); Ara.Editor.History.Add("dig", () => ((Component)find()!).Return(was!), () => ((Component)find()!).Return(now!));
+            Ara.Editor.History.Undo(); App.Simulate(.2f); Check.That(Look(w) == untouched, $"{ground.GetType().Name}: undo closes the hole"); Ara.Editor.History.Redo(); App.Simulate(.2f); Check.That(Look(w) == dug, "and redo opens it again");
+        }
+        Ara.Editor.History.Clear();
+    }
+
     // ---- two whole games, in two processes, over a bad line
     public record struct Said(string What); public record struct Go;
     static bool Until(Func<bool> done, float seconds) { var clock = Stopwatch.StartNew(); while (!done()) { if (clock.Elapsed.TotalSeconds > seconds) return false; App.Simulate(Time.Step); } return true; }

@@ -110,7 +110,8 @@ public sealed partial class Terrain
         protected override void Landed()
         {
             if (landing is not { } a) return; landing = null; var p = land.Position; float cell = Cell; var low = new Vector2(p.X + Origin.X + a.x0 * cell, p.Z + Origin.Z + a.z0 * cell); var high = new Vector2(p.X + Origin.X + a.x1 * cell, p.Z + Origin.Z + a.z1 * cell);
-            foreach (var s in World.All<Scatter>()) s.Thin(land, low, high);
+            if (App.Editing && !World.Playing) land.replant = App.Clock + .4; // undo closes holes as well
+            else foreach (var s in World.All<Scatter>()) s.Thin(land, low, high);
         }
         internal void Dress() { foreach (var c in chunks.Values) if (c.view != null) c.view.Material = land.Material; }
         // The same two triangles that a tile draws
