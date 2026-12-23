@@ -9,7 +9,7 @@ public static class Surfaces
     static Vector4 C(Color? c, float w = 0) => c is { } k ? k.Linear with { W = w } : new(0, 0, 0, w);
 
     // Scans that a surface function reads when the material names none. They load when the material is first shown.
-    static readonly Dictionary<string, string[]> usual = new() { ["Terrain"] = ["grass", "soil", "gravel", "cliff", "sand", "snow"], ["Scanned"] = ["concrete"], ["Rock"] = ["boulder"], ["Ground"] = ["soil", "grass"], ["Sand"] = ["sand"], ["Snow"] = ["snow"], ["Bark"] = ["bark"], ["Concrete"] = ["concrete"] };
+    static readonly Dictionary<string, string[]> usual = new() { ["Terrain"] = ["grass", "soil", "gravel", "cliff", "sand", "snow"], ["Volume"] = ["grass", "soil", "gravel", "cliff", "sand", "snow"], ["Scanned"] = ["concrete"], ["Rock"] = ["boulder"], ["Ground"] = ["soil", "grass"], ["Sand"] = ["sand"], ["Snow"] = ["snow"], ["Bark"] = ["bark"], ["Concrete"] = ["concrete"] };
     internal static void Furnish(Material m)
     {
         if (m.Surface == null || !usual.TryGetValue(m.Surface, out var names)) return;

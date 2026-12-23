@@ -43,12 +43,11 @@ public sealed partial class Terrain
     /// <summary>Put a ball of ground there.</summary>
     public Haul Fill(Vector3 at, float radius, Earth? of = null) => Fill(Form.Ball(at, radius), of);
     /// <summary>Put ground there: a dam, a ramp, a bridge. It is soil unless you name one of the Ores or Earth.Rock.</summary>
-    public Haul Fill(Form form, Earth? of = null) => Change(Voxels.Do.Fill, form, Number(of));
+    public Haul Fill(Form form, Earth? of = null) => Change(Voxels.Do.Fill, form, Soils.Number(of));
     /// <summary>Round off edges and steps in dug ground.</summary>
     public void Soften(Vector3 at, float radius, float strength = .5f) => Change(Voxels.Do.Soften, Form.Ball(at, radius), 0, strength);
     /// <summary>Turn the ground in a shape into another kind.</summary>
-    public void Paint(Form form, Earth of) => Change(Voxels.Do.Paint, form, Number(of));
-    int Number(Earth? of) { if (of == null || of == Earth.Soil) return 1; if (of == Earth.Rock) return 2; int i = Ores.IndexOf(of); return i >= 0 ? 3 + i : throw new ArgumentException($"{of.Name} is not one of the Ores of this terrain"); }
+    public void Paint(Form form, Earth of) => Change(Voxels.Do.Paint, form, Soils.Number(of));
     Haul Change(Voxels.Do what, Form form, int kind, float strength = 1) => Soils.Change(what, form.Moved(-Position), kind, strength);
 
     /// <summary>True in the ground, false in the air and in what was dug.</summary>
@@ -56,7 +55,8 @@ public sealed partial class Terrain
     /// <summary>How deep a point lies below the land as it was before anybody dug, in metres.</summary>
     public float Depth(Vector3 at) => Untouched(at.X, at.Z) - at.Y;
     /// <summary>What the ground is made of at a point.</summary>
-    public Earth Kind(Vector3 at) { int k = Soils.Kind(at - Position); return k == 1 ? Earth.Soil : k == 2 || k - 3 >= Ores.Count ? Earth.Rock : Ores[k - 3]; }
+    public Earth KindAt(Vector3 at) => Soils.Named(Soils.Kind(at - Position));
+    internal bool Reaches(Bounds b) { var p = Position; float h = Size / 2; if (b.Max.X < p.X - h || b.Min.X > p.X + h || b.Max.Z < p.Z - h || b.Min.Z > p.Z + h) return false; var c = b.Center; return b.Min.Y < MathF.Max(Untouched(c.X, c.Z), Height(c.X, c.Z)) + b.Radius * 2; }
     /// <summary>True where the surface was opened by digging or filling.</summary>
     public bool Dug(float x, float z)
     {

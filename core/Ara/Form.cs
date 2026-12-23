@@ -33,6 +33,13 @@ public sealed class Form
         if (by == default) return this; var f = (Form)MemberwiseClone(); f.points = [.. points.Select(p => p + by)]; f.shift = shift + by;
         if (own is { } d) f.own = p => d(p - by); f.Bounds = new(Bounds.Min + by, Bounds.Max + by); return f;
     }
+    /// <summary>The same shape seen from another space, for ground that is turned or moves.</summary>
+    internal Form Seen(Matrix4x4 inward)
+    {
+        if (inward.IsIdentity) return this; Matrix4x4.Decompose(inward, out var by, out var back, out _); var f = (Form)MemberwiseClone(); f.points = [.. points.Select(p => Vector3.Transform(p, inward))];
+        f.radius *= by.X; f.size *= by.X; f.rough *= by.X; f.grain *= by.X; f.turn = Quaternion.Normalize(back * turn); f.shift = default; if (kind != Is.Own) return f.Measured();
+        Matrix4x4.Invert(inward, out var outward); var d = own!; f.own = p => d(Vector3.Transform(p, outward)) * by.X; f.Bounds = Bounds.Moved(inward); return f;
+    }
     Vector3 shift; // the bumps stay with the shape
     internal Form Measured()
     {

@@ -39,6 +39,10 @@ abstract class Voxels
     protected abstract Node Parent { get; }
     protected abstract Material? Look { get; }
     protected virtual void Fitted(Chunk c) { }
+    /// <summary>True when every chunk has the space of all of the ground, for patterns that are made in it. Otherwise each lies in the middle of its node.</summary>
+    protected virtual bool Whole => false;
+    /// <summary>True when the ground travels or turns.</summary>
+    protected virtual bool Moves => false;
     /// <summary>A batch took everything that was waiting.</summary>
     protected virtual void Began() { }
     /// <summary>What was made is in place now.</summary>
@@ -78,6 +82,8 @@ abstract class Voxels
         for (int i = 0; i < Ores.Count; ++i) if (Vein(Ores[i], i, at, depth) > .5f) return 3 + i;
         return depth < SoilAt(at, up) ? 1 : 2;
     }
+    internal Earth Named(int kind) => kind == 1 ? Earth.Soil : kind == 2 || kind - 3 >= Ores.Count ? Earth.Rock : Ores[kind - 3];
+    internal int Number(Earth? of) { if (of == null || of == Earth.Soil) return 1; if (of == Earth.Rock) return 2; int i = Ores.IndexOf(of); return i >= 0 ? 3 + i : throw new ArgumentException($"{of.Name} is not one of the Ores of this ground"); }
     // Veins run where two noises are both close to nothing
     static float Vein(Earth g, int seed, Vector3 at, float depth)
     {
@@ -293,7 +299,7 @@ abstract class Voxels
             // At the rim of the grid there is no point beyond to take a slope from
             Vector3 na = Gradient(i), nb = Beyond(j) ? na : Gradient(j), n = Vector3.Lerp(na, nb, t).Unit(Vector3.UnitY); var place = from + p;
             float depth = -Maths.Lerp(s.made[i], s.made[j], t); int solid = a < 0 ? i : j;
-            s.points.Add(p - new Vector3(half)); s.normals.Add(n); s.uvs.Add(Uv(place)); s.colors.Add(Shade(place, depth, piece.kind?[solid] ?? 0, n, at[i] != Same || at[j] != Same ? Untouched(solid) : n));
+            s.points.Add(Whole ? place : p - new Vector3(half)); s.normals.Add(n); s.uvs.Add(Uv(place)); s.colors.Add(Shade(place, depth, piece.kind?[solid] ?? 0, n, at[i] != Same || at[j] != Same ? Untouched(solid) : n));
             return (slot = s.points.Count) - 1;
         }
         static bool Beyond(int i) { int y = i % Wide, x = i / Wide % Wide, z = i / (Wide * Wide); return x == 0 || y == 0 || z == 0 || x == Wide - 1 || y == Wide - 1 || z == Wide - 1; }
@@ -353,8 +359,8 @@ abstract class Voxels
         if (mesh == null || shape == null) { c.node?.Destroy(); c.view?.Mesh?.Free(); c.node = null; c.view = null; c.body = null; return; }
         if (c.node == null)
         {
-            c.node = Parent.Spawn($"Dug {key.x} {key.y} {key.z}", Origin + (new Vector3(key.x, key.y, key.z) + new Vector3(.5f)) * (N * Cell)); c.node.Helper = true;
-            c.view = c.node.Add<MeshView>(v => v.Mesh = mesh); c.body = c.node.Add<Body>(b => { b.Kind = BodyKind.Static; b.Shapes = [shape]; b.Friction = .8f; });
+            c.node = Parent.Spawn($"Dug {key.x} {key.y} {key.z}", Whole ? default : Origin + (new Vector3(key.x, key.y, key.z) + new Vector3(.5f)) * (N * Cell)); c.node.Helper = true;
+            c.view = c.node.Add<MeshView>(v => v.Mesh = mesh); c.body = c.node.Add<Body>(b => { b.Kind = Moves ? BodyKind.Kinematic : BodyKind.Static; b.Shapes = [shape]; b.Friction = .8f; });
         }
         else { c.view!.Mesh?.Free(); c.view.Mesh = mesh; c.body!.Shapes = [shape]; }
         Fitted(c);
