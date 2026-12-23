@@ -167,6 +167,14 @@ def dithering(text):
     return replace(text, "result.rgb += (dither(DTid.xy) - 0.5) / 64.0;", "result.rgb += (dither(DTid.xy) - 0.5) * max(1.0 / 255, exp2(floor(log2(max(result.rgb, 1.0 / 256)))) * float3(1.0 / 64, 1.0 / 64, 1.0 / 32));", "tonemap")
 
 
+def grading(text):
+    """The colour strip is a flat picture of 16 squares beside each other: read two of them and mix."""
+    return replace(text, "result.rgb = bindless_textures3D[descriptor_index(tonemap_push.texture_colorgrade_lookuptable)].SampleLevel(sampler_linear_clamp, result.rgb, 0).rgb;",
+        """float3 want = saturate(result.rgb) * 15; float layer = min(floor(want.b), 14); float2 at = float2((want.r + 0.5 + layer * 16) / 256, (want.g + 0.5) / 16);
+			Texture2D strip = bindless_textures[descriptor_index(tonemap_push.texture_colorgrade_lookuptable)];
+			result.rgb = lerp(strip.SampleLevel(sampler_linear_clamp, at, 0).rgb, strip.SampleLevel(sampler_linear_clamp, at + float2(1.0 / 16, 0), 0).rgb, want.b - layer);""", "tonemap")
+
+
 def film(text):
     # This left the outermost pixels black when the picture is drawn smaller and scaled up.
     text = replace(text, "	if(!GetCamera().is_uv_inside_scissor(uv)) // Note: uv scissoring is used because this supports upscaled resolution (FSR 2)\n		return;\n", "", "tonemap")
@@ -561,7 +569,7 @@ patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_fi
            "emittedparticle_emitCS.hlsl": emit, "emittedparticle_simulateCS.hlsl": simulate, "emittedparticleHF.hlsli": haze_input, "emittedparticleVS_shadow.hlsl": ball_shadow, "emittedparticlePS_shadow.hlsl": ball_depth,
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
-           "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: film(dithering(t)), "volumetricCloud_reprojectCS.hlsl": clouds,
+           "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: film(grading(dithering(t))), "volumetricCloud_reprojectCS.hlsl": clouds,
            "fogHF.hlsli": fog, "lightingHF.hlsli": lambda t: lamp_size(mirrored_once(far_lights(glow_in_gas(sky_light(sun_shadow(t)))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": figure_shade, "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: sky_detail(emission_once(t))}
 for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "rtdiffuseCS", "raytraceCS", "raytraceCS_rtapi",
              "renderlightmapPS", "renderlightmapPS_rtapi"):

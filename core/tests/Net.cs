@@ -47,7 +47,7 @@ static class NetTests
         var lift = World.Spawn("Lift", new(20, 3, 0)); lift.Add<Shared>(); lift.Add<Lift>(); var pot = Level("Pot", new(-8, .5f, 0), n => n.Add<Breakable>());
         Net.Trouble = (.04f, .08f); return (crate, dummy, lift, pot);
     }
-    static bool Until(Func<bool> done, float seconds) { var clock = Stopwatch.StartNew(); while (!done()) { if (clock.Elapsed.TotalSeconds > seconds) return false; App.Simulate(Time.Step); } return true; }
+    internal static bool Until(Func<bool> done, float seconds) { var clock = Stopwatch.StartNew(); while (!done()) { if (clock.Elapsed.TotalSeconds > seconds) return false; App.Simulate(Time.Step); } return true; }
 
     [Test] static void GuestSide()
     {
@@ -67,7 +67,7 @@ static class NetTests
     [Test] static void TwoGamesMeet()
     {
         var (crate, dummy, lift, pot) = Both(); Word? word = null; Seen? seen = null; Peer? came = null, went = null; int port = 17000 + Environment.ProcessId % 4000;
-        Net.Came += p => came = p; Net.Went += p => went = p; Net.Hear<Word>((m, from) => { if (from == 1) word = m; }); float height = 0; Net.Hear<Seen>((m, _) => { seen = m; height = lift.Position.Y; });
+        Net.Came += p => came = p; Net.Went += p => went = p; Net.Hear<Word>((m, from) => { if (from == 1) word = m; }); double when = 0; Net.Hear<Seen>((m, _) => { seen = m; when = Time.Now; });
         Check.That(Net.Host(port), "hosting"); var start = new ProcessStartInfo(Environment.ProcessPath!, ["--test", "NetTests.GuestSide"]) { RedirectStandardOutput = true }; start.Environment["ARA_TEST_PORT"] = Net.HostPort.ToString();
         using var other = Process.Start(start)!; var output = other.StandardOutput.ReadToEndAsync();
         try
@@ -84,7 +84,7 @@ static class NetTests
             }
             Log.Info($"its runner moves at {least:0.0} to {most:0.0} m/s, answers take {came.Ping * 1000:0} ms"); Check.That(least > 3 && most < 7.5f, $"it moves evenly: {least:0.0} to {most:0.0} m/s"); Check.That(Mover.Ran == 0, "what thinks for it does not run here");
             var hero = World.All<Platformer>().Single(); float x = hero.Position.X; Until(() => false, .5f); Check.That(hero.Position.X < x - .3f && hero.Get<Sprite>() is { Move: "walk", Flip: true }, $"its flat hero walks to the left here too, from {x} to {hero.Position.X}, and shows {hero.Get<Sprite>()!.Move}");
-            Check.That(Until(() => seen != null, 6), "it looked around"); var s = seen!.Value; Check.That(s is { Life: 70, Owner: 1, Peers: 2, Broken: true } && MathF.Abs(s.Lift.Y - height) < 1 && s.Lift.Y != 3, $"it sees {s}, the lift was at {height:0.00} then");
+            Check.That(Until(() => seen != null, 6), "it looked around"); var s = seen!.Value; Check.That(s is { Life: 70, Owner: 1, Peers: 2, Broken: true } && Enumerable.Range(0, 60).Any(ago => MathF.Abs(s.Lift.Y - (3 + MathF.Sin((float)(when - ago * Time.Step) * 2))) < .08f) && s.Lift.Y != 3, $"it sees {s}, and the lift was not there within the second before");
             Check.That(dummy.Get<Health>()!.Life == 70 && !pot.Alive && crate.Get<Shared>()!.Owner == 1 && MathF.Abs(crate.Position.Z - 9) < .3f, $"it hurt the dummy ({dummy.Get<Health>()!.Life}), broke the pot and moved the crate to {crate.Position}");
             Net.Send(new Bye()); Check.That(Until(() => went != null, 5), "it left"); Check.That(!runner.Alive && crate.Mine && Net.Peers.Count == 1, "its runner went along, the crate stays");
         }

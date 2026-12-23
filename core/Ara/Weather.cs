@@ -63,7 +63,7 @@ public sealed class Weather
     public Color WaterColor = "#0b2a33";
     /// <summary>How quickly red, green and blue are lost with depth.</summary>
     public Vector3 WaterLoss = new(.42f, .10f, .06f);
-    /// <summary>256 x 16 colour lookup strip that grades the final picture.</summary>
+    /// <summary>256 x 16 colour lookup strip that grades the final picture: 16 squares side by side, red to the right, green down, blue from square to square. Made or loaded with color: false.</summary>
     [Section("Grading")] public Texture? Grade;
 
     static readonly FieldInfo[] fields = typeof(Weather).GetFields();

@@ -22,7 +22,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Lake: Lake
 - Movers: Water Floats Dry Boat Flyer
 - Ragdoll: Limb Ragdoll Fallen
-- Combat: Damage Health Explosive Gun Senses
+- Combat: Damage Health Explosive Gun Trace Senses
 - Vehicle: Drive Ground Wheel Vehicle Driver
 - Driving: Pilot WheelFx EngineSound
 - Nav: Nav Walker
@@ -43,7 +43,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
-- More: AmbienceZone StraySounds Animator Area Cinema Dialogue Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Texts Language LookZone Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap VideoOn Video Ask Answer Web
+- More: AmbienceZone StraySounds Animator Area Cinema Dialogue Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Place Pastime Mind Texts Language LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap VideoOn Video Ask Answer Web
 
 ## App
 
@@ -219,6 +219,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `Color Tint` Multiplies the material's colour, for this object only.
 - `Color Glow` Multiplies the glow of the material, to switch lamps on and off.
 - `Color Flash` Light added over the whole object, for hits and highlights.
+- `bool OnlyShadow` Only its shadow is there: a plain hull that casts for something finely modelled whose own Shadows are off.
 - `float DrawDistance` Metres after which it disappears, 0 never.
 - `bool Foreground` Drawn over everything else, for first-person hands and weapons.
 - `bool Sky` Far away and part of the sky, such as a moon: everything reflects it and is lit by it, without a probe.
@@ -548,7 +549,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float WaveHeight` How high the waves are in metres, from trough to crest, as sailors give it: .3 is a calm day, 1 a fresh wind, 3 a storm. A few waves are half as high again.
 - `float WaveLength` The sea repeats after this many metres, and no wave is longer. Forty times the height fits; less gives a small water finer ripples. Changing it makes a new sea.
 - `Vector3 WaterLoss` How quickly red, green and blue are lost with depth.
-- `Texture Grade` 256 x 16 colour lookup strip that grades the final picture.
+- `Texture Grade` 256 x 16 colour lookup strip that grades the final picture: 16 squares side by side, red to the right, green down, blue from square to square. Made or loaded with color: false.
 - `static Weather Indoors` An empty place lit only by what you add: rooms, menus, space.
 - `static Weather Space` Stars and glowing gas, no air. The sun is World.Sun; see World.Planet too.
 - `Sky Sky; Texture Panorama; float Stars; float FogStart; float FogBase; Vector3 Wind; float Gusts; float CloudBase; float CloudDepth; float CloudDensity; float CloudSpeed; bool CloudShadows; Color RainColor; float Puddles; bool Ocean; float SeaLevel; float WaveChop; Color WaterColor; static Weather Clear; static Weather Overcast; static Weather Storm; static Weather Drizzle; static Weather Winter; static Weather Mist`
@@ -800,6 +801,8 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `bool Strafe` Faces the way the camera looks instead of the way it walks.
 - `bool AlwaysRun` Runs unless Shift is held, instead of the other way round.
 - `bool Moves` Off leaves the moving to you, for riding, swimming or flying: only the camera follows.
+- `float Pace` Multiplies both speeds: slower behind a shield, or through deep snow.
+- `Component Watch` Somebody to keep in view, such as an enemy: the camera turns by itself so that both are in the picture.
 - `float Heading` Degrees it faces from +Z. Set it after moving the figure yourself.
 - `float WalkSpeed; float RunSpeed; float Distance; float Fov; bool Control; Camera Camera; Character Body; float Yaw; float Pitch`
 
@@ -854,6 +857,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **component Held** — Keeps a node in the fist or on the forearm of a figure. ModelView.Hold and Strap make it.
 - `bool Strapped` On the forearm like a shield, not in the hand.
+- `bool Both` The other hand closes around it as well. Bringing it there is up to the movement.
 - `float Thick` How thick the handle is.
 - `float Tilt` Turns the item in the fist, in degrees: positive lifts the point of a sword that hangs down.
 - `ModelView View; bool Left`
@@ -954,6 +958,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Head` What a hit on the head counts for.
 - `float Arms` What a hit on an arm or a leg counts for.
 - `int Team` Which side it is on. Senses look for others. 0 for things that take no side.
+- `bool Ignored` Nobody looks for it or aims at it: somebody who gave up, or who waits for their scene.
 - `Func<Damage, float> Armour` Changes every blow before it lands: armour, shields, weak spots.
 - `static IEnumerable<Health> Living` Everyone alive.
 - `float Max; float Life; float Share; float Rest; bool Immune; bool Dead; Damage Last; double HurtAt`
@@ -999,6 +1004,13 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `bool Shoot()` Fire once if it can.
 - `void Reload()`
 
+**class Trace** — What somebody knows of somebody else: where they were, which way they went, and since when that has not been checked.
+- `Vector3 At` Where they were, and how fast they went.
+- `double When` The time at which that was so.
+- `bool Seen` In view right now.
+- `bool Told` Somebody else said so.
+- `Health Who; Vector3 Way`
+
 **component Senses** — Eyes and ears: finds the nearest enemy it can see, remembers where it saw them last, and hears noises. For guards, animals and monsters.
 - `float Sight` Metres it can see.
 - `float Angle` Width of its view in degrees.
@@ -1009,12 +1021,15 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `Func<Health, bool> Cares` Whom it looks for. When not set: whoever has a Health of another Team, but no barrels and lamps, which are in team 0 and do not walk.
 - `Health Target` Whom it knows about. Null while it is calm.
 - `float Alarm` 0 calm to 1 sure.
+- `bool Steps` Also hears steps, not only shots and blows, and walls muffle what it hears. A Mind turns it on. Whoever creeps is not heard.
+- `IReadOnlyList<Trace> Known` Everyone it knows of and has not forgotten.
 - `bool Sees; Vector3 LastSeen; double SeenAt`
 - `event Action<Health> Noticed`
 - `event Action Lost`
 - `event Action<Vector3, Node> Heard` A noise and who made it, if known.
-- `static void Noise(Vector3 at, float reach, Node from = null)` Make a noise that carries this many metres.
+- `static void Noise(Vector3 at, float reach, Node from = null)` Make a noise that carries this many metres, and half as far through walls.
 - `void Tell(Health who)` Tell it about someone, as a comrade or an alarm would.
+- `void Forget(Health who)` As if it had never seen them.
 - `bool Views(Health h, float slack = 1)` How visible someone is from here: 0 hidden, 1 in full view.
 
 ## Vehicle
@@ -1106,7 +1121,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static void Clear()` Forget everything, after the level changed.
 - `static void Clear(Vector3 at, float radius)` Forget one area, after a door opened or a wall fell.
 - `static bool Stand(Vector3 near, out Vector3 at, float reach = 4)` The closest place to stand within a few metres.
-- `static List<Vector3> Path(Vector3 from, Vector3 to, int budget = 40000)` Corners of the shortest way, without the start. Null when there is none within the budget of squares.
+- `static List<Vector3> Path(Vector3 from, Vector3 to, int budget = 40000)` Corners of the shortest way, without the start. When the goal itself is cut off, like the top of a table or the middle of a fire, the way ends beside it. Null when there is none within the budget of squares.
 - `static bool Cover(Vector3 near, Vector3 threat, out Vector3 at, float reach = 14, Func<Vector3, bool> free = null)` A place near someone that a threat cannot see when they duck, and can be shot over or around when they stand up. Closest first.
 - `static bool Straight(Vector3 a, Vector3 b)` True when one can walk there in a line.
 
@@ -1955,6 +1970,88 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Font Load(string path)` Load a TTF or OTF file.
 - `static void Keep(ReadOnlySpan<string> languages)` Ship the letters for these languages too. Languages with a file in Assets/languages bring theirs along; this is for what players type and what comes over the network: Font.Keep("ar", "ja").
 
+**struct Place** — Looks for a good place near somewhere. Set what matters and leave out the rest: if (new Place(mind.Position, 12) { HiddenFrom = eye, Of = foe.Position, Least = 6, For = mind }.Find(out var at)) mind.Go(at);
+- `new Place(Vector3 near, float reach)` Looks for a good place near somewhere. Set what matters and leave out the rest: if (new Place(mind.Position, 12) { HiddenFrom = eye, Of = foe.Position, Least = 6, For = mind }.Find(out var at)) mind.Go(at);
+- `Vector3? HiddenFrom` Somebody who stands there cannot be seen from here.
+- `Vector3? Sees` From there one sees this.
+- `Vector3? Of` Keep between Least and Most metres from this.
+- `Vector3 Side` Rather on this side of Of, such as behind somebody's back.
+- `Mind For` Who goes there: closer to it is better, and what others are heading for is taken.
+- `float Room` Metres to where others are or want to go.
+- `float Least; float Most`
+- `bool Find(out Vector3 at)` The best one. False when there is none.
+
+**component Pastime** — Something to do for those who have nothing to do: a bench, a fire to warm oneself at, a stall. Idle minds nearby come by, stay for a while and go again. They stand or sit where the node is and face its way.
+- `string Clip` What they do there: sit, work, look, talk, or any other movement of theirs.
+- `Vector2 Seconds` Seconds, from and to.
+- `float Reach` How far away they come from.
+- `Mind User` Who is there now.
+
+**component Mind** — Decides what somebody does who is not the player: enemies, guards, animals, companions, villagers. It knows what it saw, heard and was told, and has rules. The first one that is so wins: Patrol(gate, tower, well); Without any rules it does just that, and idles where it stands. Knows, Wants, Why and Story say in words what goes on inside it; F4 draws the same into the world.
+- `string Band` Minds with the same word here belong together: they tell each other what they see, answer a call and lose courage when one of them falls.
+- `float Skill` How well it fights: how often it blocks, parries and rolls away, and how soon it strikes again.
+- `float Bravery` 1 is never afraid.
+- `float Walk` Metres per second when it takes its time, and when it does not.
+- `static int AtOnce` How many go for the same one at a time. The others stand around him and wait for their turn.
+- `Health Enemy` Whom it is after, out of all it knows. Null while there is nobody.
+- `bool Sees` It sees the enemy, or did a moment ago.
+- `bool Lost` There is an enemy, but it does not know where.
+- `float Unseen` Seconds since it saw the enemy.
+- `Vector3 Last` Where it believes the enemy is.
+- `float Far` Metres to where it believes the enemy is.
+- `Vector3? Noise` Where it heard something that it has not looked into yet.
+- `float Courage` From 1 to 0. Wounds and fallen friends take it away, and it comes back with time.
+- `bool Hurt` Something hurt it in the last two seconds.
+- `Vector3 Home` Where it belongs: where it was when it began.
+- `Node Leader` Whom it follows and helps.
+- `Rng Dice` Chance of its own, so that the same game goes the same way.
+- `string Wants` What it does now, and at which point of it.
+- `string Why` The rule that made it do so.
+- `string Knows` Everything it knows.
+- `string Rules` Its rules in order, with a mark at the one that rules now.
+- `string Story` What it did before, the latest last.
+- `string Step` Which part of what it does it is at, for whoever looks on. Steps set it.
+- `static bool Show` Draw what every mind knows and wants into the world. F4 does it while a game is being made.
+- `Mind.Rule Otherwise` What it does when nothing else is so. Write it last.
+- `bool There` It is where it wanted to go, or there was no way.
+- `float Run; bool Afraid; float FromHome; Health Life; Senses Senses; Fighter Fighter`
+- `Mind.Rule When(Func<Mind, bool> so, string why = "")` What it does when something is so. Rules are asked in the order in which they were written, several times a second, and the first that is so wins, also in the middle of what a later one does.
+- `void Clear()` Forget all rules, to write others.
+- `void Go(Vector3 to, bool run = false)` Walk there, or run. Call it as often as you like for a goal that moves.
+- `void Face(Vector3? at)` Turn to a place and keep facing it. Without one it faces the way it walks.
+- `void Face(Node who)` Keep facing somebody.
+- `void Look(Vector3? at)` Turn only the head.
+- `void Gesture(string clip, float speed = 1)` A gesture with the upper body: talk, listen, wave, cheer, clap, look.
+- `void Settle(string clip)` Do something with the whole body until Rise: sit, work, crouch.
+- `void Call(float reach = 30)` Call for help: whoever is in the same band and near enough learns of the enemy a moment later.
+- `void Tell(Health who)` Make it know of somebody, as if it had seen them.
+- `void Forget()` Put the enemy out of its mind.
+- `float FarFrom(Node other)`
+- `void Go(Vector3 to, float speed)`
+- `void Halt()`
+- `void Rise()`
+
+**class Mind.Rule** — One thing a mind does when something is so. Mind.When makes it; what follows says what it does.
+- `string Why` What it asks for, as it was written.
+- `string Name`
+- `Mind.Rule Idle(float roam = 5)` Lives its life: stands and looks about, strolls within so many metres of its home, talks with others who idle, sits down where there is a Pastime.
+- `Mind.Rule Patrol(params Vector3[] way)` From one place to the next and round again, with a look about at each.
+- `Mind.Rule Guard()` Stays at its home, goes back there when it is elsewhere, and keeps its eyes open.
+- `Mind.Rule Investigate()` Goes to where it heard something and looks around.
+- `Mind.Rule Chase(float near = 1.5)` Runs after the enemy and stays this close.
+- `Mind.Rule Fight()` Fights with what its Fighter has: keeps the distance its attacks want, waits for its turn while others attack, circles and threatens, blocks and evades.
+- `Mind.Rule Shoot()` Fights with the Gun it carries: runs from cover to cover, ducks, comes up for a few shots, and goes around the side while others keep the enemy busy.
+- `Mind.Rule Search(float seconds = 22)` Goes to where it saw the enemy last and on in the way he went, looks behind things, and gives up after so many seconds.
+- `Mind.Rule Flee()` Runs out of sight and stays there until it has courage again. In a corner it turns around and fights.
+- `Mind.Rule Follow(Node leader, float near = 2.2)` Stays with somebody, at their side and as fast as they are, and helps them against whomever they fight.
+- `Mind.Rule Return(bool run = false)` Goes back home.
+- `Mind.Rule For(float seconds)` At least this many seconds, even when it is no longer so. Earlier rules still interrupt it.
+- `Mind.Rule Rest(float seconds)` And then not again for this many seconds.
+- `Mind.Rule Once()` Only a single time, until it has come to its end.
+- `Mind.Rule Shout()` Calls its band when it begins.
+- `Mind.Rule Do(Func<Mind, IEnumerable<float>> steps, string name = "")` Something of your own, as steps: each yield return waits that many seconds, 0 a tenth. When something more important comes, it simply ends there, and finally blocks run.
+- `Mind.Rule Do(string name, Action<Mind> act)` Something of your own, ten times a second.
+
 **static class Texts** — Brings T into every file of a game.
 - `static string T(string text, ReadOnlySpan<object> values)` A text in the player's language: T("Start"), T("Wave {0}", wave), T("{0} apple | {0} apples", count). See Language.
 
@@ -1981,6 +2078,64 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `Color? Ambient` Light from everywhere, for places that are too dark to play in.
 - `float Share` How much of it one sees right now.
 - `float? Brightness; float? Contrast; float? Saturation; float? Bloom; float? Sharpen; float? Aberration; float? MotionBlur; float? ShaftStrength; float? FogStart; Color? FogColor; float? Haze; bool InEditor`
+
+**enum Stance** `Sword Heavy Bow` How somebody holds what they fight with, and so how they stand and walk.
+
+**enum Outcome** `Missed Hit Blocked Parried` What became of a blow.
+
+**class Attack** — One way to hit somebody: a movement, and what it does to whoever is in the way of the weapon. How far it reaches and when it hurts follows from the movement. fighter.Light = [new("slash"), new("chop", 30, 1.5f)].
+- `new Attack(string clip, float harm = 20, float weight = 1)`
+- `string Clip` The name of the movement: slash, backslash, chop, thrust, cleave, whirl, finish; smash, sweep, backsweep and leap with both hands; loose for a bow, hurl for something thrown.
+- `float Weight` 1 makes a person flinch, 2.5 throws them on their back. For others it counts against their Bulk.
+- `bool Sure` Neither shield nor blade stops it: it glows before it comes, and one has to get out of the way.
+- `float Quake` Metres around the place where it strikes the ground in which it hurts as well. 0 only cuts.
+- `string Before` A movement before it, such as drawing a bow.
+- `Mesh Missile` What leaves the hand: an arrow, an axe, a stone. It flies at Pace metres per second.
+- `Vector2 Range` Metres at which whoever chooses by himself takes it, from and to. Without a second one it is as far as it reaches.
+- `float Rest` Seconds before whoever chooses by himself takes it again.
+- `float Often` How often it is chosen compared with others that would do as well.
+- `float Harm; float Speed; float Pace`
+
+**component Fighter** — Fights with a sword, a heavy weapon or a bow: attacks in chains, blocks, parries, rolls out of the way, staggers and falls. Next to a ThirdPerson it is the player's and listens to the controls. For everybody else code calls Strike, Dodge and Block, or a Mind does. A model of a person is all it needs: World.Model("engine/models/knight.glb", at).Node.Add<Fighter>().
+- `Mesh Weapon` What is in the hand, with its handle at the origin, as Arms makes them. A sword, or a club, when it is not set.
+- `Mesh Shield` On the other arm. Without one, blows are stopped with the weapon.
+- `List<Attack> Light` One after the other, as long as the next one comes in time.
+- `Attack Rush` Out of a run or a roll.
+- `Attack Finish` For one who has lost his balance.
+- `float Strength` Multiplies all harm.
+- `Color Glow` The weapon glows: magic, or an edge in the fire. It leaves its light behind.
+- `float Bulk` How heavily it stands. Blows lighter than this do not make it flinch, two and a half times as heavy ones throw it over. 1 for people, 3 for an ogre.
+- `float Balance` What it can take before it reels: blocking and being hit wear it down, and it comes back by itself.
+- `Stuff Skin` What it sounds like when hit. Auto listens to the materials of the model.
+- `float Parry` Seconds after raising the guard in which a blow is thrown back.
+- `float Step` Metres it steps in by itself so that a blow arrives.
+- `static bool Blood` Blood. Off, so that a game for everybody needs no switch.
+- `string Doing` What it is doing now: the name of the movement, or "".
+- `float Since` Seconds into it.
+- `float Steady` What is left of its balance, from 1 to 0.
+- `bool Busy` In the middle of something that cannot be broken off.
+- `Attack Now` The attack it is in.
+- `bool Reeling` Has lost its balance and can do nothing.
+- `bool Slips` Nothing hits it at this moment.
+- `Health Target` Whom it fights: it turns to them, and steps in to reach them.
+- `Health Lock` The player keeps this one in view.
+- `bool Block` Holds the shield or the blade before it.
+- `bool Alert` Stands ready to fight instead of at ease. It does so by itself for a while after a blow.
+- `bool Control` Off while the player shall not control it.
+- `float Arrives` Seconds until the blow it is in arrives. Less than 0 when it is over, a large number when there is none.
+- `Fighter Menace` Whoever is about to strike this one, or null.
+- `Stance Stance; List<Attack> Heavy; bool Attacking; bool Down`
+- `event Action<Health, Outcome> Struck` Its weapon met somebody.
+- `event Action<Fighter, Outcome> Met` Somebody's weapon met it. Without a fighter when it was something else.
+- `event Action<string> Began` It begins something: an attack, a roll, a fall.
+- `void Swing(bool heavy = false)` The next blow of the chain, now or as soon as the last one allows it.
+- `bool Strike(Attack a, Health at = null)` A certain attack at somebody, right away. False when it is busy.
+- `bool Dodge(Vector3 way = default)` Out of the way. Back or without a direction it hops, everywhere else it rolls.
+- `bool Perform(string clip, float speed = 1)` Any movement of the figure as a whole, such as "taunt", "roar" or "drink". Blows still make it flinch.
+- `void StandDown()` No longer ready to fight, right away.
+- `void Reel()` Loses its balance, as after a parry.
+- `float Reach(Attack a)` Metres from its middle that an attack reaches, without a step.
+- `float Delay(Attack a)` Seconds until an attack meets somebody.
 
 **class Effects** — What a sound, or a whole group of them, goes through on its way to the ear. The values it starts with change nothing.
 - `float Gain` Louder or quieter, in dB. 6 is twice as strong.

@@ -14,7 +14,7 @@ sealed partial class Hub
                 new Example(n, n switch { "blank" => "Empty world", "start" => "First steps", _ => Look.Named(n) }, Kinds.GetValueOrDefault(n, ""), File.ReadLines(Path.Combine(games, n, "Game.cs")).FirstOrDefault(l => l.Trim() != "") is { } l && l.StartsWith("//") ? l[2..].Trim() : ""))] : [];
         }
     }
-    static readonly Dictionary<string, string> Kinds = new() { ["start"] = "Third person", ["blank"] = "Ground and sky", ["bastion"] = "Tower defence", ["breach"] = "First-person shooter", ["coast"] = "Racing", ["splash"] = "Multiplayer party game", ["void"] = "Space combat", ["wilds"] = "Open world", ["lantern"] = "2D platformer" };
+    static readonly Dictionary<string, string> Kinds = new() { ["start"] = "Third person", ["blank"] = "Ground and sky", ["bastion"] = "Tower defence", ["breach"] = "First-person shooter", ["coast"] = "Racing", ["splash"] = "Multiplayer party game", ["void"] = "Space combat", ["wilds"] = "Open world", ["ember"] = "Sword fights", ["lantern"] = "2D platformer" };
     /// <summary>Title and kind below a picture.</summary>
     static void Caption(Rect cell, Example e, bool chosen = false) { Ui.Text(e.Title, cell.X + 2, cell.Bottom - 43, 14, Look.Text, font: Font.Medium); Ui.Text(e.Kind, cell.X + 2, cell.Bottom - 23, 12.5f, chosen ? Look.Text : Look.Dim); }
     static string ExampleFile(string name, string end = ".jpg") => Newest is { } e && Path.Combine(e.Root, "docs", "pictures", name + end) is var file && File.Exists(file) ? file : Path.Combine(own, name + end);

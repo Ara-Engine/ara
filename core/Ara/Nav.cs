@@ -104,8 +104,20 @@ public static class Nav
         for (int k = 0; k < 4; ++k) if (free[k & 1] && free[2 + (k >> 1)]) { var m = around[4 + k] = Ground(x + ((k & 1) == 0 ? 1 : -1), z + (k < 2 ? 1 : -1), n.Y); if (m.Free && MathF.Abs(m.Y - n.Y) <= Step * 1.4f) can |= 16 << k; }
         return can;
     }
-    /// <summary>Corners of the shortest way, without the start. Null when there is none within the budget of squares.</summary>
-    public static List<Vector3>? Path(Vector3 from, Vector3 to, int budget = 40000)
+    /// <summary>Corners of the shortest way, without the start. When the goal itself is cut off, like the top of a table or the middle of a fire, the way ends beside it. Null when there is none within the budget of squares.</summary>
+    public static List<Vector3>? Path(Vector3 from, Vector3 to, int budget = 40000) => Path(from, to, budget, false);
+    /// <summary>The nearest square to a goal that the last flood did not reach.</summary>
+    static bool Beside(Vector3 goal, out Vector3 at)
+    {
+        var (x, z) = Square(goal); int n = (int)MathF.Ceiling(2.5f / Cell); float best = float.MaxValue; at = goal;
+        for (int j = -n; j <= n; ++j) for (int i = -n; i <= n; ++i)
+        {
+            var g = Ground(x + i, z + j, goal.Y); if (!g.Free || MathF.Abs(g.Y - goal.Y) > 2 || g.Tile.Flooded is { } f && f[g.I] == search) continue;
+            var p = Middle(x + i, z + j, g.Y); float d = Vector3.DistanceSquared(p, goal); if (d < best) { best = d; at = p; }
+        }
+        return best < float.MaxValue;
+    }
+    static List<Vector3>? Path(Vector3 from, Vector3 to, int budget, bool beside)
     {
         if (!Stand(from, out from) || !Stand(to, out to)) return null;
         if (spentAt != Time.Tick) (spentAt, spent) = (Time.Tick, 0);
@@ -128,7 +140,7 @@ public static class Nav
             }
             // A few squares around the goal are looked at as well. When they end without a way out, nobody has to search the whole world for one.
             if (flooded > 3000) continue;
-            if (!flood.TryDequeue(out var g)) return null;
+            if (!flood.TryDequeue(out var g)) return !beside && Beside(to, out var next) ? Path(from, next, budget, true) : null;
             ++flooded; if (g.Tile == start.Tile && g.I == start.I) { flooded = int.MaxValue; continue; }
             for (int can = Around(g); can != 0; can &= can - 1) { var m = around[BitOperations.TrailingZeroCount(can)]; m.Tile.Open(); if (m.Tile.Flooded[m.I] == search) continue; m.Tile.Flooded[m.I] = search; flood.Enqueue(m); }
         }
@@ -153,8 +165,9 @@ public static class Nav
         {
             var p = near + Maths.Around(i * 360f / n) * r; float d = Vector3.DistanceSquared(p, threat); if (d < 36) continue;
             if (!Stand(p, out var foot, .8f) || Physics.Clear(eye, foot + Vector3.UnitY * .75f, Mask)) continue;
-            // Open when standing, or one step to the side. Otherwise it is only a place to hide
-            var side = Vector3.Cross(Vector3.UnitY, (threat - foot).Flat().Unit()); bool open = Physics.Clear(eye, foot + Vector3.UnitY * 1.55f, Mask) || Physics.Clear(eye, foot + side + Vector3.UnitY * 1.4f, Mask) || Physics.Clear(eye, foot - side + Vector3.UnitY * 1.4f, Mask);
+            // Both shoulders too. Open when standing, or one step to the side: otherwise it is only a place to hide
+            var side = Vector3.Cross(Vector3.UnitY, (threat - foot).Flat().Unit()); if (Physics.Clear(eye, foot + side * .35f + Vector3.UnitY * .75f, Mask) || Physics.Clear(eye, foot - side * .35f + Vector3.UnitY * .75f, Mask)) continue;
+            bool open = Physics.Clear(eye, foot + Vector3.UnitY * 1.55f, Mask) || Physics.Clear(eye, foot + side + Vector3.UnitY * 1.4f, Mask) || Physics.Clear(eye, foot - side + Vector3.UnitY * 1.4f, Mask);
             float score = Vector3.DistanceSquared(foot, near) + (open ? 0 : 120); if (score < best && (free?.Invoke(foot) ?? true)) { best = score; at = foot; }
         }
         return best < float.MaxValue;
@@ -189,7 +202,7 @@ public sealed class Walker : Component
     [Hide] public IReadOnlyList<Vector3> Way => way;
     /// <summary>Raised when it gets there, or false when there is no way.</summary>
     public event Action<bool>? Done;
-    readonly List<Vector3> way = []; double next, moved; Vector3 stuckAt;
+    readonly List<Vector3> way = []; double next, renew, moved; Vector3 stuckAt, planned;
     static readonly List<Walker> all = [];
     public override void Start() { all.Add(this); arranged = -1; }
     public override void Stop() { all.Remove(this); arranged = -1; }
@@ -231,14 +244,13 @@ public sealed class Walker : Component
     {
         if (Get<Character>() is not { } body) return;
         if (Goal is not { } goal) { body.Wish = default; return; }
-        if (Time.Now >= next && !Nav.Tired)
+        if (Time.Now >= next && (Time.Now >= renew || way.Count == 0 || Vector3.DistanceSquared(planned, goal) > .1f) && !Nav.Tired)
         {
-            // Spread out over time, so a crowd does not think all at once
-            next = Time.Now + .5 + Rng.Game.Value * .3f;
-            var found = Nav.Straight(Position, goal) ? [goal] : Nav.Path(Position, goal);
+            // Spread out over time, so a crowd does not think all at once. While the goal stays the way does too, but for doors and falling walls
+            float luck = Rng.Game.Value; next = Time.Now + .5 + luck * .3f; renew = Time.Now + 2 + luck; planned = goal;
+            bool straight = Nav.Straight(Position, goal); var found = straight ? null : Nav.Path(Position, goal);
             way.Clear();
-            if (found == null) { Goal = null; body.Wish = default; Done?.Invoke(false); return; }
-            way.AddRange(found);
+            if (straight) way.Add(goal); else if (found != null) way.AddRange(found); else { Goal = null; body.Wish = default; Done?.Invoke(false); return; }
         }
         while (way.Count > 1 && Vector2.Distance(way[0].XZ(), Position.XZ()) < .45f) way.RemoveAt(0);
         if (way.Count == 0) return;
@@ -248,7 +260,7 @@ public sealed class Walker : Component
         wish += Room(Position);
         body.Wish = wish.ClampLength(1) * (way.Count == 1 ? MathF.Min(1, .35f + left / 1.5f) : 1);
         if (Vector3.Distance(stuckAt, Position) > .4f) { stuckAt = Position; moved = Time.Now; }
-        else if (Time.Now - moved > 1.2) { moved = Time.Now; next = 0; body.Wish = Rng.Game.Direction.Flat().Unit(); }
+        else if (Time.Now - moved > 1.2) { moved = Time.Now; next = renew = 0; body.Wish = Rng.Game.Direction.Flat().Unit(); }
         if (Turn > 0 && body.Wish.LengthSquared() > .01f)
         {
             float to = Maths.AngleDelta(MathF.Atan2(Node.Forward.X, Node.Forward.Z), MathF.Atan2(body.Wish.X, body.Wish.Z)) / Maths.Degrees, step = Turn * Time.Step;

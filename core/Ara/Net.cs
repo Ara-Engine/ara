@@ -103,7 +103,7 @@ public static class Net
         if (was != Mode.Joining)
         {
             foreach (var t in things.Values.ToArray()) { if (t.Owner != old && t.kind != null && !t.Stays) t.Node.Destroy(); else { t.Owner = 0; t.Settle(); } }
-            var gone = peers.Where(p => p.Number != old).ToArray(); peers.Clear(); peers.Add(new() { Number = 0, Name = Name }); foreach (var p in gone) Went?.Invoke(p);
+            var gone = peers.Where(p => p.Number != old).ToArray(); clocks.Clear(); peers.Clear(); peers.Add(new() { Number = 0, Name = Name }); foreach (var p in gone) Went?.Invoke(p);
         }
         Ended?.Invoke(why);
     }
@@ -224,7 +224,7 @@ public static class Net
         if (why != "") Plain(Packet.Bye, line.Ticket, to, w => w.Text(why));
         lines.Remove(lines.Keys.First(k => k.Equals(to))); inbox.RemoveAll(m => m.line == line); peers.Remove(line.Peer); People();
         foreach (var t in things.Values.Where(t => t.Owner == line.Peer.Number).ToArray()) if (t.kind != null && !t.Stays) t.Node.Destroy(); else Hand(t, 0);
-        Went?.Invoke(line.Peer);
+        clocks.Remove(line.Peer.Number); Went?.Invoke(line.Peer);
     }
 
     // ---- what is said for sure and in order
@@ -253,7 +253,7 @@ public static class Net
         {
             case Op.People when state == Mode.Guest:
                 var now = new List<(int number, string name)>(); for (int n = w.Many(); n > 0; --n) now.Add((w.Byte(), w.Text()));
-                foreach (var p in peers.Where(p => !now.Exists(n => n.number == p.Number)).ToArray()) { peers.Remove(p); Went?.Invoke(p); }
+                foreach (var p in peers.Where(p => !now.Exists(n => n.number == p.Number)).ToArray()) { peers.Remove(p); clocks.Remove(p.Number); Went?.Invoke(p); }
                 foreach (var (number, name) in now) if (Who(number) is { } known) known.Name = name; else { var p = new Peer { Number = number, Name = name }; peers.Add(p); Came?.Invoke(p); }
                 peers.Sort((a, b) => a.Number - b.Number); break;
             case Op.Born:

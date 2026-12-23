@@ -98,11 +98,15 @@ public sealed class ThirdPerson : Component
     /// <summary>Off leaves the moving to you, for riding, swimming or flying: only the camera follows.</summary>
     public bool Moves { get; set; } = true;
     public bool Control { get; set; } = true;
+    /// <summary>Multiplies both speeds: slower behind a shield, or through deep snow.</summary>
+    [Hide] public float Pace { get; set; } = 1;
+    /// <summary>Somebody to keep in view, such as an enemy: the camera turns by itself so that both are in the picture.</summary>
+    [Hide] public Component? Watch { get; set; }
     [Hide] public Camera Camera => field ??= Eye();
     [Hide] public Character Body => Node.Need<Character>();
     [Hide] public float Yaw { get; set; }
     [Hide] public float Pitch { get; set; } = 14;
-    float heading, distance; Vector3 focus;
+    float heading, distance, watching, room; Vector3 focus;
     Camera Eye() { var n = World.Spawn("Camera"); n.Helper = true; return n.Add<Camera>(c => { c.Fov = Fov; c.Priority = 1; }); }
     public override void Start()
     {
@@ -117,10 +121,10 @@ public sealed class ThirdPerson : Component
     {
         if (!Moves) return;
         var move = Control ? Input.Move : default; bool shift = Input.Down("Run");
-        Body.Speed = Input.UsingPad || shift != AlwaysRun ? RunSpeed : WalkSpeed;
+        Body.Speed = (Input.UsingPad || shift != AlwaysRun ? RunSpeed : WalkSpeed) * Pace;
         Body.Wish = Body.Swimming ? FirstPerson.Dive(Body, move, Pitch - 10, Yaw, Control) : Vector3.Transform(new(move.X, 0, move.Y), Maths.Yaw(Yaw));
         if (Control && Input.Pressed("Jump")) Body.Jump();
-        float want = Strafe ? Yaw : Body.Wish.Flat().LengthSquared() > .01f ? MathF.Atan2(Body.Wish.X, Body.Wish.Z) / Maths.Degrees : heading;
+        float want = Strafe ? Watch is { Alive: true } w && w.Position - Position is var to ? MathF.Atan2(to.X, to.Z) / Maths.Degrees : Yaw : Body.Wish.Flat().LengthSquared() > .01f ? MathF.Atan2(Body.Wish.X, Body.Wish.Z) / Maths.Degrees : heading;
         heading += Maths.AngleDelta(heading * Maths.Degrees, want * Maths.Degrees) / Maths.Degrees * (1 - MathF.Exp(-14 * Time.Step));
         Node.Rotation = Maths.Yaw(heading);
     }
@@ -128,12 +132,20 @@ public sealed class ThirdPerson : Component
     {
         if (Control) { var look = Input.Look; Yaw += look.X; Pitch = Math.Clamp(Pitch + look.Y, -60, 80); }
         if (Control && Seats.Now == 2 && Seats.Together) Yaw += Input.Move.X * 100 * Time.Delta; // the second at one keyboard has nothing to turn it with
+        bool pair = Watch is { Alive: true }; watching = Maths.Damp(watching, pair ? 1 : 0, 4, Time.Delta);
+        if (pair)
+        {
+            // Over the right shoulder, so that the one in front does not hide the other. Tall ones and far ones need more room
+            var to = Watch!.Position - Position; float far = to.Flat().Length(), tall = Watch.Get<Character>()?.Height ?? 1.8f, up = MathF.Atan2(to.Y + tall * .55f - Height, MathF.Max(2, far)) / Maths.Degrees, soft = 1 - MathF.Exp(-5 * Time.Delta);
+            Yaw += Maths.AngleDelta(Yaw * Maths.Degrees, MathF.Atan2(to.X, to.Z) - .2f) / Maths.Degrees * soft; Pitch += (Math.Clamp(7 - up * .5f, -18, 30) - Pitch) * soft * .8f;
+            room = Maths.Damp(room, Math.Clamp((tall - 1.9f) * .9f, 0, 3.4f) + Math.Clamp((far - 3) * .2f, 0, 1.8f), 3, Time.Delta);
+        }
         var at = Position + Vector3.UnitY * Height;
         // Small steps and stairs must not shake the view
         focus = new(at.X, Maths.Damp(focus.Y, at.Y, 12, Time.Delta), at.Z);
         if (Vector3.Distance(focus, at) > 2) focus = at;
-        var turn = Maths.Angles(Pitch, Yaw); var from = focus + Vector3.Transform(new(Shoulder, 0, 0), turn); var back = Vector3.Transform(-Vector3.UnitZ, turn);
-        float free = Physics.BallSweep(from, .2f, back * Distance, out var hit, Layers.Except(Layers.Characters, Layers.Zones, Layers.Debris)) ? hit.Distance : Distance;
+        var turn = Maths.Angles(Pitch, Yaw); var from = focus + Vector3.Transform(new(Shoulder + .6f * watching, 0, 0), turn); var back = Vector3.Transform(-Vector3.UnitZ, turn);
+        float wish = Distance + room * watching, free = Physics.BallSweep(from, .2f, back * wish, out var hit, Layers.Except(Layers.Characters, Layers.Zones, Layers.Debris)) ? hit.Distance : wish;
         distance = free < distance ? free : Maths.Damp(distance, free, 5, Time.Delta);
         Camera.Node.Position = from + back * distance; Camera.Node.Rotation = turn; Camera.Fov = Fov;
     }

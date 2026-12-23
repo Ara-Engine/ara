@@ -34,7 +34,7 @@ public sealed unsafe class Scan
         return cache[name] = new() { Name = name, Size = wide, Color = color, Detail = detail };
     }
     /// <summary>Write down which of the engine's scans the game has ever shown, for ara pack.</summary>
-    static void Saw(string name)
+    internal static void Saw(string name)
     {
         var list = App.Kept("scans.txt");
         try { if (!File.Exists(list) || !File.ReadAllLines(list).Contains(name)) File.AppendAllText(list, name + "\n"); } catch (IOException) { }

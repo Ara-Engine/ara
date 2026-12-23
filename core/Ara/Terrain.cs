@@ -195,7 +195,7 @@ public sealed class Terrain : Component
     {
         var m = Material; var rule = m?[0] ?? default; float y = Height(x, z), slope = 1 - Normal(x, z).Y; var c = Cover(x, z);
         if (slope > (rule.X > 0 ? rule.X : .22f) + .06f || c.B > .5f) return Ara.Stuff.Stone;
-        if (rule.Z != 0 && y > rule.Z + slope * 170) return Ara.Stuff.Snow;
+        if (rule.Z != 0 && y > rule.Z + slope * 170 || World.Weather.Snow > .35f) return Ara.Stuff.Snow; // high up, or fallen everywhere
         if (rule.Y != 0 && y < rule.Y) return Ara.Stuff.Sand;
         return c.R > .5f && c.G < .5f ? Ara.Stuff.Gravel : Ara.Stuff.Grass;
     }

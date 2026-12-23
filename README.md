@@ -21,6 +21,7 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 | `void` | A fleet battle in space with pilots, capital ships that come apart, planets |
 | `splash` | A party game for one to eight, at one screen, over the network or both: robots shove each other off a platform that sinks into the sea |
 | `bastion` | Tower defence seen from above: a castle, three kinds of towers, a hundred and more attackers on the road at once |
+| `ember` | Sword and shield against enemies with minds of their own, a companion, a ruined abbey at dusk, and a last fight in two halves |
 | `lantern` | 2D. A platformer in a dark wood with pixel art, soft light and shadows, water, enemies and a last fight |
 
 ## Start
@@ -33,7 +34,7 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 
 ```sh
 ./ara setup                       # once: gets .NET if it is missing and builds the native part
-./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, lantern, blank
+./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, ember, lantern, blank
 cd MyGame
 ../ara edit                       # F5 plays, Esc comes back
 ../ara shot . out.png --at 2      # a picture without a window: this is how an AI looks at its work

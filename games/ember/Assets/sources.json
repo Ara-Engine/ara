@@ -1,0 +1,48 @@
+{
+  "Models/dead_tree_trunk_02": {
+    "from": "https://polyhaven.com/a/dead_tree_trunk_02",
+    "by": [
+      "Jenelle van Heerden",
+      "Rico Cilliers"
+    ],
+    "licence": "CC0"
+  },
+  "Models/gothic_statue": {
+    "from": "https://polyhaven.com/a/gothic_statue",
+    "by": [
+      "Benny Weimer"
+    ],
+    "licence": "CC0"
+  },
+  "Models/mountainside": {
+    "from": "https://polyhaven.com/a/mountainside",
+    "by": [
+      "Dario Barresi",
+      "Rico Cilliers"
+    ],
+    "licence": "CC0"
+  },
+  "Models/namaqualand_boulder_05": {
+    "from": "https://polyhaven.com/a/namaqualand_boulder_05",
+    "by": [
+      "Dario Barresi",
+      "Jenelle van Heerden"
+    ],
+    "licence": "CC0"
+  },
+  "Models/namaqualand_cliff_02": {
+    "from": "https://polyhaven.com/a/namaqualand_cliff_02",
+    "by": [
+      "Dario Barresi",
+      "Rico Cilliers"
+    ],
+    "licence": "CC0"
+  },
+  "Models/wooden_crate_01": {
+    "from": "https://polyhaven.com/a/wooden_crate_01",
+    "by": [
+      "James Ray Cock"
+    ],
+    "licence": "CC0"
+  }
+}

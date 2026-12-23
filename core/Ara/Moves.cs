@@ -358,7 +358,8 @@ sealed class Player
     /// <summary>For a moment only. Whoever takes a way because of it uses it up.</summary>
     public void Fire(string name) { int i = Place(name); Values[i] = 1; fired[i] = Time.Now + .3; }
     public bool Fired(int i) => fired[i] > 0;
-    public bool Is(string name) => Array.Exists(Parts, p => p.Now >= 0 && p.States[p.Now].Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    bool Happened(List<int> any) { foreach (int i in any) if (Fired(i)) return true; return false; }
+    public bool Is(string name) { foreach (var p in Parts) if (p.Now >= 0 && p.States[p.Now].Name.Equals(name, StringComparison.OrdinalIgnoreCase)) return true; return false; }
     public bool Enter(string name, float fade)
     {
         foreach (var p in Parts) { int i = Array.FindIndex(p.States, s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); if (i >= 0) { Enter(p, i, fade); return true; } }
@@ -404,7 +405,7 @@ sealed class Player
             bool gone = false;
             foreach (var w in p.Ways)
             {
-                bool wanted = w.Any ? w.To != p.Now || w.When.Names.Exists(Fired) : Array.IndexOf(w.From, p.Now) >= 0;
+                bool wanted = w.Any ? w.To != p.Now || Happened(w.When.Names) : Array.IndexOf(w.From, p.Now) >= 0;
                 // The end of a movement that plays once is where the next one can still begin without a stop
                 float after = w.Link.After * (s.Loop || length <= 0 ? 1 : MathF.Max(.5f, 1 - w.Link.Fade * .5f / length));
                 if (!wanted || share < after || !(w.Link.when?.Invoke() ?? w.When.Of(Values) != 0)) continue;
