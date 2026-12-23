@@ -246,7 +246,7 @@ public sealed partial class Mind
     IEnumerable<float> Shooting()
     {
         var gun = Get<Gun>() ?? Node.Below<Gun>().FirstOrDefault(); if (gun == null) { Log.Error($"{Node.Path}: Shoot needs a Gun"); yield break; }
-        gun.Owner ??= Node; var aim = gun.Aim; Vector3 error = default; gun.Aim = () => (gun.End, Enemy is { } e ? Last + Vector3.UnitY * (e.Get<Character>()?.Height ?? 1.7f) * .62f + error - gun.End : Node.Forward); bool placed = false;
+        gun.Owner ??= Node; var aim = gun.Aim; Vector3 error = default; gun.Aim = () => (gun.End, Enemy is { } e ? Last + Vector3.UnitY * (e.Get<Character>()?.Height ?? 1.7f) * .62f + error - gun.End : Node.Forward); bool placed = false; float near = walker.Near; walker.Near = .2f; // half a step short of cover is no cover
         try
         {
             while (Enemy is { } e)
@@ -258,13 +258,13 @@ public sealed partial class Mind
                     placed = true; bool flank = others && Dice.Chance(.4f); var aside = Vector3.Cross((Position - Last).Flat().Unit(), Vector3.UnitY) * (Dice.Chance(.5f) ? 1 : -1); Duck(false);
                     if (flank && new Place(Last, 16) { Of = Last, Least = 6, Most = 16, Side = aside, HiddenFrom = eye, For = this }.Find(out var at) || Nav.Cover(Position, Last, out at, 14, p => !Taken(p, 1.2f))) { Step = flank ? "goes around the side" : "runs to cover"; Go(at, true); if (Far > 9) Face((Node?)null); foreach (var w in Until(8)) yield return w; Face(e.Node); }
                 }
-                Step = "in cover"; Duck(true); if (gun.Magazine > 0 && gun.Loaded < gun.Magazine * .4f) { gun.Reload(); while (gun.Reloading) yield return .1f; } yield return Dice.Range(.5f, Maths.Lerp(2.4f, 1.1f, Skill));
+                Step = Physics.Clear(eye, Position + Vector3.UnitY * .75f, Nav.Mask) ? "in the open" : "in cover"; Duck(true); if (gun.Magazine > 0 && gun.Loaded < gun.Magazine * .4f) { gun.Reload(); while (gun.Reloading) yield return .1f; } yield return Dice.Range(.5f, Maths.Lerp(2.4f, 1.1f, Skill));
                 Duck(false); Step = "shoots"; yield return .35f;
                 for (int i = Dice.Range(2, 5); i > 0 && Unseen < 2 && gun.Loaded != 0; --i) { error = Dice.Direction * Far * Maths.Lerp(.05f, .012f, Skill); gun.Trigger = true; yield return Dice.Range(.12f, .5f); gun.Trigger = false; yield return Dice.Range(.25f, .6f); }
                 if (Dice.Chance(Hurt ? .8f : .3f) || Unseen > 2) placed = false;
             }
         }
-        finally { gun.Trigger = false; gun.Aim = aim; Duck(false); }
+        finally { gun.Trigger = false; gun.Aim = aim; walker.Near = near; Duck(false); }
     }
     /// <summary>Crouches, for figures whose Moves know "low".</summary>
     void Duck(bool low) { if (figure is { Moves: not null } f) f["low"] = low; }

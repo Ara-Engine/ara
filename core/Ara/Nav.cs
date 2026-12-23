@@ -165,8 +165,9 @@ public static class Nav
         {
             var p = near + Maths.Around(i * 360f / n) * r; float d = Vector3.DistanceSquared(p, threat); if (d < 36) continue;
             if (!Stand(p, out var foot, .8f) || Physics.Clear(eye, foot + Vector3.UnitY * .75f, Mask)) continue;
-            // Open when standing, or one step to the side. Otherwise it is only a place to hide
-            var side = Vector3.Cross(Vector3.UnitY, (threat - foot).Flat().Unit()); bool open = Physics.Clear(eye, foot + Vector3.UnitY * 1.55f, Mask) || Physics.Clear(eye, foot + side + Vector3.UnitY * 1.4f, Mask) || Physics.Clear(eye, foot - side + Vector3.UnitY * 1.4f, Mask);
+            // Both shoulders too. Open when standing, or one step to the side: otherwise it is only a place to hide
+            var side = Vector3.Cross(Vector3.UnitY, (threat - foot).Flat().Unit()); if (Physics.Clear(eye, foot + side * .35f + Vector3.UnitY * .75f, Mask) || Physics.Clear(eye, foot - side * .35f + Vector3.UnitY * .75f, Mask)) continue;
+            bool open = Physics.Clear(eye, foot + Vector3.UnitY * 1.55f, Mask) || Physics.Clear(eye, foot + side + Vector3.UnitY * 1.4f, Mask) || Physics.Clear(eye, foot - side + Vector3.UnitY * 1.4f, Mask);
             float score = Vector3.DistanceSquared(foot, near) + (open ? 0 : 120); if (score < best && (free?.Invoke(foot) ?? true)) { best = score; at = foot; }
         }
         return best < float.MaxValue;

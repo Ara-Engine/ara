@@ -61,6 +61,22 @@ static class MindTests
         for (int i = 0; i < 40; ++i) { App.Simulate(.25f); most = Math.Max(most, pack.Count(p => p.Fighter!.Attacking)); near += pack.Count(p => Vector3.Distance(p.Position, hero.Position) < 7); }
         Check.That(most is > 0 and <= 2, $"{most} at a time"); Check.That(near > 200, $"the others stay around: {near} of 240; {string.Join("; ", pack.Select(p => p.Wants + " " + p.Position.ToString("0.0")))}"); float spread = pack.Max(a => pack.Max(b => Vector3.Dot((a.Position - hero.Position).Flat().Unit(), -(b.Position - hero.Position).Flat().Unit()))); Check.That(spread > .7f, $"on all sides: {spread:0.00}");
     }
+    [Test] static void TwoCannotKeepOneFromMoving()
+    {
+        Floor(); var a = Knight(default, life: 1000); var l = Knight(new(1.6f, 0, .6f), 250, 2); var r = Knight(new(-1.6f, 0, .6f), 110, 2); App.Simulate(.1f); int staggers = 0; a.Began += s => staggers += s == "stagger" ? 1 : 0;
+        l.Strike(new("slash", 5), a.Get<Health>()); App.Simulate(.35f); r.Strike(new("slash", 5), a.Get<Health>()); App.Simulate(1); Check.That(Life(a) == 990 && staggers == 1, $"both hit, one stagger: life {Life(a)}, {staggers} staggers");
+    }
+    [Test] static void GunsShootFromCover()
+    {
+        Floor(); foreach (var (x, z) in ((float, float)[])[(-3, 12), (3, 12), (0, 16)]) World.Box(new(x, .6f, z), new(2, 1.2f, .6f), new Material("#808080")); var hero = World.Model("engine/models/knight.glb", default); hero.Node.Add<Character>(); hero.Node.Add<Health>(h => { h.Team = 1; h.Max = 60; });
+        var guard = World.Model("engine/models/guard.glb", new(9, 0, 15), 1, Maths.Yaw(211)); guard.Node.Add<Animator>(); guard.Node.Add<Health>(h => h.Team = 2); var gun = guard.Node.Spawn("Gun", new(.1f, 1.4f, .3f)).Add<Gun>(g => { g.Damage = 9; g.Magazine = 12; }); int shots = 0; gun.Fired += () => ++shots;
+        var m = guard.Node.Add<Mind>(m => { m.When(x => x.Sees || x.Lost && x.Unseen < 4).Shoot(); m.Otherwise.Guard(); }); bool hid = false; for (int i = 0; i < 200 && !hero.Node.Get<Health>()!.Dead; ++i) { App.Simulate(.1f); hid |= m.Step == "in cover"; }
+        Check.That(hid && shots > 3 && hero.Node.Get<Health>()!.Life < 60, $"it hid ({hid}), shot {shots} times, and hit: life {hero.Node.Get<Health>()!.Life:0}"); Check.That(!Physics.Clear(new(0, 1.5f, 0), m.Position + Vector3.UnitY * .75f, Nav.Mask), $"and left the open: {m.Position:0.0}");
+    }
+    [Test] static void AWayEndsBesideWhatIsCutOff()
+    {
+        Floor(); World.Box(new(0, .6f, 8), new(1.6f, 1.2f, 1.6f), new Material("#808080")); App.Simulate(.1f); var way = Nav.Path(default, new(0, 1.2f, 8)); Check.That(way != null && way[^1].Y < .2f && Vector3.Distance(way[^1], new(0, 0, 8)) < 2.5f, $"it ends at the foot of the block: {(way == null ? "no way" : way[^1])}");
+    }
     [Test] static void ABandSharesWhatItKnowsAndLosesCourage()
     {
         Floor(); World.Box(new(6, 2, 0), new(1, 4, 30)); Nav.Clear(); var hero = Knight(new(0, 0, 0), life: 1e6f); hero.Bulk = 50; Raider(new(0, 0, 9), m => m.Band = "b"); var behind = Raider(new(10, 0, 9), m => m.Band = "b"); var stranger = Raider(new(12, 0, 5), m => m.Band = "c");
