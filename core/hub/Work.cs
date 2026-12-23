@@ -203,6 +203,12 @@ sealed partial class Hub
 
         // ---- the talk
         Look.Panel(talk, 18); talk = talk.Shrink(18, 16); var makers = Makers; var box = talk.CutBottom(96); talk.CutBottom(12);
+        if (!w.Running && message == "" && makers.Count > 0)
+        {
+            var chips = talk.CutBottom(32); talk.CutBottom(10); void Chip(string label, string icon, string text) { if (Skin.Flat(chips.CutLeft(Ui.Measure(label, 13) + 44, 8), label, icon) && EngineFor(working) is { } with) w.Ask(text, (makers.Find(a => a.Program == w.Agent) ?? makers[Math.Min(whom, makers.Count - 1)]).Program, with, label); }
+            if (File.Exists(Path.Combine(working, ".ara", "last.play"))) Chip("Look at what I played", "history", "I just played the game, and what I did is recorded. Look at it with replay \"last\": pictures through all of it, most of all of its last ten seconds, and the sound. Tell me in a few sentences what went wrong or did not feel good, and fix it.");
+            Chip("Find mistakes", "scan-search", "Let the engine check this game for mistakes, at its start and at the moments that matter later on. Fix what it finds, look at pictures of the result, and tell me in a few sentences what you changed.");
+        }
         float width = talk.W - 12; if (countedFor != working) { countedFor = working; counted = -1; }
         float Height(Work.Line l) => l.Kind switch { "ask" => Ui.ParagraphHeight(l.Text, width - 28, 14, leading: 1.5f) + 20 + 16, "do" => 27, "fail" => Ui.ParagraphHeight(l.Text, width, 13) + 14, _ => Ui.ParagraphHeight(Bare(l.Text), width, 14, leading: 1.5f) + 22 };
         float all = w.Lines.Sum(Height) + 8 + (w.Next == "" ? 0 : Height(new("ask", w.Next)));
