@@ -65,6 +65,7 @@ public static unsafe class App
     public static string DataRoot { get; private set; } = "";
     /// <summary>The same for everyone who starts the game here: what can always be made again.</summary>
     static string home = "";
+    internal static string Home => home;
     public static string EngineRoot { get; private set; } = "";
     public static int Width { get; private set; } = 1280;
     public static int Height { get; private set; } = 720;
@@ -82,7 +83,7 @@ public static unsafe class App
 
     internal sealed class Options
     {
-        public bool Flaws, Saves, Remote, Bare, Sketch; public string? Shot, Film, Hear, Scene, Model, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
+        public bool Flaws, Saves, Remote, Bare, Sketch; public string? Replay, Shot, Film, Hear, Scene, Model, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
         public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
@@ -113,6 +114,7 @@ public static unsafe class App
         Locate();
         try
         {
+            if (options.Replay != null && !Recording.Open(options.Replay, options)) return 2;
             if (!Open()) return 1;
             if (options.Test) return RunTests();
             if (options.Cook != null) return Shaders.Cook(options.Cook);
@@ -122,7 +124,7 @@ public static unsafe class App
         }
         catch (Unknown e) { Log.Error(e.Message); return 2; }
         catch (Exception e) { Log.Error(e); Tell($"{Title} has to close", $"{e.GetType().Name}: {e.Message}"); return 1; }
-        finally { Net.Leave(); World.Clear(); Native.ara_shutdown(); if (DataRoot != home) try { Directory.Delete(DataRoot, true); } catch (IOException) { } }
+        finally { Recording.End(); Net.Leave(); World.Clear(); Native.ara_shutdown(); if (DataRoot != home) try { Directory.Delete(DataRoot, true); } catch (IOException) { } }
     }
     /// <summary>Somebody asked for something by a name that nothing has.</summary>
     internal sealed class Unknown(string text) : ArgumentException(text);
@@ -150,7 +152,7 @@ public static unsafe class App
     static bool Moving => World.Playing && !Paused;
 
     /// <summary>What the command line takes besides words for the game. Those have no dashes in front, or come after a lone "--".</summary>
-    const string Known = "--shot --film --hear --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --edit --resume --fullscreen --no-vsync --no-audio --validate --cook --remote";
+    const string Known = "--shot --film --hear --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
     static bool Parse(string[] args)
     {
         if (Array.IndexOf(args, "--") is >= 0 and var end) { Arguments.AddRange(args[(end + 1)..]); args = args[..end]; }
@@ -191,6 +193,7 @@ public static unsafe class App
                     case "--remote": o.Remote = Headless = true; break;
                     case "--edit": o.Edit = true; break;
                     case "--resume": o.Edit = true; o.Resume = Value(); break;
+                    case "--replay": o.Replay = Value(); break;
                     case "--fullscreen": o.Fullscreen = true; break;
                     case "--validate": o.Validate = true; break;
                     case "--no-audio": o.NoAudio = true; break;
@@ -243,7 +246,7 @@ public static unsafe class App
         Root = export ? AppContext.BaseDirectory : Path.GetFullPath(Meta("AraProject")!);
         var safe = string.Concat((game.GetName().Name ?? "Game").Select(c => char.IsLetterOrDigit(c) ? c : '-'));
         home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "Ara", safe);
-        DataRoot = Headless && !options.Saves ? Path.Combine(Path.GetTempPath(), $"ara-{safe}-{Environment.ProcessId}") : home;
+        DataRoot = Headless && !options.Saves || options.Replay != null ? Path.Combine(Path.GetTempPath(), $"ara-{safe}-{Environment.ProcessId}") : home;
         Directory.CreateDirectory(DataRoot);
         if (!Headless) Log.Open(Path.Combine(DataRoot, "log.txt"));
         // The renderer looks for its shader compiler next to the running program.
@@ -292,10 +295,12 @@ public static unsafe class App
     static void Begin()
     {
         Rng.Game = new(1); Sketch.On = options.Test || !Shipped && (!Headless || options.Sketch);
-        if (!Headless) Settings.Open(options.Fullscreen, !options.NoVsync);
+        if (!Headless || Recording.On) Settings.Open(options.Fullscreen, !options.NoVsync);
+        bool record = !Headless && !Editing && !options.Edit && tool == null && !Recording.On && options.Model == null; if (record) Recording.Prepare();
         Ara.Language.Open(options.Language ?? (Headless ? "" : Settings.Now.Language));
         World.Picture = Picture.For(options.Quality ?? (Headless ? Quality.High : Settings.Now.Quality));
         if (!Headless) { if (options.Quality is { } wanted) Settings.Now.Quality = wanted; Settings.Apply(false); }
+        else if (Recording.On) { (Settings.Now.Fullscreen, Settings.Now.Vsync, Settings.Now.Quality) = (options.Fullscreen, !options.NoVsync, World.Picture.Quality); Settings.Apply(false); }
         if (options.Hear != null) Hearing.Listen(); main = Environment.CurrentManagedThreadId; starting = true; Loading();
         if (options.Edit) { Editing = true; World.Playing = false; if (options.Resume != null) Editor.Studio.Resume(options.Resume); else Editor.Studio.Open(options.Scene); }
         else if (options.Scene != null) World.Load(options.Scene);
@@ -313,8 +318,9 @@ public static unsafe class App
         Model.Remember(); Native.ara_kept_save();
         Log.Info($"Ready after {started.Elapsed.TotalSeconds:0.0} s" + string.Concat(times.Where(t => t.Value > .1).OrderByDescending(t => t.Value).Take(6).Select(t => $", {t.Key} {t.Value:0.0}")));
         GC.Collect(2, GCCollectionMode.Aggressive, true, true); Native.ara_tidy(); // what loading needed and the game does not
-        if (!Headless && !Editing) Rng.Game = new((ulong)Random.Shared.NextInt64()); // the same world for everybody, but not the same game every time
+        ulong seed = Recording.On ? Recording.Seed : (ulong)Random.Shared.NextInt64(); if ((!Headless || Recording.On) && !Editing) Rng.Game = new(seed); // the same world for everybody, but not the same game every time
         starting = false; accumulator = 0; // loading is not part of the first frame's time
+        if (record) Recording.Begin(seed, options);
     }
     /// <summary>
     /// Shaders are made the first time something needs them. Wait for the ones this view needs, so nothing pops in.
@@ -436,12 +442,14 @@ public static unsafe class App
         }
     }
 
-    static void Poll(float dt)
+    /// <summary>Read the input. Gives the length of the frame, which a recording knows better.</summary>
+    static float Poll(float dt)
     {
         var input = Native.ara_poll();
+        if (!starting && dt > 0) if (Recording.On) input = Recording.Next(input, ref dt); else Recording.Add(input, dt);
         (Width, Height) = (input->width, input->height); Ui.Fit();
         if (input->closed != 0) { if (Editing) Editor.Studio.Closing(); else quit = true; }
-        Input.Begin(input, dt);
+        Input.Begin(input, dt); return dt;
     }
 
     /// <summary>Seconds that passed since a frame was last drawn, when a capture skips drawing.</summary>
@@ -450,7 +458,7 @@ public static unsafe class App
     static void Unseen(float dt)
     {
         if (!Editing) Camera.Send(dt); Audio.Update();
-        if (Scripted.Busy) { Ui.Begin(Width, Height); World.RunDraw(); Terminal.Draw(); Ui.End(); }
+        if (Scripted.Busy || Recording.On) { Ui.Begin(Width, Height); World.RunDraw(); Terminal.Draw(); Ui.End(); }
         Input.EndFrame();
     }
     /// <summary>Advance the simulation and draw one frame.</summary>
@@ -462,7 +470,7 @@ public static unsafe class App
         FrameStep = dt; Clock += dt; if (Time.Scale == 0) held += dt;
         if (Moving) accumulator += dt * Time.Scale; else accumulator = 0;
         if (OneTick) { accumulator = Time.Step; OneTick = false; }
-        Video.Keys(); int ticks = 0;
+        Video.Keys(); int ticks = 0; if (Recording.On) maxTicks = 6; // as in a window
         while (accumulator >= Time.Step - 1e-5f)
         {
             if (++ticks > maxTicks) { accumulator = 0; break; } // slower than real time: slow down, never spiral
@@ -497,12 +505,13 @@ public static unsafe class App
         var clock = Stopwatch.StartNew();
         double last = 0, report = 0, longest = 0, drawn = 0;
         int frames = 0, swept = 0;
+        if (Recording.On) Input.Taken();
         while (!quit)
         {
             double now = clock.Elapsed.TotalSeconds;
             float dt = (float)Math.Clamp(now - last, 1e-4, .25);
             last = now;
-            Poll(dt);
+            bool behind = Recording.On && Recording.Passed < now; dt = Poll(dt);
             if (tool != null)
             {
                 if (Input.Stirred) Wake();
@@ -510,7 +519,7 @@ public static unsafe class App
                 drawn = now;
             }
             if (!Editing && !Shipped && Input.Pressed(Key.F3)) ShowStats = !ShowStats;
-            Step(dt, 6);
+            Step(dt, 6, !behind || drawn++ % 4 == 0);
             FrameTime = Maths.Lerp(FrameTime, dt, .05f); if (!Editing && tool == null && Input.Focused && clock.Elapsed.TotalSeconds > 3 && !options.Quality.HasValue) Settings.Judge();
             ++frames;
             if (options.Stats)
@@ -556,7 +565,7 @@ public static unsafe class App
         if (options.Film != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Film(dt); }
         if (options.Model != null && !options.Model.StartsWith('@')) return Exhibit.Save(options.Shot!) ? 0 : 1;
         if (options.Shots.Count == 0) options.Shots.Add(options.At);
-        options.Shots.Sort();
+        options.Shots.Sort((a, b) => a < 0 == b < 0 ? a.CompareTo(b) : a < 0 ? 1 : -1); // those before the end come last
         int saved = 0; Contacts? sheet = null;
         for (int i = 0; i < options.Shots.Count && !quit; ++i)
         {
@@ -582,14 +591,16 @@ public static unsafe class App
         return saved > 0 ? 0 : 1;
     }
 
+    /// <summary>To the moment of a recording at which somebody wants to go on.</summary>
+    internal static void Forward() { if (Recording.On && options.Shots.Count > 0) Until(options.Shots[0]); }
     /// <summary>Go on to a moment. Far from it only a few frames are drawn: enough for things that build up, like snow tracks and probes.</summary>
     internal static void Until(double moment)
     {
-        float dt = Time.Step;
-        for (int n = 0; Script < moment - 1e-4 && !quit; ++n)
+        double Left() => moment < 0 ? Recording.Left + moment : moment - Script; // before the end of a recording
+        for (int n = 0; Left() is > 1e-4 and var left && !quit; ++n)
         {
-            bool skip = !Editing && Script > .5 && Script < moment - 1 && n % 10 != 0;
-            Net.Pace(dt); Poll(dt); Step(dt, 4, !skip);
+            bool skip = !Editing && Script > .5 && left > 1 && n % 10 != 0; float dt = Time.Step;
+            Net.Pace(dt); dt = Poll(dt); Step(dt, 4, !skip); if (options.Film != null || options.Hear != null) Audio.Render(dt); // nobody hears it, but every sound has to get on
             if (options.Flaws && !skip && Flaws(out var spot) is > 0 and var some) { Log.Warn($"{some} undefined pixels at {Time.Now:0.00} s, the first at {spot.X:0}, {spot.Y:0}"); }
             undrawn = skip ? undrawn + dt : 0;
         }
@@ -607,6 +618,10 @@ public static unsafe class App
     /// <summary>The Hub shows the newest picture of a game while an agent works on it.</summary>
     internal static void Seen(string path) { if (!Shipped) try { File.Copy(path, Path.Combine(Root, ".ara", "seen"), true); } catch (IOException) { } }
 
+    /// <summary>As much of a recording as fits into this time. Its frames were as long as they took on that day.</summary>
+    static void Again(float dt, bool draw) { for (; ahead < dt - 1e-5f && !quit; ) { float d = Poll(dt); ahead += d; Step(d, 4, draw && ahead >= dt - 1e-5f); } ahead -= dt; }
+    static float ahead;
+
     static int Film(float dt)
     {
         if (Lens.Problem is { } lost) { Log.Error(lost); return 1; }
@@ -623,7 +638,7 @@ public static unsafe class App
         long made = 0;
         for (int i = 0; i < frames && !quit; ++i)
         {
-            Net.Pace(dt); Poll(dt); Step(dt, 4);
+            Net.Pace(dt); if (Recording.On) Again(dt, true); else { Poll(dt); Step(dt, 4); }
             int w, h;
             var pixels = Native.ara_pixels(&w, &h);
             encoder.StandardInput.BaseStream.Write(new ReadOnlySpan<byte>(pixels, w * h * 4));
@@ -651,8 +666,8 @@ public static unsafe class App
         int ticks = (int)MathF.Round(seconds / Time.Step);
         for (int i = 0; i < ticks; ++i)
         {
-            Poll(Time.Step);
-            Net.Pace(Time.Step); if (draw) Step(Time.Step, 2);
+            Net.Pace(Time.Step); if (Recording.On) { Again(Time.Step, draw); continue; }
+            Poll(Time.Step); if (draw) Step(Time.Step, 2);
             else { Net.Receive(); World.RunTick(); Net.Speak(); Input.EndTick(); World.RunFrame(Time.Step, 1); Unseen(Time.Step); }
         }
     }

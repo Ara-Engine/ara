@@ -462,6 +462,8 @@ A moment that takes minutes to play to, such as an ending, deserves a method tha
 
 **Sketches** show what the code thinks, from anywhere: `Sketch.Arrow(from, to)`, `Line Path Ring Ball Box Solid`, `Sketch.Text(at, "hungry")`, for some `seconds` or as long as they are drawn again. `Sketch.Watch("speed", speed)` writes a value into the corner with its curve. Shipped games leave them out; pictures show them with `--sketch`.
 
+**What a player did** is kept: every game in a window writes its input to `.ara/last.play`, a few kilobytes a minute, and a shipped one beside its saves. `--replay last` plays it again to the tick, in a window (`ara run . --replay last`, which hands over at the end) or for pictures, films and sound: `ara shot . a.png --replay last --at -5` shows what was on the screen five seconds before it ended. So "I fell through the bridge" needs no description, and a player can send the file. A warning says when the game went another way, because its code changed or something in it depends on more than its input.
+
 Words after the options reach the game as `App.Arguments`: let `level=3` or `hour=19` start where you want to look. Pictures, films and tests begin without saved progress and settings and leave the player's own alone; `--saves` uses those.
 
 ```csharp

@@ -19,6 +19,7 @@ sealed class Mcp
         Ara is a game engine for C#. A game is a folder with a .csproj, *.cs files, Assets/ and Shaders/. Edit those files yourself; these tools build, show and play the game.
         Before writing code call "guide" without a topic once: it is the whole idea of the engine in a few minutes. Use "api" to look up exact names.
         After every visual change take a "shot" and look at it. "It builds" says nothing about how it looks. Try rules and controls with "play" and "step", or with [Test] methods and "test".
+        When the person you work for says that something went wrong while they played, look at it: "shot" with replay: "last" and at: -5.
         Start a new game with "new" from the example that is closest, and copy from the examples in the engine's games folder.
         """;
 
@@ -26,6 +27,7 @@ sealed class Mcp
     {
         const string game = "Folder of the game, or the name of an example. Without it the current folder.";
         const string input = "Keys, buttons and mouse with the seconds they are held, from now: W@0-3,Space@1.2,Mouse=4:0@1-2 or Click=Play@1 for the button with that name, Click=960:540@1 for a place (screen 1080 high), At=960:540@1 only points, Type=Ada@2, PadA@1, LY=1@0-2";
+        const string replay = "last: what the player did in the last game in a window, input for input, so at is a moment of that. before is the one before, or a file last.play that somebody sent";
         const string look = "Look at one thing instead: a node by name, #number, a component or x,y,z. The camera finds a place that shows all of it, or stands at eye: x,y,z"; const string eye = "Look from x,y,z,pitch,yaw,fov instead of the game's camera. +20 as y is above the ground there. Left-handed: Y up, yaw 0 looks along +Z, positive pitch looks down";
         Add("guide", "How to make games with Ara. Without a topic: the idea, how things fit together, and the list of topics.", [("topic", "A heading of the guide, or words in one")],
             a => Say(Manual.Guide(Text(a, "topic"), Engine.Core)));
@@ -33,17 +35,17 @@ sealed class Mcp
         Add("games", "The examples that come with the engine, and the games on this computer.", [], a => Say("Examples in " + Path.Combine(Engine.Root, "games") + "\n" + string.Join('\n', Game.Examples.Select(e => $"  {e.Name}: {e.About}")) + "\nGames\n" + string.Join('\n', Book.Projects.Select(p => $"  {p.Path}"))));
         Add("new", "Start a game in a new folder.", [("!folder", "Where. Its last part is the name of the game"), ("from", "The example to begin from. Without it: start")],
             a => Say(Quiet(() => Game.New(Text(a, "from") is { } from ? ["--from", from, Text(a, "folder")!] : [Text(a, "folder")!]))));
-        Add("build", "Compile a game and list the errors.", [("game", game)], a => Say(At(a).Compile(out _) is { Length: > 0 } errors ? errors : "It builds"));
+        Add("build", "Compile a game and list the errors.", [("game", game)], a => { var g = At(a); return Say(g.Compile(out _) is { Length: > 0 } errors ? errors : "It builds" + (g.Advice() is { Length: > 0 } note ? "\n" + note : "")); });
         Add("shot", "Pictures of a game from its start, always the same for the same arguments. Builds first.",
-            [("game", game), ("at", "Second of game time, several: 1,2.5,4, or nine from one to another on one picture: 1..3, which shows movement"), ("sheet", "Several times on one picture", "boolean"), ("input", input), ("look", look), ("eye", eye), ("bare", "Without the interface", "boolean"), ("size", "Such as 1280x720, which it is without this"), ("scene", "A scene file such as Assets/Level.scene"), ("do", "Call this static method of the game first, such as Night.Dawn. Write one that brings the game to a moment which takes long to play to"), ("set", "Weather.Rain=1,Picture.Exposure=1.4,Robot.Speed=4"), ("quality", "low, medium, high or ultra"), ("buffer", "One part of the picture as well: ao, gi, shadow, reflections, velocity, depth"), ("stats", "Times per render pass", "boolean"), ("command", "Lines for the console first, such as: speed .5; god"), ("sketch", "With the lines and values that the code draws with Sketch", "boolean"), ("language", "In this language, such as ar"), ("file", "Keep the picture here too")],
+            [("game", game), ("at", "Second of game time, several: 1,2.5,4, or nine from one to another on one picture: 1..3, which shows movement. With replay also -5, five seconds before its end"), ("replay", replay), ("sheet", "Several times on one picture", "boolean"), ("input", input), ("look", look), ("eye", eye), ("bare", "Without the interface", "boolean"), ("size", "Such as 1280x720, which it is without this"), ("scene", "A scene file such as Assets/Level.scene"), ("do", "Call this static method of the game first, such as Night.Dawn. Write one that brings the game to a moment which takes long to play to"), ("set", "Weather.Rain=1,Picture.Exposure=1.4,Robot.Speed=4"), ("quality", "low, medium, high or ultra"), ("buffer", "One part of the picture as well: ao, gi, shadow, reflections, velocity, depth"), ("stats", "Times per render pass", "boolean"), ("command", "Lines for the console first, such as: speed .5; god"), ("sketch", "With the lines and values that the code draws with Sketch", "boolean"), ("language", "In this language, such as ar"), ("file", "Keep the picture here too")],
             a => Shot(At(a), a));
-        Add("film", "A film with sound of a game.", [("game", game), ("!file", "Where to save it, .mp4"), ("at", "Second it begins", "number"), ("seconds", "How long", "number"), ("input", input), ("size", "Such as 1920x1080"), ("look", look), ("eye", eye)],
-            a => Say(Report(Shell.Read(At(a).Build(), ["--film", Path.GetFullPath(Text(a, "file")!), .. Pass(a, "at", "seconds", "input", "size", "look", "eye")]))));
+        Add("film", "A film with sound of a game.", [("game", game), ("!file", "Where to save it, .mp4"), ("at", "Second it begins", "number"), ("seconds", "How long", "number"), ("input", input), ("replay", replay), ("size", "Such as 1920x1080"), ("look", look), ("eye", eye)],
+            a => Say(Report(Shell.Read(At(a).Build(), ["--film", Path.GetFullPath(Text(a, "file")!), .. Pass(a, "at", "seconds", "input", "replay", "size", "look", "eye")]))));
         Add("hear", "What a game sounds like, without having to listen: a picture of its tones, how loud each group is, and every sound with its times. Finds sounds that are missing, too loud, too quiet, too far away or never played.",
-            [("game", game), ("at", "Second it begins", "number"), ("seconds", "How long, 10 without it", "number"), ("input", input), ("do", "Call this static method of the game first"), ("command", "Lines for the console first"), ("file", "Keep the sound here, .wav")],
+            [("game", game), ("at", "Second it begins", "number"), ("seconds", "How long, 10 without it", "number"), ("input", input), ("replay", replay), ("do", "Call this static method of the game first"), ("command", "Lines for the console first"), ("file", "Keep the sound here, .wav")],
             a =>
             {
-                var file = Path.ChangeExtension(Picture(), ".wav"); var run = Shell.Read(At(a).Build(), ["--hear", file, .. Pass(a, "at", "seconds", "input", "do", "command")]); var seen = Path.ChangeExtension(file, ".png");
+                var file = Path.ChangeExtension(Picture(), ".wav"); var run = Shell.Read(At(a).Build(), ["--hear", file, .. Pass(a, "at", "seconds", "input", "replay", "do", "command")]); var seen = Path.ChangeExtension(file, ".png");
                 if (Text(a, "file") is { } keep && File.Exists(file)) File.Copy(file, Path.GetFullPath(keep), true); return File.Exists(seen) ? Show(seen, Clean(run.Text)) : throw new Stop(Report(run));
             });
         Add("test", "Run the [Test] methods of a game.", [("game", game), ("filter", "Only tests with this in their name, several with commas")], a => Say(Report(Shell.Read(At(a).Build(), Text(a, "filter") is { } f ? ["--test", f] : ["--test"]))));
@@ -61,10 +63,10 @@ sealed class Mcp
             a => { var file = Picture(); var one = Text(a, "model")!; var run = Models.Show(Text(a, "game") is { } g ? [g, one] : [one], file); return File.Exists(file) ? Show(file, Clean(run.Text)) : throw new Stop(Report(run)); });
 
         Add("play", "Build a game and keep it running, without a window and without time going on by itself. Ends the one before. Use step, look, nodes, node and change with it.",
-            [("game", game), ("scene", "A scene file"), ("do", "Call this static method of the game first"), ("size", "Such as 1280x720")], a =>
+            [("game", game), ("scene", "A scene file"), ("do", "Call this static method of the game first"), ("replay", replay + ". Then step without input goes on with it, and with input you take over"), ("at", "With replay: the second to begin at, or -5 for five before its end", "number"), ("size", "Such as 1280x720")], a =>
             {
-                live?.Dispose(); live = null; var g = At(a); live = new(g.Build(), ["--size", Text(a, "size") ?? "1280x720", .. Pass(a, "scene", "do", "command", "language")]);
-                return Say($"{live.Title} is running at 0 s\n{live.Log()}");
+                live?.Dispose(); live = null; var g = At(a); live = new(g.Build(), [.. Text(a, "size") is { } size ? ["--size", size] : a["replay"] == null ? (string[])["--size", "1280x720"] : [], .. Pass(a, "scene", "do", "command", "language", "replay", "at")]);
+                return Say($"{live.Title} is running at {live.Now:0.##} s\n{live.Log()}");
             });
         Add("step", "Let the running game go on, with input, and see what it looks like then.", [("seconds", "How long, 1 without it", "number"), ("input", input), ("pictures", "So many moments of that time on one picture, up to 24, which shows movement", "integer"), ("look", look), ("blind", "No picture", "boolean")], a => Step(a));
         Add("look", "The running game at this moment from another place.", [("look", look), ("eye", eye)], a => { var file = Picture(); Playing.Ask(new() { ["do"] = "look", ["eye"] = Text(a, "eye"), ["look"] = Text(a, "look"), ["file"] = file }); return Show(file, ""); });
@@ -164,7 +166,7 @@ sealed class Mcp
     static JsonArray Shot(Game game, JsonObject a)
     {
         var program = game.Build(); var file = Picture(); var stem = Path.GetFileNameWithoutExtension(file);
-        var run = Shell.Read(program, ["--shot", file, .. Pass(a, "at", "input", "look", "eye", "size", "scene", "do", "set", "quality", "buffer", "command", "language"), .. new[] { "stats", "sheet", "bare", "sketch" }.Where(f => (bool?)a[f] == true).Select(f => "--" + f)], 300);
+        var run = Shell.Read(program, ["--shot", file, .. Pass(a, "at", "input", "replay", "look", "eye", "size", "scene", "do", "set", "quality", "buffer", "command", "language"), .. new[] { "stats", "sheet", "bare", "sketch" }.Where(f => (bool?)a[f] == true).Select(f => "--" + f)], 300);
         var made = Directory.GetFiles(scratch).Where(f => Path.GetFileNameWithoutExtension(f) is var n && (n == stem || n.StartsWith(stem + "-"))).Order(StringComparer.Ordinal).ToList();
         if (Text(a, "file") is { } keep) foreach (var f in made) File.Copy(f, made.Count == 1 ? Path.GetFullPath(keep) : Path.ChangeExtension(Path.GetFullPath(keep), null) + Path.GetFileNameWithoutExtension(f)[stem.Length..] + Path.GetExtension(f), true);
         return made.Count == 0 ? throw new Stop(Report(run)) : Show(made, Clean(run.Text));
@@ -182,7 +184,7 @@ sealed class Mcp
     sealed class Live : IDisposable
     {
         readonly Process process; readonly System.Collections.Concurrent.BlockingCollection<string> answers = []; readonly StringBuilder log = new();
-        public string Title { get; }
+        public string Title { get; } public double Now { get; }
         public bool Gone => process.HasExited;
         public Live(string program, IEnumerable<string> args)
         {
@@ -192,7 +194,7 @@ sealed class Mcp
             void Line(string? l) { if (l == null) return; if (l.StartsWith("@ ")) answers.Add(l[2..]); else lock (log) log.Append(l).Append('\n'); }
             process.OutputDataReceived += (_, e) => { Line(e.Data); if (e.Data == null) answers.CompleteAdding(); }; process.ErrorDataReceived += (_, e) => Line(e.Data);
             process.BeginOutputReadLine(); process.BeginErrorReadLine();
-            Title = (string)Wait()["title"]!;
+            var ready = Wait(); (Title, Now) = ((string)ready["title"]!, (double)ready["now"]!);
         }
         /// <summary>What the game said since the last time.</summary>
         public string Log() { lock (log) { var text = Clean(log.ToString()); log.Clear(); return text; } }

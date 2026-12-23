@@ -138,7 +138,7 @@ public static unsafe class Input
             down[k] = (s->mouse_buttons >> i & 1) != 0 || taps != 0;
             frameTaps[k] = taps; tickTaps[k] += taps;
         }
-        if (!App.Headless) Mouse = s->mouse; // a capture's script moves it
+        if (!App.Headless || Recording.On) Mouse = s->mouse; // a capture's script moves it
         MouseDelta = s->mouse_delta; Wheel = s->wheel;
         var seen = (s->focused != 0, s->width, s->height); Stirred = MouseDelta != default || Wheel != default || s->text[0] != 0 || s->composing[0] != 0 || s->mouse_buttons != 0 || s->closed != 0 || seen != window || down.Contains(true) || frameTaps.Any(t => t > 0); window = seen;
         Typed = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->text) ?? ""; Composing = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->composing) ?? "";

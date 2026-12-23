@@ -11,7 +11,7 @@ static class Remote
 {
     public static int Run()
     {
-        Answer(new { ready = true, title = App.Title, now = Math.Round(Time.Now, 2) });
+        App.Forward(); Answer(new { ready = true, title = App.Title, now = Math.Round(Time.Now, 2) });
         while (!App.Ending && Console.In.ReadLine() is { } line)
         {
             if (line.Trim() == "") continue;
@@ -24,7 +24,7 @@ static class Remote
                 {
                     case "step":
                         Lens.Set(null, null);
-                        if (Text("input") is { } input) Scripted.Load(input);
+                        if (Text("input") is { } input) { Recording.Stop(); Scripted.Load(input); } // from here on somebody else plays
                         if (Text("look") is { } thing) Lens.Set(null, thing);
                         double from = App.Script; float seconds = Number("seconds", 1); int count = Math.Clamp((int)Number("pictures", 1), 1, 24); var several = count > 1 ? new Contacts(count) : null;
                         for (int k = 1; k <= count; ++k) { App.Until(from + seconds * k / count); several?.Add(); }

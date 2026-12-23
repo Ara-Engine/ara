@@ -37,7 +37,7 @@ public sealed unsafe class Sound
         }
         if (f.all.Length == 0) return null;
         // Its own dice: sounds must not change what happens in the game.
-        int i2 = Random.Shared.Next(f.all.Length); if (i2 == f.last) i2 = (i2 + 1) % f.all.Length; f.last = i2; return f.all[i2];
+        int i2 = Rng.Aside.Range(0, f.all.Length); if (i2 == f.last) i2 = (i2 + 1) % f.all.Length; f.last = i2; return f.all[i2];
     }
     /// <summary>Play once by name, with or without the ending: Sound.Play("engine/sounds/reload"). Several versions take turns.</summary>
     public static Voice? Play(string name, float gain = 1, float pitch = 1, Bus bus = Bus.Interface) => Pick(name)?.Play(gain, pitch, bus);

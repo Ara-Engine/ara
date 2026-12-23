@@ -34,7 +34,7 @@ public sealed class AmbienceZone : Area
         {
             if (z.Rings >= 0 && z.share > most) { most = z.share; rings = z.Rings; }
             if (z.share < .004f || z.Sound == null) { z.voice?.Stop(.3f); z.voice = null; continue; }
-            if (z.voice is not { Playing: true }) z.voice = Sound.Start(new() { sound = z.Sound.Id, bus = (int)Bus.Ambience, pitch = 1, loop = 1, start = z.Sound.Seconds * Random.Shared.NextSingle() });
+            if (z.voice is not { Playing: true }) z.voice = Sound.Start(new() { sound = z.Sound.Id, bus = (int)Bus.Ambience, pitch = 1, loop = 1, start = z.Sound.Seconds * Rng.Aside.Value });
             float gain = z.Gain * MathF.Sqrt(z.share); // equal power, so there is no dip where two cross
             if (MathF.Abs(z.voice.Gain - gain) > .0005f) z.voice.Gain = Maths.Damp(z.voice.Gain, gain, 8, App.FrameStep);
         }

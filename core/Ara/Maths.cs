@@ -119,6 +119,8 @@ public sealed class Rng(ulong seed)
     ulong state = seed * 0x9E3779B97F4A7C15 + 0x1234567;
     /// <summary>Shared game randomness. Pictures, films and tests get the same numbers every time, and so does the code that builds a world: use this and not System.Random.</summary>
     public static Rng Game { get; internal set; } = new(1);
+    /// <summary>For what changes nothing in the game, such as which of three step sounds is heard.</summary>
+    internal static readonly Rng Aside = new(2);
     public ulong Next()
     {
         ulong z = state += 0x9E3779B97F4A7C15;

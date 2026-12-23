@@ -59,7 +59,15 @@ sealed record Game(string Folder)
         return code == 0 ? "" : Short(text);
     }
     public string Build() => Compile(out var program) is { Length: > 0 } errors ? throw new Stop(errors) : program;
-    public int Play(IEnumerable<string> args) => Shell.Run(Build(), args);
+    public int Play(IEnumerable<string> args) { var program = Build(); if (Advice() is { Length: > 0 } text) Console.Error.WriteLine(text); return Shell.Run(program, args); }
+    /// <summary>What makes pictures and tests differ from one time to the next.</summary>
+    public string Advice()
+    {
+        foreach (var file in Directory.EnumerateFiles(Folder, "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains(".ara")))
+            if (File.ReadLines(file).Select((line, i) => (line, i)).FirstOrDefault(x => Regex.IsMatch(x.line, @"(?<!//.*)\b(new (System\.)?Random\(|Random\.Shared)")) is { line: not null } found)
+                return $"note: {Path.GetRelativePath(Folder, file)}:{found.i + 1} uses System.Random, so every picture and test is a little different. Rng.Game, or new Rng(5), gives the same game every time";
+        return "";
+    }
     public void Publish(string to, string system, IEnumerable<string> options)
     {
         var (code, text) = Shell.Read(Dotnet.Program, ["publish", Folder, "-v", "q", "-nologo", "-r", system == "windows" ? "win-x64" : "linux-x64", $"-p:AraPack={system}", $"-p:AraOutput={Output("pack-build")}/", .. options, "-o", to]);
@@ -104,6 +112,7 @@ sealed record Game(string Folder)
             - `ara find WORDS` and `ara get . NAME` bring free models, `ara show . NAME out.png` shows one from four sides with its size. Look before you place it.
             - `ara test .` runs the methods marked `[Test]`, which play the game at full speed.
             - The MCP server `ara mcp` offers the same as tools, plus a running game that can be stepped, looked at and changed: the fastest way to try things.
+            - When somebody says that something went wrong while they played: `ara shot . out.png --replay last --at -5` shows what they saw five seconds before they stopped, `ara film . out.mp4 --replay last --at 60` more of it.
             - Chance comes from `Rng.Game`, so the same input always gives the same game.
             - Game code is in `*.cs`, files in `Assets/`, surface shaders in `Shaders/`. `.ara/` is generated.
 
