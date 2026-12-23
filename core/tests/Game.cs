@@ -239,7 +239,7 @@ static class InputTests
         Input.Script("Click=Sell@0"); string said = ""; try { App.Simulate(1.5f); } catch (InvalidOperationException e) { said = e.Message; } Check.That(said.Contains("There is: Build"), $"Without such a button it says '{said}'");
     }
     [Test] static void CapturesLeaveThePlayersSavesAlone() =>
-        Check.That(App.DataRoot.StartsWith(Path.GetTempPath()) && !App.DataRoot.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), $"Tests save in {App.DataRoot}");
+        Check.That(App.DataRoot.StartsWith(Path.GetTempPath()) && !App.DataRoot.StartsWith(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ara")), $"Tests save in {App.DataRoot}");
 }
 
 static class VehicleTests

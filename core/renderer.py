@@ -779,7 +779,22 @@ def true_sea(text):
 """, "wiOcean")
 
 
-patches = {"wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::")), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: seats(own_pass_order(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text)))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_ghosts(no_rain_particles(text)))))))}
+def quiet_end(text):
+    """A program on Windows cannot start the thread that wakes the workers while it ends, and dies of trying. The workers are gone by then."""
+    return replace(text, """		~InternalState()
+		{
+			ShutDown();
+		}""", """		~InternalState()
+		{
+#ifdef _WIN32
+			for (auto& x : resources) for (auto& thread : x.threads) if (thread.joinable()) thread.detach();
+#else
+			ShutDown();
+#endif
+		}""", "wiJobSystem")
+
+
+patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::")), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: seats(own_pass_order(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text)))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_ghosts(no_rain_particles(text)))))))}
 
 
 def run(sdk, out):
