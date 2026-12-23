@@ -8,7 +8,7 @@ public sealed unsafe class Sound
     public float Seconds { get; }
     static readonly Dictionary<string, Sound> cache = []; static readonly Dictionary<string, Task<uint>> ahead = [];
     internal static void Ahead(string path) { var full = Assets.Full(path); ahead[path] = Task.Run(() => Native.ara_sound_load(full)); }
-    Sound(uint id) { Id = id; Seconds = Native.ara_sound_length(id); }
+    internal Sound(uint id) { Id = id; Seconds = Native.ara_sound_length(id); }
     /// <summary>Load WAV, OGG, MP3 or FLAC.</summary>
     public static Sound? Load(string path)
     {

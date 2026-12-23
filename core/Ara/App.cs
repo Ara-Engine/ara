@@ -96,7 +96,7 @@ public static unsafe class App
     /// <summary>Run a game. Returns the exit code, so end Main with "return App.Run(...)".</summary>
     public static int Run(string[] args, string title, Action start)
     {
-        mainThread = true;
+        mainThread = true; SynchronizationContext.SetSynchronizationContext(new Main());
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         game = Assembly.GetCallingAssembly();
         Title = title;

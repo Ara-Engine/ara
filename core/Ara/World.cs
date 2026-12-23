@@ -206,6 +206,7 @@ public static partial class World
     {
         Time.Delta = dt;
         Time.Blend = alpha;
+        Main.Run();
         StartPending();
         BlendMovers(alpha);
         RunTweens(dt);
