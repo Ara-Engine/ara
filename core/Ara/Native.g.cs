@@ -352,6 +352,7 @@ namespace Ara;
     public float cloud_density;
     public float cloud_speed;
     public float cloud_scale;
+    public float cloud_ice;
     public int cloud_shadows;
     public float rain;
     public Vector4 rain_color;

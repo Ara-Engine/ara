@@ -328,7 +328,7 @@ struct AraWeather {
     float haze;             // multiplies the aerosol part of the atmosphere
     vec3 wind; float gust,gust_size;
     int clouds;             // 0 none, 1 volumetric
-    float cloud_cover,cloud_type,cloud_height,cloud_thickness,cloud_density,cloud_speed,cloud_scale;
+    float cloud_cover,cloud_type,cloud_height,cloud_thickness,cloud_density,cloud_speed,cloud_scale,cloud_ice;
     int cloud_shadows;
     float rain; vec4 rain_color;
     int ocean;

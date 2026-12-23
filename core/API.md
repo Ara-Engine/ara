@@ -557,6 +557,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float FogTop` Fog lies below this height and thins out above it. 0 fills everything.
 - `Color FogColor` Clear takes the colour of the sky.
 - `float Clouds` Volumetric clouds, 0 to 1 of the sky.
+- `float HighClouds` Thin streaks of ice far above them, 0 to 1. Only in a sky with Clouds, however few.
 - `float CloudHeight` 0 flat layers, 1 towering.
 - `float Rain` Falling rain, 0 to 1.
 - `float Wetness` How wet every surface is.

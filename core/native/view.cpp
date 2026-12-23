@@ -92,6 +92,7 @@ static uint32_t panorama_id=~0u;
 static AraStats stats{};
 static Sampler default_sampler;
 static double elapsed_time;
+static struct {XMFLOAT2 wind;double x,z,far;} clouds; // metres per second, and how far that has carried them
 static size_t log_read;
 static std::vector<Entity> highlighted;
 static gpu::Texture highlight_mask;     // white where a highlighted object is visible
@@ -742,6 +743,14 @@ static float lamps_changed(float dt) {
     return std::min(hurry,1.f);
 }
 
+// Clouds keep what the wind did to them when it turns or drops. What repeats in araClouds.hlsli repeats every 48 km and 3200 seconds.
+static void carry_clouds(float dt) {
+    clouds.x=std::fmod(clouds.x+clouds.wind.x*dt,48000.);clouds.z=std::fmod(clouds.z+clouds.wind.y*dt,48000.);
+    clouds.far+=std::hypot(clouds.wind.x,clouds.wind.y)*dt;
+    if (auto* w=scene->weathers.GetComponent(weather_entity))
+        w->volumetricCloudParameters.layerFirst.gradientSmall={float(clouds.x),float(clouds.z),float(clouds.far),float(std::fmod(elapsed_time,3200.))};
+}
+
 // Everything one view needs before it is drawn. True while its light has to follow at once.
 static bool look_ahead(float dt) {
     place_camera();
@@ -783,6 +792,7 @@ ARA void ara_render(float dt) {
     auto since=[&] {return std::chrono::duration<float,std::milli>(Clock::now()-start).count();};
     frame_dt=dt;
     elapsed_time+=dt;
+    carry_clouds(dt);
     wi::renderer::SetGameSpeed(1);
     wi::profiler::BeginFrame();
     wi::eventhandler::FireEvent(wi::eventhandler::EVENT_THREAD_SAFE_POINT,0);
@@ -1457,15 +1467,13 @@ ARA void ara_weather(const AraWeather* v) {
         VolumetricCloudParameters c;
         c.cloudStartHeight=v->cloud_height;c.cloudThickness=v->cloud_thickness;
         auto& l=c.layerFirst;
-        l.coverageAmount=1.6f;
-        l.coverageMinimum=v->cloud_cover*1.6f-.9f;
-        l.typeAmount=1;l.typeMinimum=v->cloud_type;
-        l.windSpeed=v->cloud_speed;l.coverageWindSpeed=v->cloud_speed*1.4f;
-        l.windAngle=l.coverageWindAngle=std::atan2(v->wind.z,v->wind.x);
-        l.weatherScale*=1/std::max(.05f,v->cloud_scale);
-        l.totalNoiseScale*=1/std::max(.05f,v->cloud_scale);
-        for (float* e:{&l.extinctionCoefficient.x,&l.extinctionCoefficient.y,&l.extinctionCoefficient.z}) *e*=v->cloud_density*(1-cover);
+        // What araClouds.hlsli reads
+        l.coverageAmount=v->cloud_cover;l.typeMinimum=v->cloud_type;l.weatherScale=std::max(.05f,v->cloud_scale);
+        l.windAngle=std::atan2(v->wind.z,v->wind.x);
+        clouds.wind={v->cloud_speed*std::cos(l.windAngle),v->cloud_speed*std::sin(l.windAngle)};
+        l.extinctionCoefficient={.08f*v->cloud_density*(1-cover),v->cloud_ice*(1-cover),0};
         w.volumetricCloudParameters=c;
+        carry_clouds(0);
     }
     else w.volumetricCloudParameters={};
     w.rain_amount=v->rain; // keeps the map of what is under a roof; the drops are drawn by araRainCS

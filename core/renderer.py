@@ -374,7 +374,32 @@ def sky_pace(text):
     where = "wiRenderer.cpp"
     text = replace(text, "void LoadShaders()\n{\n", "static int ara_beat = -1;\nvoid SetSkyBeat(int beat) { ara_beat = beat; }\nvoid LoadShaders()\n{\n", where)
     text = replace(text, "	if (vis.scene->weather.IsVolumetricClouds())\n	{\n		VolumetricClouds_Capture(", "	if (vis.scene->weather.IsVolumetricClouds() && (ara_beat < 0 || ara_beat % 4 == 2 || vis.scene->cloudmap_frame < 64))\n	{\n		VolumetricClouds_Capture(", where)
+    # Shadows of clouds as well, unless the sun or the place they are drawn for has changed.
+    text = replace(text, "	if (vis.scene->weather.IsVolumetricClouds() && vis.scene->weather.IsVolumetricCloudsCastShadow())\n	{\n		const Texture* weatherMapFirst", """	static XMFLOAT4X4 ara_shadowed = {};
+	if (vis.scene->weather.IsVolumetricClouds() && vis.scene->weather.IsVolumetricCloudsCastShadow() && (ara_beat < 0 || ara_beat % 4 == 1 || std::memcmp(&ara_shadowed, &frameCB.cloudShadowLightSpaceMatrix, sizeof(ara_shadowed))))
+	{
+		std::memcpy(&ara_shadowed, &frameCB.cloudShadowLightSpaceMatrix, sizeof(ara_shadowed));
+		const Texture* weatherMapFirst""", where)
     return replace(text, "		if (probe.texture.IsValid())\n		{\n			render_probe(probe, probe_aabb);\n", "		if (probe.texture.IsValid() && (ara_beat < 0 || ara_beat % 4 == 0))\n		{\n			render_probe(probe, probe_aabb);\n", where)
+
+
+def cloud_noises(text):
+    """Finer textures for the shape of the clouds, see araClouds.hlsli. The renderer's repeat every 1700 metres in steps of 26."""
+    where = "wiRenderer.cpp"
+    for name, old, new in (("shape", 64, 128), ("detail", 32, 64)):
+        for side in ("width", "height", "depth"):
+            text = replace(text, f"{name}_desc.{side} = {old};", f"{name}_desc.{side} = {new};", where)
+    # Its second pass looks around each point for the highest cloud.
+    text = replace(text, "			device->Dispatch(weatherThread, weatherThread, 1, cmd);\n", """			PostProcess turn = {};
+			device->PushConstants(&turn, sizeof(turn), cmd);
+			device->Dispatch(weatherThread, weatherThread, 1, cmd);
+			device->Barrier(GPUBarrier::Memory(&texture_weatherMap), cmd);
+			turn.params0.x = 1;
+			device->PushConstants(&turn, sizeof(turn), cmd);
+			device->Dispatch(weatherThread, weatherThread, 1, cmd);
+""", where)
+    # The slope of the map gives the height of the clouds: 256 levels would show as terraces.
+    return replace(text, "		texture_desc.height = 1024;\n		texture_desc.format = Format::R8G8B8A8_UNORM;\n", "		texture_desc.height = 1024;\n		texture_desc.format = Format::R16G16B16A16_UNORM;\n", where)
 
 
 def dry_eyes(text):
@@ -1607,7 +1632,7 @@ bool SurfaceKeeps(int id) {""", where)
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
            "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card),
            "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, surroundings, kept_light, dense_views),
-           "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, thin_things, dense_models),
+           "wiRenderer.cpp": each(fine_colour, cloud_noises, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, thin_things, dense_models),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
 
 

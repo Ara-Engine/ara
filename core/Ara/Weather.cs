@@ -33,6 +33,8 @@ public sealed class Weather
     [Range(0, 3)] public float Gusts = .8f;
     /// <summary>Volumetric clouds, 0 to 1 of the sky.</summary>
     [Section("Clouds")] [Range(0, 1)] public float Clouds;
+    /// <summary>Thin streaks of ice far above them, 0 to 1. Only in a sky with Clouds, however few.</summary>
+    [Range(0, 1)] public float HighClouds = .35f;
     /// <summary>0 flat layers, 1 towering.</summary>
     [Range(0, 1)] public float CloudHeight = .5f;
     public float CloudBase = 1500, CloudDepth = 3500;
@@ -132,7 +134,7 @@ public sealed class Weather
             sky = (int)Sky, panorama = Panorama?.Id ?? 0, panorama_angle = PanoramaTurn * Maths.Degrees, horizon = Horizon.Linear3, zenith = Zenith.Linear3, ambient = Ambient.Linear3 + new Vector3(.02f, .03f, .05f) * World.Dark, exposure = SkyPower, stars = Stars,
             fog_color = FogColor.Linear3, fog_tinted = MathF.Min(1, FogColor.A), fog_start = FogStart, fog_density = Fog, fog_bottom = FogBase, fog_top = below ? -1 : FogTop > FogBase ? FogTop : 10000, fog_height = FogTop > FogBase ? 1 : 0,
             haze = Haze, wind = Wind, gust = Gusts, gust_size = 1, clouds = Clouds > 0 && !colors ? 1 : 0, cloud_cover = Clouds, cloud_type = CloudHeight, cloud_height = CloudBase, cloud_thickness = CloudDepth, cloud_density = CloudDensity,
-            cloud_speed = CloudSpeed, cloud_scale = 1, cloud_shadows = CloudShadows ? 1 : 0, rain = Rain, rain_color = RainColor.Linear,
+            cloud_speed = CloudSpeed, cloud_scale = 1, cloud_ice = HighClouds, cloud_shadows = CloudShadows ? 1 : 0, rain = Rain, rain_color = RainColor.Linear,
             ocean = Ocean ? 1 : 0, sea_level = SeaLevel, wave_height = WaveHeight, wave_length = WaveLength, wave_chop = WaveChop, wave_speed = 1, water_color = WaterColor.Linear, water_extinction = WaterLoss,
             wetness = Wetness, puddles = Puddles, snow = Snow, ripples = Rain, flash = Ara.Lightning.Sky
         };

@@ -46,8 +46,8 @@ float3 AraDeck(float3 V, bool detail)
 	const float R = 6371, H = max(0.4, GetWeather().volumetric_clouds.cloudStartHeight * 0.001);
 	float t = sqrt(R * R * up * up + 2 * R * H + H * H) - R * up, far = 1 - exp(-t * 0.065);
 	float angle = GetWeather().volumetric_clouds.layerFirst.windAngle;
-	float2 way = float2(cos(angle), sin(angle)), p = V.xz * t + way * (GetTime() * GetWeather().volumetric_clouds.layerFirst.windSpeed * 0.0012);
-	p = float2(dot(p, way) * 0.88, dot(p, float2(-way.y, way.x))); // drawn out along the wind
+	float2 way = float2(cos(angle), sin(angle)), p = V.xz * t;
+	p = float2((dot(p, way) - GetWeather().volumetric_clouds.layerFirst.gradientSmall.z * 0.001) * 0.88, dot(p, float2(-way.y, way.x))); // drawn out along the wind and carried by it
 	float width = t * 0.0014 / max(up, 0.02); // of one pixel, so that far detail fades instead of flickering
 
 	// Broad banks, and billows of all sizes on them. Large billows hang down round and meet in folds, small ones fray.

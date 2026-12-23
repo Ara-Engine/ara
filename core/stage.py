@@ -353,6 +353,25 @@ def clouds(text):
 		else for (int i = 0; i < 9; i++)
 			result += cloud_current.SampleLevel(sampler_linear_clamp, uv + float2(i % 3 - 1, i / 3 - 1) * 2 * postprocess.resolution_rcp, 0) / 9;
 """, "clouds")
+    # A cloud in front of both the sky and a hill is the same cloud. Its outline against the hill got a dotted line.
+    text = replace(text, "if (abs(tToDepthBuffer - previousDepthResult.y) > tToDepthBuffer * 0.1)", "if (abs(tToDepthBuffer - previousDepthResult.y) > tToDepthBuffer * 0.1 && previousDepthResult.x * 1.2 > min(tToDepthBuffer, previousDepthResult.y))", "clouds", 2)
+    # In flight, near clouds slide across those behind them. Three of four pixels keep what was there before, which showed as a grid of dots:
+    # hold them to what this frame sees around them, by how far the cloud has moved against the sky.
+    text = replace(text, "	bool validHistory = is_saturated(prevUV)", """	float4 ara_sky = mul(GetCamera().previous_view_projection, float4(normalize(reconstruct_position(uv, 1) - GetCamera().position), 0));
+	const float ara_slide = length((prevUV - (ara_sky.xy / ara_sky.w * float2(0.5, -0.5) + 0.5)) * postprocess.resolution);
+	bool validHistory = is_saturated(prevUV)""", "clouds")
+    text = replace(text, "#ifdef ADDITIONAL_BOX_CLAMP\n", """				[branch] if (ara_slide > 0.5)
+				{
+					float4 low = newResult, high = newResult;
+					for (int i = 0; i < 9; ++i)
+					{
+						float4 near = cloud_current[clamp(int2(renderCoord) + int2(i % 3, i / 3) - 1, int2(minRenderCoord), int2(maxRenderCoord))];
+						low = min(low, near); high = max(high, near);
+					}
+					result = lerp(result, clamp(result, low, high), saturate(ara_slide - 0.5));
+				}
+#ifdef ADDITIONAL_BOX_CLAMP
+""", "clouds")
     return replace(text, "additionalResult = temporalResponseMinMax.y;", "additionalResult = min(temporalResponseMinMax.y, 1 / (2 - previousAdditionalResult));", "clouds")
 
 
@@ -1056,7 +1075,8 @@ patches["ffx-fsr2/ffx_fsr2_callbacks_hlsl.h"] = upscaler_input
 patches["temporalaaCS.hlsl"] = lambda text: (here/"shaders/araTemporalCS.hlsl").read_text()
 
 
-patches["aerialPerspectiveCS.hlsl"] = lambda text: replace(text, "		luminance *= 1.0 - fogAmount;\n", "		fogAmount = 1 - (1 - fogAmount) * AraOpenWay(rayOrigin, rayDirection, distance);\n		luminance *= 1.0 - fogAmount;\n", "aerialPerspectiveCS")
+# Far things fade into the sky behind them, which is as bright as the weather says.
+patches["aerialPerspectiveCS.hlsl"] = lambda text: replace(text, "		luminance *= 1.0 - fogAmount;\n", "		fogAmount = 1 - (1 - fogAmount) * AraOpenWay(rayOrigin, rayDirection, distance);\n		luminance *= (1.0 - fogAmount) * GetWeather().sky_exposure;\n", "aerialPerspectiveCS")
 for name, line in {"objectHF.hlsli": "	half3 ambient = GetAmbient(surface.N);\n", "visibility_shadeCS.hlsl": "	if (!surface.IsGIApplied())\n	{\n		half3 ambient = GetAmbient(surface.N);\n",
                    "hairparticlePS.hlsl": "	lighting.create(0, 0, GetAmbient(surface.N), 0);\n", "impostorPS.hlsl": "	lighting.create(0, 0, GetAmbient(surface.N), 0);\n",
                    "rtreflectionCS.hlsl": "				float3 ambient = GetAmbient(surface.N);\n"}.items():

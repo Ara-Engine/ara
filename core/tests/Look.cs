@@ -16,12 +16,12 @@ static class LookTests
     }
     [Test] static void ARoofKeepsTheRainOut()
     {
-        World.Picture = new() { AutoExposure = false, Bounce = Bounce.Sky }; World.Weather = Weather.Clear; World.Sun(150, 40); World.Ground(60, Surfaces.Concrete()); World.Camera(new(0, 1.6f, -3), new(0, 1.2f, 3));
+        World.Picture = new() { AutoExposure = false, Bounce = Bounce.Sky }; World.Weather = Weather.Clear; World.Sun(150, 40); var dark = new Material("#101214", .9f); World.Ground(60, dark); World.Camera(new(0, 1.6f, -3), new(0, 1.2f, 3));
         // All around, so that nothing outside is seen
-        World.Box(new(0, 3.2f, 0), new(9, .2f, 9)); foreach (var (x, z) in new[] { (-4.4f, 0f), (4.4f, 0f), (0f, 4.4f), (0f, -4.4f) }) World.Box(new(x, 1.6f, z), new(z == 0 ? .2f : 9, 3.2f, x == 0 ? .2f : 9));
-        World.Lamp(new(0, 2.6f, 0), Color.White, 60); Seen(); float Changes() { World.Weather.Rain = 0; Seen(); var dry = App.Pixels(out _, out _).ToArray(); World.Weather.Rain = 1; Seen(); int n = 0; var wet = App.Pixels(out _, out _); for (int i = 0; i < dry.Length; ++i) if (Math.Abs((int)(dry[i] >> 8 & 255) - (int)(wet[i] >> 8 & 255)) > 12) ++n; return 100f * n / dry.Length; }
+        World.Box(new(0, 3.2f, 0), new(9, .2f, 9), dark); foreach (var (x, z) in new[] { (-4.4f, 0f), (4.4f, 0f), (0f, 4.4f), (0f, -4.4f) }) World.Box(new(x, 1.6f, z), new(z == 0 ? .2f : 9, 3.2f, x == 0 ? .2f : 9), dark);
+        World.Lamp(new(0, 2.6f, 0), Color.White, 60); Seen(); float Changes() { World.Weather.Rain = 0; Seen(); var dry = App.Pixels(out _, out _).ToArray(); World.Weather.Rain = 1; Seen(); int n = 0; var wet = App.Pixels(out _, out _); for (int i = 0; i < dry.Length; ++i) if (Math.Abs((int)(dry[i] >> 8 & 255) - (int)(wet[i] >> 8 & 255)) > 8) ++n; return 100f * n / dry.Length; }
         float inside = Changes(); Camera.Main!.Node.Position = new(0, 1.6f, -12); float outside = Changes(); World.Picture = new(); World.Weather = new();
-        Check.That(inside < .02f && outside > .1f, $"Rain changes {inside:0.000} % of the picture under a roof, which should be none, and {outside:0.000} % in the open");
+        Check.That(inside < .1f && outside > .2f && outside > inside * 5, $"Rain changes {inside:0.000} % of the picture under a roof, which should be none, and {outside:0.000} % in the open");
     }
     static int Count(Func<int, int, int, bool> like) { App.Simulate(.4f, true); int n = 0; foreach (var c in App.Pixels(out _, out _)) if (like((int)(c & 255), (int)(c >> 8 & 255), (int)(c >> 16 & 255))) ++n; return n; }
     [Test] static void WhoeverIsHiddenShowsInTheirColour()
@@ -77,5 +77,17 @@ static class LookTests
             var a = Picture(true, seats); var b = Picture(false, seats); int off = 0; for (int i = 0; i < a.Length; ++i) if (Math.Abs((int)(a[i] >> 8 & 255) - (int)(b[i] >> 8 & 255)) > 20) ++off;
             Check.That(off < a.Length / 200, $"For {seats} people {100f * off / a.Length:0.00} % of the picture differs");
         }
+    }
+    [Test] static void CloudsFillAsMuchOfTheSkyAsAsked()
+    {
+        World.Picture.AutoExposure = false; World.Sun(130, 45); World.Weather = new() { HighClouds = 0 }; var eye = World.Camera(new(0, 2, 0), new(0, 12, 4), 70).Node;
+        float Grey(float clouds) // what is not blue, in four places far apart
+        {
+            float sum = 0; World.Weather.Clouds = clouds;
+            for (int i = 0; i < 4; ++i) { eye.Position = new(i * 11000, 2, i * i * 3000); int n = Count((r, g, b) => b - r < 60); App.Pixels(out int w, out int h); sum += n / (4f * w * h); }
+            return sum;
+        }
+        float none = Grey(.001f), few = Grey(.15f), half = Grey(.5f), most = Grey(.75f); World.Weather = new(); World.Picture = new();
+        Check.That(none < .02f && few is > .05f and < .3f && half is > .35f and < .65f && most is > .6f and < .9f, $"Asked for 0, .15, .5 and .75 of the sky, got {none:0.00}, {few:0.00}, {half:0.00} and {most:0.00}");
     }
 }
