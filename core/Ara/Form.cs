@@ -10,6 +10,7 @@ public sealed partial class Form
     /// <summary>The box around it.</summary>
     public Bounds Bounds { get; internal set; }
 
+    /// <summary>A ball.</summary>
     public static Form Ball(Vector3 at, float radius) => new Form { kind = Is.Ball, points = [at], radius = radius }.Measured();
     /// <summary>size is the whole box, round softens its edges.</summary>
     public static Form Box(Vector3 at, Vector3 size, Quaternion? turn = null, float round = 0) => new Form { kind = Is.Box, points = [at], size = size, turn = turn ?? Quaternion.Identity, radius = round }.Measured();

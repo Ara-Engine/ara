@@ -1,5 +1,6 @@
 namespace Ara;
 
+/// <summary>The shapes that a Volume makes from its seed.</summary>
 public enum VolumeKind { Asteroid, Island, Planet }
 
 /// <summary>Ground without a land around it: an asteroid, a floating island, a small planet, or any shape of your own. It can be placed, turned, moved, dug and built on, and is saved with the scene.</summary>

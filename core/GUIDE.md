@@ -69,6 +69,48 @@ Movement between ticks is smoothed for you. Use `Node.Teleport` when something s
 
 **Scenes.** Everything you can build in code you can also place in the editor and save as a `.scene` file: `World.Load("Level1.scene")`. `World.Place("Prefabs/Crate.scene", at)` adds a scene as one node.
 
+## Digging and building
+
+Every `Terrain` can be dug. Nothing has to be prepared, and land that nobody digs costs nothing.
+
+```csharp
+var copper = new Earth { Name = "Copper", Color = "#c8743c", Metal = .8f, Share = .03f, From = 6 };   // veins of it, 6 m down and deeper
+land.Ores = [copper];
+land.Caves = new() { Seed = 7, Count = 12 };                     // halls and tunnels, the same for the same seed
+
+var got = land.Dig(hit.Point, 1.2f);                              // a ball of ground. got[copper] is cubic metres of it
+land.Dig(Form.Tunnel(path, radius: 2, floor: 1).Rough(.3f));       // a tunnel to walk in, with uneven walls
+land.Fill(Form.Box(at, new(4, .5f, 8)), Earth.Rock);              // a bridge
+```
+
+- `Form` is the shape: `Ball Box Capsule Cone Tunnel`, or `Of` with your own function. `Soften` rounds edges off, `Paint` turns ground into another kind. `Solid(point)`, `Depth(point)` and `KindAt(point)` say what is there, and `land.Height` knows about holes at once. Ground is seen and solid two ticks after the call.
+- Bodies fall in, `Nav` finds ways through tunnels, plants over a hole disappear, footsteps and dust fit the ground. `Explosive.Crater` and the last argument of `Explosive.Blast` make explosions take ground along. `World.Dig(form)` digs whatever ground is there.
+- Under ground it is dark. Only what comes in through openings lights a cave, so give the player a lamp. `Caves.Mouths` are the entrances, `Halls` the places for what you hide.
+- `Grain` is how fine dug ground is, .5 m at first. Set it before the first digging. For small holes .35 is better, for large craters 1 is cheaper.
+
+**Asteroids, islands, small planets.** `World.Asteroid(at, radius, seed)`, `World.Island` and `World.Planetoid` are pieces of ground of their own that are dug in the same way, wherever they are and however they are turned. `World.Volume(at, size, p => p.Length() - 10)` has any shape you can give as a distance. Set `Moves` when one travels. The seed gives a new shape, `Ores` run through it.
+
+**Worlds of blocks.** `World.Blocks(seed)` is an endless world of cubes with hills, lakes, caves, ores and trees that grows around the camera.
+
+```csharp
+var ruby = new Block("Ruby") { Picture = "ruby.png", Color = "#d02040", Hard = 3 };           // or Paint = (u, v) => color, or any Material
+var blocks = World.Blocks(7, column => { Blocks.Hills(column); column.Set(3, 20, 5, ruby); }, ruby);   // leave the function out for the usual world
+
+if (blocks.Pick(eyes, forward, out var hit))                      // the block under the crosshair
+{
+    if (Input.Pressed(Key.Mouse1)) blocks.Break(hit.At);           // gives back what it was
+    if (Input.Pressed(Key.Mouse2)) blocks.Place(hit, Block.Planks);
+}
+```
+
+The function fills one column of 32 by 32 blocks at a time, on many threads, so it may only depend on the place and `column.Seed`. `Block.Usual` has 26 kinds. Blocks with `Glow` light what is around them. Water runs into what you open beside it. `Fill` builds a box, `Dig(form)` clears a shape, `Turned` tells you about every change. The world is solid around the camera; add other players to `Around`.
+
+**Keeping it.** `land.Changes`, and the same on a `Volume` and on `Blocks`, is everything that was changed, in few bytes. Put it into your save and give it back to the same land. Over the network every player sees all digging by itself, also those who join later.
+
+**In the editor** press B: dig, fill, soften and paint with the mouse on land, volumes and blocks. Ctrl+Z takes it back, and the scene saves it.
+
+`games/burrow` is a whole game about it.
+
 ## Players and cameras
 
 | Game | Put on the player | Camera |
@@ -298,4 +340,4 @@ The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` w
 - In shaders `line` is a reserved word, and `?:` on vectors is written `select(condition, a, b)`.
 - A class of yours with the name of an engine class wins inside your game. That is handy when you mean it, and puzzling when a `Tower` or a `Match` of yours and one of the engine's meet later: rename yours.
 - Something looks wrong? `--buffer ao`, `gi`, `shadow`, `reflections`, `velocity`, `depth` or `hdr` saves a part of the picture alone, `--flaws` reports pixels that are not a number, and `--validate` prints what Vulkan's checking layer complains about (for changes to the renderer or a shader).
-- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network; `lantern` is 2D, with lamps, a boss and art made by its own scripts. Copy from them freely.
+- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network; `burrow` is about digging, with caves, light, warmth and a worm in the dark; `lantern` is 2D, with lamps, a boss and art made by its own scripts. Copy from them freely.

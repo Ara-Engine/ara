@@ -25,9 +25,11 @@ public sealed class BlockColumn
     internal BlockColumn(int cx, int cz, int height, int seed, int sea, byte[] ids) { this.cx = cx; this.cz = cz; Height = height; Seed = seed; Sea = sea; this.ids = ids; }
     internal int Index(int x, int y, int z) => ((z - Z) * N + x - X) * Height + y;
     bool Holds(int x, int z) => x >= X && z >= Z && x < X + N && z < Z + N;
+    /// <summary>Put a block there, or air with null.</summary>
     public void Set(int x, int y, int z, Block? block) { if (Holds(x, z) && y >= 0 && y < Height) ids[Index(x, y, z)] = block?.id ?? 0; }
     /// <summary>Everything from low up to, but without, high.</summary>
     public void Fill(int x, int z, int low, int high, Block? block) { low = Math.Max(0, low); high = Math.Min(Height, high); if (Holds(x, z) && high > low) ids.AsSpan(Index(x, low, z), high - low).Fill(block?.id ?? 0); }
+    /// <summary>Is this block there?</summary>
     public bool Is(int x, int y, int z, Block block) => Holds(x, z) && y >= 0 && y < Height && ids[Index(x, y, z)] == block.id;
     /// <summary>True when nothing is there yet.</summary>
     public bool Empty(int x, int y, int z) => !Holds(x, z) || y < 0 || y >= Height || ids[Index(x, y, z)] == 0;
