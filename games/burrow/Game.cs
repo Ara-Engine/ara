@@ -43,7 +43,7 @@ static class Game
 
     public static void Play()
     {
-        Title = Watched = false; Sky.Hour = Hour; night = false; World.Spawn<Digger>(Now.At, d => d.Warmth = Now.Warmth); drift?.Destroy(); drift = null; App.MouseLook = true;
+        Title = Watched = false; Sky.Hour = Hour; night = false; World.Spawn<Digger>(Now.At, d => { d.Node.Rotation = Maths.Yaw(Now.Yaw); d.Warmth = Now.Warmth; }); drift?.Destroy(); drift = null; App.MouseLook = true;
         if (Now.Learned.Count == 0) World.After(1.5f, () => Hud.Banner("The first day", "Five embers sleep under the valley. The old furnace needs them all"));
     }
     static Journey? fresh;
@@ -74,7 +74,7 @@ static class Game
     {
         var at = me.Position; var eye = me.View.Camera.Node;
         foreach (var e in Ember.All) if (MathF.Min(Vector3.Distance(e.Position, eye.Position), Vector3.Distance(e.Position, at)) < 2.5f) return ("Take the ember", () => Take(e));
-        if (Vector3.Distance(at, Land.Furnace) < 6) return Now.Carried.Count > 0 ? (Now.Carried.Count == 1 ? "Put the ember into the furnace" : $"Put {Now.Carried.Count} embers into the furnace", Feed) : ($"The furnace waits for {5 - Now.Burning.Count} more", null);
+        if (Vector3.Distance(at, Land.Furnace) < 6) return Now.Carried.Count > 0 ? (Now.Carried.Count == 1 ? "Put the ember into the furnace" : $"Put {Now.Carried.Count} embers into the furnace", Feed) : Now.Burning.Count < 5 ? ($"The furnace waits for {5 - Now.Burning.Count} more", null) : null;
         if (Vector3.Distance(at, Home.Bed) < 1.7f) return night ? ("Sleep until the morning", Sleep) : ("The bed is for the night", null);
         if (Vector3.Distance(at, Home.Bench) < 1.8f && Now.Pick < 2) { var (what, have) = Now.Pick == 0 ? ("copper", Now.Copper) : ("iron", Now.Iron); return have >= Price ? ($"Forge a pick of {what}", Forge) : ($"A pick of {what} takes {Price} {what}. You have {(int)have}", null); }
         return null;
@@ -90,7 +90,7 @@ static class Game
         Now.Carried.Add(e.Number); Fx.Sparks(e.Position, Vector3.UnitY, 40, new(1, .5f, .15f), .7f); Fx.Flash(e.Position, new(1, .45f, .15f), 300, 14, .05f, .9f); e.Node.Destroy(); Sound.Play("engine/sounds/success", .6f, .9f); int n = Now.Carried.Count + Now.Burning.Count;
         Hud.Banner(n == 5 ? "The fifth ember" : n == 1 ? "An ember" : $"{n} of 5 embers", n == 1 ? "It is warm in the hand. Bring it down to the furnace" : n == 5 ? "Now down to the furnace" : ""); Digger.Me!.Warmth = MathF.Min(100, Digger.Me.Warmth + 30); Remember();
     }
-    static void Kindle(int i) { World.Show(Kit.Ember.Value, null, Home.Socket(Furnace, i)).LocalScale = new(.45f); var l = World.Lamp(Home.Socket(Furnace, i) + Vector3.UnitY * .3f, new(1, .42f, .13f), 7, 7); l.Node.Name = "Burning"; }
+    static void Kindle(int i) { World.Show(Kit.Ember.Value, null, Home.Socket(Furnace, i)).LocalScale = new(.45f); var l = World.Lamp(Home.Socket(Furnace, i) + Vector3.UnitY * .3f, new(1, .42f, .13f), 3, 6); l.Node.Name = "Burning"; }
     static void Feed()
     {
         float wait = 0; foreach (int k in Now.Carried) { int slot = Now.Burning.Count; Now.Burning.Add(k); World.After(wait, () => { Kindle(slot); var at = Home.Socket(Furnace, slot); Fx.Sparks(at, Vector3.UnitY, 50, new(1, .5f, .15f), 1.1f); Fx.Flash(at, new(1, .45f, .15f), 400, 16, .05f, .8f); Sound.Play("engine/sounds/boom_small", at, .5f, 1.4f, 60, 6); Camera.Shake(.15f); }); wait += .55f; }
@@ -109,12 +109,14 @@ static class Game
     static void Lose() { if (Lost) return; Lost = Busy = true; Hud.Ended = Time.Now; World.Tween(2, k => Hud.Dark = MathF.Max(Hud.Dark, k)); Sound.Play("engine/sounds/fail", .6f); Free(); }
     static void Win()
     {
-        Won = Busy = true; Save.Delete("burrow"); Save.Delete("morning"); var at = Furnace.ToWorld(new(0, 2.25f, 3)); Sound.Play("engine/sounds/boom", at, 1, .7f, 120, 12); var glow = World.Lamp(at, new(1, .5f, .18f), 0, 30, true); World.Tween(4, k => { Home.Fire.GlowPower = k * 30; glow.Power = k * 160; }, Ease.InOut); World.Tween(6, k => Camera.Shake(.05f * (1 - k)));
+        Won = Busy = true; Save.Delete("burrow"); Save.Delete("morning"); var at = Furnace.ToWorld(new(0, 2.25f, 3)); Sound.Play("engine/sounds/boom", at, 1, .7f, 120, 12); var glow = World.Lamp(at, new(1, .5f, .18f), 0, 30, true); World.Tween(4, k => { Home.Fire.GlowPower = k * 2.6f; glow.Power = k * 34; }, Ease.InOut); World.Tween(6, k => Camera.Shake(.05f * (1 - k)));
         for (int i = 0; i < 12; ++i) World.After(i * .3f, () => Fx.Sparks(at, (Furnace.Forward + Vector3.UnitY).Unit(), 30, null, 1.4f)); Hud.Banner("It breathes again", "");
+        // Seen from a little further away than one stands
+        Watched = true; drift = World.Camera(Furnace.ToWorld(new(1.6f, 1.9f, 5.6f)), at - Vector3.UnitY * .25f, 62).Node; drift.Get<Camera>()!.Priority = 5;
         World.After(6, () => Hud.Black(2.2f, 3, () =>
         {
             // The same yard, and the snow goes while one looks
-            Watched = true; Digger.Me!.Node.Teleport(Home.Door + new Vector3(-1.2f, .1f, -2)); Sky.Hour = 7.6f; Sky.Minutes = 0; drift = World.Camera(new(-7, 2.4f, 3), default, 58).Node; drift.Get<Camera>()!.Priority = 5; drift.Add<Drift>(); Land.Thaw();
+            drift!.Destroy(); Digger.Me!.Node.Teleport(Home.Door + new Vector3(-1.2f, .1f, -2)); Sky.Hour = 7.6f; Sky.Minutes = 0; drift = World.Camera(new(-7, 2.4f, 3), default, 58).Node; drift.Get<Camera>()!.Priority = 5; drift.Add<Drift>(); Land.Thaw();
             World.After(3, () => { var spring = Weather.Clear; spring.Haze = 1.6f; World.ChangeWeather(spring, 16); World.Tween(20, k => Sky.Hour = Maths.Lerp(7.6f, 9.4f, k)); Sound.Load("engine/sounds/success.ogg")?.Play(.6f, 1, Bus.Music); });
             World.After(10, () => { Hud.Ended = Time.Now; Free(); });
         }));

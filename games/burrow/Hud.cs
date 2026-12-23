@@ -25,7 +25,7 @@ sealed class Hud : Component
             Edges(me, dt); if (!menu.Open && !Game.Busy) { Middle(me); Listening(me, dt); Life(me, dt); Sack(me); Day(); Hints(me); }
         }
         if (Dark > 0) { Ui.Layer = 1; Ui.Box(Ui.Screen, new(.012f, .014f, .02f, Dark)); }
-        Ui.Layer = 2; if (!Game.Title && !menu.Open) { Announce(); Tips(); } panel = Maths.Damp(panel, Ended > 0 && Time.Now - Ended > 1.2 ? 1 : 0, 5, dt); if (panel > .01f && (Game.Won || Game.Lost)) Over(); Ui.Layer = 0;
+        Ui.Layer = 2; if (!Game.Title && !menu.Open && !Game.Lost && Ended < 0) { Announce(); Tips(); } panel = Maths.Damp(panel, Ended > 0 && Time.Now - Ended > 1.2 ? 1 : 0, 5, dt); if (panel > .01f && (Game.Won || Game.Lost)) Over(); Ui.Layer = 0;
     }
 
     // ---- while playing
@@ -90,7 +90,7 @@ sealed class Hud : Component
     }
     static void Announce()
     {
-        float t = (float)(Time.Now - bannerAt), k = Maths.Smooth(0, .8f, t) * Maths.Smooth(5.6f, 4.4f, t); if (k <= 0) return; using var fade = Ui.Fade(k); float y = Ui.Height * .22f; Ui.Shadow(Rect.Around(new(Ui.Width / 2, y + 60), 560, 60), Ground.Fade(.5f), 150, 60);
+        float t = (float)(Time.Now - bannerAt), k = Maths.Smooth(0, .8f, t) * Maths.Smooth(5.6f, 4.4f, t); if (k <= 0) return; using var fade = Ui.Fade(k); float y = Ui.Height * .22f; Ui.Shadow(Rect.Around(new(Ui.Width / 2, y + 60), 560, 60), Ground.Fade(.32f), 190, 60);
         Ui.Text(banner, Ui.Width / 2, y, 82, Ink, Align.Center, Font.Display, Maths.Lerp(1, 4, Maths.Clamp01(t / 5.6f))); if (under != "") Ui.Text(under, Ui.Width / 2, y + 104, 28, Ink.Fade(.9f), Align.Center, Font.Medium);
     }
 
@@ -105,8 +105,8 @@ sealed class Hud : Component
     void Over()
     {
         using var fade = Ui.Fade(panel); float x = 120, y = Ui.Height * .3f + (1 - panel) * 20; var now = Game.Now; if (Game.Won) Ui.Shade(new(0, 0, Ui.Width * .6f, Ui.Height), new(.01f, .015f, .03f, .6f), Color.Clear);
-        Ui.Text(Game.Won ? "Spring" : "Winter stays", x - 4, y, 120, Ink, font: Font.Display, spacing: 2); Ui.Text(Game.Won ? $"The furnace burns since the {(Game.Names[now.Day - 1][4..])}, and the valley breathes." : $"{now.Burning.Count} of 5 embers burned when the fifth night was over.", x, y + 142, 28, Ink.Fade(.9f));
-        Ui.Text($"{now.Dug:#,0} cubic metres dug     {Lamp.All.Count} lamps set     {now.Day} days", x, y + 188, 22, Ink.Fade(.65f)); y += 262; bool back = Game.Lost && Save.Exists("morning");
+        Ui.Text(Game.Won ? "Spring" : "Winter stays", x - 4, y, 120, Ink, font: Font.Display, spacing: 2); Ui.Text(Game.Won ? $"The furnace has burned since the {Game.Names[now.Day - 1][4..]}, and the valley breathes." : $"{now.Burning.Count} of 5 embers burned when the fifth night was over.", x, y + 142, 28, Ink.Fade(.9f));
+        Ui.Text($"{now.Dug:#,0} cubic metres dug     {Lamp.All.Count} {(Lamp.All.Count == 1 ? "lamp" : "lamps")} set     {Math.Min(Game.Days, now.Day)} {(now.Day == 1 ? "day" : "days")}", x, y + 188, 22, Ink.Fade(.65f)); y += 262; bool back = Game.Lost && Save.Exists("morning");
         if (back) { if (Ui.Button(new(x, y, 330, 60), "Back to the last morning", true)) { Ended = -99; Game.Fresh(Save.Read<Journey>("morning")); } y += 74; } if (Ui.Button(new(x, y, 330, back ? 52 : 60), Game.Won ? "Play again" : "Start again", !back)) { Ended = -99; Game.Fresh(); } y += back ? 66 : 74; if (Ui.Button(new(x, y, 330, 52), "Quit")) App.Quit();
     }
 }

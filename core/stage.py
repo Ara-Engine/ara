@@ -300,6 +300,7 @@ def sun_haze(text):
 		}
 		accumulation += shadow;
 """, "volumetricLight_Directional")
+    text = replace(text, "		// Evaluate sample height for height fog", "		shadow *= saturate(AraOpen(P, 0) * 40); // not in caves, see open_sky\n\n		// Evaluate sample height for height fog", "volumetricLight_Directional")
     return replace(text, "* atmosphere_transmittance, 1)));", "* atmosphere_transmittance * (1 - 0.85 * AraOvercast()) * tint, 1)));", "volumetricLight_Directional")
 
 

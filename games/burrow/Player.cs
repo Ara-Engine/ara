@@ -24,7 +24,7 @@ sealed class Digger : Component
         Me = this; Node.Name = "Digger";
         Input.Bind("Dig", Pad.RightTrigger, Key.Mouse1); Input.Bind("Fill", Pad.LeftTrigger, Key.Mouse2); Input.Bind("Use", Pad.X, Key.E); Input.Bind("Lamp", Pad.RightShoulder, Key.F); Input.Bind("Charge", Pad.LeftShoulder, Key.G); Input.Bind("Listen", Pad.Y, Key.Q);
         var c = Node.Need<Character>(); c.Height = 1.6f; c.Radius = .3f; c.MaxSlope = 57; c.StepHeight = .5f; c.JumpHeight = 1.25f;
-        View = Node.Add<FirstPerson>(v => { v.WalkSpeed = 3.5f; v.RunSpeed = 6; v.EyeHeight = 1.5f; v.Fov = 76; v.Bob = .8f; }); View.Yaw = Now.Yaw;
+        View = Node.Add<FirstPerson>(v => { v.WalkSpeed = 3.5f; v.RunSpeed = 6; v.EyeHeight = 1.5f; v.Fov = 76; v.Bob = .8f; });
         Node.Add<Health>(h => { h.Max = 1e6f; h.Hurt += Hurt; }); c.Landed += hit => { if (hit > 13) { Hurt(new((hit - 12) * 7, Position)); } };
         (body, figure) = Figure(); body.Hide("Bip01 Head"); body.Shadows = false; (var shadow, shade) = Figure(); shadow.OnlyShadow = true; grip = body.Node.Add<Grip>(); hold = shade.Node.Add<Grip>();
         var eyes = View.Camera.Node; pick = eyes.Spawn("Pick", new(.2f, -.3f, .4f)); head = pick.Add<MeshView>(v => { v.Mesh = Kit.Pick(Now.Pick); v.Shadows = false; });
@@ -113,7 +113,7 @@ sealed class Digger : Component
     public override void LateFrame()
     {
         if (body is not { Alive: true }) return; float dt = Time.Delta, clock = (float)Time.Now; var eyes = View.Camera.Node; var move = View.Body.Velocity.Flat(); float speed = move.Length();
-        float dark = MathF.Max(1 - Game.Sky.Day, Maths.Smooth(.5f, 5, Land.Below(Position))); Lantern.Power = Maths.Damp(Lantern.Power, dark * 8 * (1 + .06f * MathF.Sin(clock * 11) * MathF.Sin(clock * 6.1f)), 5, dt);
+        float dark = MathF.Max(1 - Game.Sky.Day, Maths.Smooth(.5f, 5, Land.Below(Position))); Lantern.Power = Maths.Damp(Lantern.Power, dark * 5.5f * (1 + .06f * MathF.Sin(clock * 11) * MathF.Sin(clock * 6.1f)), 5, dt);
         for (int i = 0; i < 2; ++i) { float h = dt / 2; joltSpeed += (-jolt * 520 - joltSpeed * 24) * h; jolt += joltSpeed * h; }
         var turned = View.Control ? Input.Look : default; lag = Vector2.Lerp(lag, new Vector2(Math.Clamp(turned.X / MathF.Max(dt, .001f), -300, 300), Math.Clamp(turned.Y / MathF.Max(dt, .001f), -300, 300)) * .014f, 1 - MathF.Exp(-10 * dt));
         sprint = Maths.Damp(sprint, View.Running && speed > 4 && swing < 0 ? 1 : 0, 9, dt); thrown = Maths.Toward(thrown, 0, dt * 2.2f); away = Maths.Damp(away, Game.Busy ? 1 : 0, 8, dt); float walk = Maths.Clamp01(speed / 4) * (View.Body.Grounded ? 1 : 0); nextStep += speed * dt * (View.Running ? 2.3f : 3.4f);

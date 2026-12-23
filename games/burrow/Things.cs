@@ -22,7 +22,7 @@ static class Kit
     }));
     /// <summary>A stake with a hook. The lantern hangs at the origin.</summary>
     public static readonly Lazy<Mesh> Stake = new(() => Mesh.Build(b => { b.Part(Ash).Tube([new(-.16f, -1.15f, 0), new(-.165f, -.4f, .005f), new(-.155f, .28f, 0)], i => .026f - i * .004f, 9); b.Part(Rust).Tube([new(-.155f, .22f, 0), new(-.1f, .25f, 0), new(-.03f, .25f, 0), new(0, .21f, 0)], _ => .007f, 7); }));
-    static readonly Material Hot = new(new Color(.10f, .03f, .01f), .5f) { Glow = new(1, .33f, .07f), GlowPower = 34 };
+    static readonly Material Hot = new(new Color(.10f, .03f, .01f), .5f) { Glow = new(1, .33f, .07f), GlowPower = 13 };
     public static readonly Lazy<Mesh> Ember = new(() => Mesh.Build(b => { b.Part(Hot).Rock(default, .27f, 5, .75f, 12); b.Rock(new(.16f, -.08f, .05f), .12f, 8, .8f, 8).Rock(new(-.13f, -.1f, -.1f), .1f, 9, .8f, 8); }));
     /// <summary>A crust of ice for the edges of the view.</summary>
     public static Texture Frost => field ??= Texture.Paint(960, 540, (u, v) =>
@@ -47,7 +47,7 @@ sealed class Lamp : Component
     public override void Stop() => All.Remove(this);
     public override void Frame()
     {
-        shown = Maths.Damp(shown, 1, 5, Time.Delta); float t = (float)Time.Now + phase; light.Power = shown * 15 * (1 + .07f * MathF.Sin(t * 9) * MathF.Sin(t * 5.3f));
+        shown = Maths.Damp(shown, 1, 5, Time.Delta); float t = (float)Time.Now + phase; light.Power = shown * 9 * (1 + .07f * MathF.Sin(t * 9) * MathF.Sin(t * 5.3f));
         // Shadows only for the two that matter most
         if (Time.Frame % 20 == 0 && Camera.Main is { } eye) { float far = Vector3.DistanceSquared(Position, eye.Position); int nearer = 0; foreach (var l in All) if (l != this && Vector3.DistanceSquared(l.Position, eye.Position) < far) ++nearer; bool on = nearer < 2 && far < 30 * 30; if (light.Shadows != on) light.Shadows = on; }
     }
@@ -60,7 +60,7 @@ sealed class Ember : Component
     public static readonly List<Ember> All = []; public int Number; Light light = null!; MeshView view = null!;
     public override void Start()
     {
-        All.Add(this); Node.Name = "Ember"; view = Node.Spawn("Coal").Add<MeshView>(v => v.Mesh = Kit.Ember.Value); light = Node.Spawn("Glow", new(0, .5f, 0)).Add<Light>(l => { l.Color = new(1, .40f, .12f); l.Power = 14; l.Range = 9; l.Radius = .2f; l.Shadows = true; });
+        All.Add(this); Node.Name = "Ember"; view = Node.Spawn("Coal").Add<MeshView>(v => v.Mesh = Kit.Ember.Value); light = Node.Spawn("Glow", new(0, .5f, 0)).Add<Light>(l => { l.Color = new(1, .48f, .2f); l.Power = 14; l.Range = 9; l.Radius = .2f; l.Shadows = true; });
         Node.Add<SoundSource>(s => { s.Sound = Sound.Load("engine/sounds/hum.ogg"); s.Gain = .5f; s.Pitch = .8f + Number * .09f; s.Range = 26; s.Near = 1.5f; });
     }
     public override void Stop() => All.Remove(this);
