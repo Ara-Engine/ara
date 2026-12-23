@@ -596,18 +596,29 @@ void swing(const Model& m,Instance& i,const XMFLOAT4X4& root) {
     struct Hold {XMVECTOR r,t,aim;};           // how each bone is turned in this moment, where it begins, and where its end would like to be
     static thread_local wi::vector<Hold> hold;
     static thread_local wi::vector<XMVECTOR> x,old,want;
-    static thread_local std::vector<float> reach;
-    hold.resize(count);x.resize(count);old.resize(count);want.resize(count);reach.resize(count);
-    for (size_t b=0;b<count;++b) {x[b]=s.fresh?XMVectorZero():v3(s.at[b])+moved;reach[b]=length(v3(xm(s.bones[b].tail)))*scale;}
+    struct Limb {XMVECTOR a,line,over;float radius;};
+    static thread_local wi::vector<Limb> limbs;
+    static thread_local std::vector<float> reach,bend;
+    limbs.resize(s.solid.size());
+    hold.resize(count);x.resize(count);old.resize(count);want.resize(count);reach.resize(count);bend.resize(count);
+    for (size_t b=0;b<count;++b) {x[b]=s.fresh?XMVectorZero():v3(s.at[b])+moved;reach[b]=length(v3(xm(s.bones[b].tail)))*scale;bend[b]=std::cos(std::min(s.bones[b].limit,XM_PI));}
+    struct Hung {XMVECTOR big,r0,t0,r1,t1;};       // where the first bones hang, before and now
+    static thread_local wi::vector<Hung> hung;
+    hung.resize(count);
+    for (size_t b=0;b<count;++b) if (s.above[b]<0) {
+        auto& a=hung[b];
+        XMVECTOR none;
+        XMMatrixDecompose(&a.big,&a.r1,&a.t1,XMLoadFloat4x4(&anchor[b]));a.r0=a.r1;a.t0=a.t1;
+        if (!s.fresh && XMMatrixDecompose(&none,&a.r0,&a.t0,XMLoadFloat4x4(&s.anchor[b]))) a.t0=a.t0+moved;
+    }
     auto start=[&](size_t b,float f) {
-        XMVECTOR r,t,none;
+        XMVECTOR r,t;
         auto& pose=i.bent[size_t(s.bones[b].node)];
         if (int up=s.above[b];up>=0) {r=hold[size_t(up)].r;t=hold[size_t(up)].t+XMVector3Rotate(v3(pose.t)*(scale*s.made[b]),r);}
         else {
-            XMVECTOR big,q,p;
-            XMMatrixDecompose(&big,&r,&t,XMLoadFloat4x4(&anchor[b]));
-            if (f<1) {XMMatrixDecompose(&none,&q,&p,XMLoadFloat4x4(&s.anchor[b]));r=XMQuaternionSlerp(q,r,f);t=XMVectorLerp(p+moved,t,f);}
-            t=t+XMVector3Rotate(v3(pose.t)*big,r);
+            auto& a=hung[b];
+            r=f<1?XMQuaternionSlerp(a.r0,a.r1,f):a.r1;t=f<1?XMVectorLerp(a.t0,a.t1,f):a.t1;
+            t=t+XMVector3Rotate(v3(pose.t)*a.big,r);
         }
         hold[b].t=t;hold[b].r=XMQuaternionMultiply(q4(pose.r),r);
         hold[b].aim=t+XMVector3Rotate(v3(xm(s.bones[b].tail))*scale,hold[b].r);
@@ -619,6 +630,13 @@ void swing(const Model& m,Instance& i,const XMFLOAT4X4& root) {
     for (size_t b=0;b<count;++b) want[b]=s.fresh?hold[b].aim:v3(s.aim[b])+moved;
     for (int step=0;step<steps;++step) {
         const float f=float(step+1)/float(steps);
+        for (size_t k=0;k<limbs.size();++k) {
+            auto& c=s.solid[k];
+            auto world=XMLoadFloat4x4(&body[k]);
+            if (f<1) world=XMLoadFloat4x4(&s.body[k])*XMMatrixTranslationFromVector(moved)*(1-f)+world*f;
+            auto a=XMVector3Transform(v3(xm(c.a)),world),line=XMVector3Transform(v3(xm(c.b)),world)-a;
+            limbs[k]={a,line,line/std::max(1e-9f,XMVectorGetX(XMVector3LengthSq(line))),c.radius*scale};
+        }
         for (size_t b=0;b<count;++b) {
             auto& set=s.bones[b];
             start(b,f);
@@ -655,20 +673,18 @@ void swing(const Model& m,Instance& i,const XMFLOAT4X4& root) {
                     auto offset=v3(i.bent[size_t(set.node)].t)*(scale*s.made[b]);
                     hold[b].t=length(offset)>1e-5f?hold[size_t(up)].t+XMVector3Normalize(x[size_t(up)]-hold[size_t(up)].t)*XMVector3Length(offset):x[size_t(up)];
                 }
-                if (set.radius>=0) for (size_t k=0;k<s.solid.size();++k) {
-                    auto& c=s.solid[k];
-                    auto world=XMLoadFloat4x4(&body[k]);
-                    if (f<1) world=XMLoadFloat4x4(&s.body[k])*XMMatrixTranslationFromVector(moved)*(1-f)+world*f;
-                    auto a=XMVector3Transform(v3(xm(c.a)),world),line=XMVector3Transform(v3(xm(c.b)),world)-a;
-                    auto nearest=[&](XMVECTOR p) {float t=XMVectorGetX(XMVector3Dot(p-a,line))/std::max(1e-9f,XMVectorGetX(XMVector3LengthSq(line)));return a+line*std::clamp(t,0.f,1.f);};
-                    auto on=nearest(x[b]);
-                    float far=length(x[b]-on),room=std::min((c.radius+set.radius)*scale,length(want[b]-nearest(want[b])));
-                    if (far<room && far>1e-6f) x[b]=on+(x[b]-on)*(room/far);
+                if (set.radius>=0) for (auto& c:limbs) {
+                    auto off=[&](XMVECTOR p) {auto d=p-c.a;return d-c.line*XMVectorSaturate(XMVector3Dot(d,c.over));}; // from the nearest point of its middle line
+                    auto from=off(x[b]);
+                    float room=c.radius+set.radius*scale,far=XMVectorGetX(XMVector3LengthSq(from));
+                    if (far>=room*room || far<1e-12f) continue;
+                    far=std::sqrt(far);room=std::min(room,length(off(want[b])));
+                    if (far<room) x[b]=x[b]+from*(room/far-1);
                 }
                 auto way=x[b]-hold[b].t,to=want[b]-hold[b].t;
                 if (set.limit>0) {
-                    float angle=XMVectorGetX(XMVector3AngleBetweenVectors(way,to));
-                    if (angle>set.limit) way=XMVector3Rotate(to,XMQuaternionSlerp(XMQuaternionIdentity(),arc(to,way),set.limit/angle));
+                    float along=XMVectorGetX(XMVector3Dot(way,to)),both=std::sqrt(XMVectorGetX(XMVector3LengthSq(way))*XMVectorGetX(XMVector3LengthSq(to)));
+                    if (along<bend[b]*both) way=XMVector3Rotate(to,XMQuaternionSlerp(XMQuaternionIdentity(),arc(to,way),set.limit/std::acos(std::max(-1.f,along/both))));
                 }
                 float far=length(way);
                 if (far>1e-6f) x[b]=hold[b].t+way*(reach[b]/far);

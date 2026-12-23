@@ -118,7 +118,7 @@ What follows a fixed way, such as a train, a patrol or a wave of attackers, need
 ```csharp
 var moves = new Moves();
 moves.Any("stand", ("idle", 4), ("look", 1));                            // another one each time, idle four times as often
-moves.Blend("go", "side", "forward", ("walk", 0, 1.5f), ("run", 0, 4.6f)); // goes sideways and backwards too, without sliding
+moves.Blend("go", "speed", ("walk", 1.5f), ("run", 4.6f));               // anything between walking and running; sideways and backwards too
 moves.Once("hurt", "hurt", then: "stand");
 moves.Go("stand", "go", "speed > .3"); moves.Go("go", "stand", "speed < .2", fade: .3f);
 moves.Go("*", "hurt", "hit");                                            // * is from anywhere
@@ -131,7 +131,7 @@ figure.Fire("hit");                                                      // some
 figure.Moment += name => { if (name == "blow") Swing(); };
 ```
 
-A `Moves` already knows `speed forward side up` in metres a second, `turn` in degrees a second, `grounded`, `swimming`, `time` in the state, and `done` for whether its clip is over. `Go` takes a C# condition as well, and `after: .8f` waits for that part of the clip. One `Moves` serves any number of figures. `travel: true` lets the clip carry the figure along, for a roll or a climb. `additive: true` makes a layer that is added to what is below it, such as breathing hard.
+A `Moves` already knows `speed forward side up` in metres a second, `turn` in degrees a second, `grounded`, `swimming`, `time` in the state, and `done` for whether its clip is over. `Go` takes a C# condition as well, and `after: .8f` waits for that part of the clip. One `Moves` serves any number of figures. With clips of your own for going sideways, mix by two values: `Blend("go", "side", "forward", ("walk", 0, 1.5f), ("walk left", -1.5f, 0), …)`. `travel: true` lets the clip carry the figure along, for a roll or a climb. `additive: true` makes a layer that is added to what is below it, such as breathing hard.
 
 `moves.Save("Guard.moves")` writes it to a file, and `Moves.Load` reads it. In the editor it opens in the Movements panel as a graph: double-click for a state, pull a way out of its right end to another one, click the way to say when. While the game runs, the panel shows what the selected figure does.
 

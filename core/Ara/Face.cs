@@ -70,9 +70,10 @@ public sealed unsafe class Face : Component
         name = name[(name.LastIndexOf('.') + 1)..]; name = System.Text.RegularExpressions.Regex.Replace(name, "(_[LRlr]|Left|Right|_left|_right)(?=\\d*$)", ""); return string.Concat(name.Where(char.IsLetter)).ToLowerInvariant();
     }
     static readonly Dictionary<Model, string[]?[]> morphs = [];
-    static string[]?[] Morphs(Model model)
+    static string[]?[] Morphs(Model model) => morphs.TryGetValue(model, out var ready) ? ready : Learn(model);
+    static string[]?[] Learn(Model model)
     {
-        if (morphs.TryGetValue(model, out var ready)) return ready; var all = model.Morphs.Select(m => (m, plain: Plain(m))).ToArray();
+        var all = model.Morphs.Select(m => (m, plain: Plain(m))).ToArray();
         return morphs[model] = [.. names.Select(list => list.Select(n => all.Where(a => a.plain == n).Select(a => a.m).ToArray()).FirstOrDefault(found => found.Length > 0))];
     }
     /// <summary>The bones in the faces of the engine's people.</summary>

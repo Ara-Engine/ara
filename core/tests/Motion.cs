@@ -153,6 +153,14 @@ static class MotionTests
         for (int i = 0; i < 60 * 9; ++i) { App.Simulate(Time.Step); low = MathF.Min(low, lift.Position.Y); high = MathF.Max(high, lift.Position.Y); } Check.That(MathF.Abs(low - 5) < .02f && MathF.Abs(high - 8) < .02f, $"between {low:0.00} and {high:0.00}"); Check.That(!Film.Showing, "and the player keeps the camera"); Check.That(Vector3.Distance(lift.LocalPosition, new(0, 3, 3)) < .1f, $"measured from where it stood, {lift.LocalPosition}");
     }
 
+    [Test] static void MovingNeedsNoNewMemory()
+    {
+        var m = new Moves(); m.State("stand", "idle"); m.Blend("go", "speed", ("walk", 1.4f), ("run", 4.2f)); m.Go("stand", "go", "speed > .3 and not low"); m.Go("go", "stand", "speed < .2"); m.Layer("arms", "upper body", weight: "ready").State("aim", "aim");
+        var (n, a, _) = Figure("engine/models/knight.glb", m); n.Get<Character>()!.Wish = Vector3.UnitX; a["ready"] = .5f; n.Add<Springs>(); var other = World.Spawn("Other", new(2, 0, 0)); other.Add<Character>().Wish = -Vector3.UnitX; other.Add<ModelView>(v => v.Model = Model.Load("engine/models/man.glb")); other.Add<Animator>(); other.Add<Gait>(g => g.Sounds = false);
+        World.Box(new(0, 5, 0), Vector3.One).Add<Cinema>(c => { c.Loop = true; c.Film = new Film().Move("", (0, default), (1, new(0, 1, 0)), (2, default)); }); World.Spawn("Lamp").Add<Light>(); App.Simulate(3);
+        long before = GC.GetAllocatedBytesForCurrentThread(); App.Simulate(2); long each = (GC.GetAllocatedBytesForCurrentThread() - before) / 120; Check.That(each < 200, $"{each} bytes a tick");
+    }
+
     // ---- the panels
     [Test] static void FilmsAndGraphsCanBeUndone()
     {
