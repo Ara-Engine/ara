@@ -180,7 +180,7 @@ The function fills one column of 32 by 32 blocks at a time, on many threads, so 
 |---|---|---|
 | First person | `Character`, `FirstPerson` | comes with it |
 | Third person | `Character`, `ThirdPerson`; with a sword also [`Fighter`](#close-combat) | comes with it |
-| From above, strategy | `Walker` on units | `MapCamera` |
+| From above, strategy | `Walker` on units, `WorldMap`, `Shroud` | `MapCamera` |
 | Side view | `Character`, or a `Body` with `Flat` | `SideCamera` |
 | 2D, from the side | `Platformer`, see [2D games](#2d-games) | `FlatCamera` |
 | 2D, from above | `TopDown` | `FlatCamera` |
@@ -219,7 +219,21 @@ What follows a fixed way, such as a train, a patrol or a wave of attackers, need
 
 **Things to use.** `node.Add<Usable>(u => { u.Text = "Read the letter"; u.Used += who => ...; })` shows its text beside the key when a player looks at it from near by, and E or X raises `Used`. `Reach` is how near, `Hold` the seconds to hold the key, `Ready` when it can be used at all. It works with both player rigs; a rig of your own calls `Usable.Offer`. Doors have one already.
 
-**The pointer.** `Ui.Mouse` is in interface units like everything in `Ui`. In a game seen from above, `land.Pick(Ui.Mouse, out var spot)` finds the point of the ground under it, `Physics.Ray(Camera.Ray(Ui.Mouse), …)` the thing, a `Ring` marks a place or a range on the ground, and `Hud.Life` draws the bar over somebody's head. `view.Behind = "#5a90ff"` on a `ModelView` or `MeshView` draws its silhouette in that colour wherever something hides it, so units stay in sight behind trees and walls. `MapCamera.Letters = false` leaves WASD, Q and E to the game's orders. `MapCamera` listens near the ground it looks at, not up in the sky, so sounds keep their loudness; other cameras can set `Camera.Ears`.
+**The pointer.** `Ui.Mouse` is in interface units like everything in `Ui`. In a game seen from above, `land.Pick(Ui.Mouse, out var spot)` finds the point of the ground under it, `Physics.Ray(Camera.Ray(Ui.Mouse), …)` the thing, a `Ring` marks a place or a range on the ground, and `Hud.Life` draws the bar over somebody's head. `view.Behind = "#5a90ff"` on a `ModelView` or `MeshView` draws its silhouette in that colour wherever something hides it, so units stay in sight behind trees and walls. `MapCamera.Letters = false` leaves WASD, Q and E to the game's orders.
+
+**Maps.** One component is a whole map: it photographs the land from above while the game loads, in clear weather by day, and draws it in a corner, and over the screen with M.
+
+```csharp
+World.Spawn("Map").Add<WorldMap>(m => { m.Target = hero.Node; m.Shown = 150; m.Round = m.Turns = true; });
+shop.Node.Add<MapMark>(m => { m.Icon = "store"; m.Text = "Shop"; });      // Always keeps a goal at the edge of the small map, Turns makes it an arrow
+map.Clicked += (at, button) => { if (button == Key.Mouse2) Send(at); };   // with a MapCamera a left click moves the view there by itself
+```
+
+`Cut = 2.4f` leaves out everything above that height: the floor plan of a house or a cave. `Size` around its node limits it to a part of the world, `Take()` photographs again after the land changed, `Image`, `At` and `Under` are there for a map of your own.
+
+![a map, and fog of war](../docs/pictures/map.jpg)
+
+**Fog of war.** `World.Spawn("Fog").Add<Shroud>(s => s.Team = 1)` darkens all land that team has not been to and dims what it does not see now, in the world and on the map. Everybody gets a `Sight` with a `Range`; whoever belongs to another team is only drawn while seen, buildings with `Stays` from then on. `Sees` and `Knows` answer for the rules, `Reveal` uncovers a place, `Memory` goes into a saved game. `MapCamera` listens near the ground it looks at, not up in the sky, so sounds keep their loudness; other cameras can set `Camera.Ears`.
 
 ## 2D games
 

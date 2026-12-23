@@ -43,7 +43,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
-- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Side RoomPlan Opening Lamps Building Caves Cinema Dialogue DoorKind Door FixtureKind Fixture Face Feet Bone TrackKind Cue Track Film Flashlight Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap Usable VideoOn Video VolumeKind Volume Ask Answer Web
+- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Side RoomPlan Opening Lamps Building Caves Cinema Dialogue DoorKind Door FixtureKind Fixture Face Feet Bone TrackKind Cue Track Film Flashlight Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap Usable VideoOn Video VolumeKind Volume Ask Answer Web Corner WorldMap MapMark Shroud Sight
 
 ## App
 
@@ -2806,3 +2806,48 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Task<Answer> Post(string url, object body, Component by = null)` Send an object as JSON. The answer has the rest: Ok) …
 - `static Task<Answer> Send(Ask ask)` Any request, with headers, another method, progress and so on.
 - `static Task<string> Text(string url, Component by = null)`
+
+**enum Corner** `TopLeft TopRight BottomLeft BottomRight` A place on the screen for something small.
+
+**component WorldMap** — The world from above: a small map in a corner, and the whole of it with M or Back. It photographs the land by itself when the game starts, by day and in clear weather, without whatever moves. A MapMark puts something on it. With a MapCamera a click goes there.
+- `Vector2 Size` In the middle, where the node is: metres from west to east and from south to north. Zero takes in the terrain, or everything there is.
+- `float Shown` Metres the small map shows from edge to edge. 0 shows the whole area.
+- `Node Target` In the middle of the small map, with an arrow. Without one it is whoever looks through the camera.
+- `bool Turns` The way one looks is up. Otherwise north is, towards +Z.
+- `float Wide` Width of the small map on the screen, which is 1080 high, and its distance from the edges.
+- `float Cut` Nothing above this height is on it, for the plan of a house or a cave: just below the ceiling. 0 leaves everything.
+- `int Detail` Pixels of the photograph along the longer side.
+- `bool Opens` M on the keyboard and Back on a gamepad open the whole map. The control is called "Map" in the settings.
+- `bool Open` The whole map lies over the screen.
+- `bool Visible` Drawn at all. An own interface can draw Image instead, and find places with At and Under.
+- `Texture Image` The photograph. North is at the top.
+- `bool Round; Corner Corner; float Margin`
+- `event Action<Vector3, Key> Clicked` Somebody clicked a place on the map, with the left or the right button.
+- `void Take()` Photograph the land again, after it changed. It takes a moment.
+- `Vector2 At(Vector3 world)` Where a place is on the map that shows now, in interface units.
+- `bool Under(Vector2 point, out Vector3 world)` The place of the world under a point of the screen, such as Ui.Mouse. False beside the map.
+
+**component MapMark** — Puts its node on the WorldMap: people, enemies, shops, goals.
+- `string Icon` An icon by name, as in Ui.Icon: "store", "flag", "skull". Without one a dot.
+- `string Text` Said under it on the whole map.
+- `bool Turns` An arrow that points where it looks.
+- `bool Always` Stays at the edge of the small map when it is farther away, for goals.
+- `Color Color; float Size; bool Shown`
+
+**component Shroud** — Fog of war: land nobody of the own team has been to is dark, land out of sight is dim and hides whoever is there. Give everybody a Sight. It lies over the world and over the WorldMap.
+- `Vector2 Size` Metres it covers around its node. Zero takes the size of the terrain.
+- `float Cell` Metres of one square of it.
+- `int Team` Whose eyes count: the team of a Health or Sight.
+- `float Dim` How dark it is where somebody has been but nobody is now, 0 to 1, and where nobody has been.
+- `bool Lifted` Gone for now, everything is seen.
+- `byte[] Memory` What is known of the land, for a saved game: write it to a file, and set it when the game goes on.
+- `static Shroud Main; float Dark; Color Color; Texture Image`
+- `bool Sees(Vector3 at)` Somebody of the team sees this place now.
+- `bool Knows(Vector3 at)` Somebody of the team has been near it.
+- `void Reveal(Vector3 at, float radius)` Uncover a circle for good, for the start of a game or a spell.
+
+**component Sight** — Sees for its team under a Shroud. Whoever belongs to another team is only shown while somebody of the own team sees them.
+- `float Range` Metres it sees.
+- `int Team` Whose it is. A Health on the node knows it too.
+- `bool Stays` Once seen it stays in the picture, for buildings.
+- `bool Hidden` Out of sight for the player's team now.

@@ -611,6 +611,44 @@ static bool draw_behind(CommandList cmd) {
     return true;
 }
 
+static struct {uint32_t map,color; vec2 middle,size;} shroud;
+ARA void ara_shroud(uint32_t map,vec2 middle,vec2 size,uint32_t color) {shroud={map,color,middle,size};}
+// Over the picture that is bound, in the viewport that is set.
+static void draw_shroud(CommandList cmd) {
+    auto* map=shroud.map?texture(shroud.map):nullptr;
+    auto& depth=view->depthBuffer_Copy;
+    if (!map || !map->resource.IsValid() || !depth.IsValid()) return;
+    static Shader vs,ps;
+    static PipelineState pso;
+    if (!pso.IsValid()) {
+        wi::renderer::LoadShader(ShaderStage::VS,vs,"araShroudVS.cso");
+        wi::renderer::LoadShader(ShaderStage::PS,ps,"araShroudPS.cso");
+        static BlendState over;
+        auto& b=over.render_target[0];
+        b.blend_enable=true;
+        b.src_blend=Blend::SRC_ALPHA;b.dest_blend=Blend::INV_SRC_ALPHA;b.blend_op=BlendOp::ADD;
+        b.src_blend_alpha=Blend::ZERO;b.dest_blend_alpha=Blend::ONE;b.blend_op_alpha=BlendOp::ADD;
+        static RasterizerState raster;
+        raster.cull_mode=CullMode::NONE;
+        static DepthStencilState none;
+        none.depth_enable=false;
+        PipelineStateDesc desc;
+        desc.vs=&vs;desc.ps=&ps;desc.bs=&over;desc.rs=&raster;desc.dss=&none;
+        desc.pt=PrimitiveTopology::TRIANGLELIST;
+        device->CreatePipelineState(&desc,&pso);
+        if (!pso.IsValid()) return;
+    }
+    struct {XMFLOAT4X4 to_world; XMFLOAT4 area; int depth,map; uint32_t color;} push;
+    push.to_world=camera.InvVP;
+    push.area={shroud.middle.x-shroud.size.x/2,shroud.middle.y-shroud.size.y/2,1/shroud.size.x,1/shroud.size.y};
+    push.depth=device->GetDescriptorIndex(&depth,SubresourceType::SRV);
+    push.map=device->GetDescriptorIndex(&map->resource.GetTexture(),SubresourceType::SRV);
+    push.color=shroud.color;
+    device->BindPipelineState(&pso,cmd);
+    device->PushConstants(&push,sizeof(push),cmd);
+    device->Draw(3,0,cmd);
+}
+
 static void draw_highlight(CommandList cmd) {
     auto* depth=view->GetDepthStencil();
     auto& size=depth->GetDesc();
@@ -725,6 +763,8 @@ static bool look_ahead(float dt) {
     return now;
 }
 
+static bool veiled=false;
+ARA void ara_veil(int on) {veiled=on!=0;}
 ARA void ara_render(float dt) {
     using Clock=std::chrono::steady_clock;
     auto start=Clock::now();
@@ -813,15 +853,16 @@ ARA void ara_render(float dt) {
             for (int i=0;i<seats();++i) {
                 sit(i);
                 blit(view->GetRenderResult3D(),frame,wi::image::QUALITY_LINEAR);
+                if (!veiled) draw_shroud(cmd);
                 if (through) blit(view->hidden,frame,wi::image::QUALITY_LINEAR,BLENDMODE_ALPHA);
             }
             sit(0);
         }
         device->RenderPassEnd(cmd);
-        draw_ui(cmd,flat || seats()>1?nullptr:view->GetGUIBlurredBackground(),lines?&highlight_mask:nullptr);
+        if (!veiled) draw_ui(cmd,flat || seats()>1?nullptr:view->GetGUIBlurredBackground(),lines?&highlight_mask:nullptr);
         wi::profiler::EndRange(range);
     }
-    if (window) {
+    if (window && !veiled) {
         device->RenderPassBegin(&swap,cmd);
         blit(final_image,{0,0,out_width,out_height},wi::image::QUALITY_NEAREST);
         device->RenderPassEnd(cmd);

@@ -88,7 +88,7 @@ static class Program
                 case "show": return Shown(rest);
                 case "guide": Console.WriteLine(Manual.Guide(string.Join(' ', rest), Engine.Core)); break;
                 case "api": Console.WriteLine(rest.Count > 0 ? Manual.Api(string.Join(' ', rest), Engine.Core).TrimEnd() : "Give a type or some words: ara api Vehicle, ara api spawn particles"); break;
-                case "sounds": Console.WriteLine(Manual.Sounds(string.Join(' ', rest), Engine.Core)); break;
+                case "sounds": Console.WriteLine(Manual.Sounds(string.Join(' ', rest), Path.Combine(Engine.Built, "assets", "sounds"))); break;
                 case "games": foreach (var e in Game.Examples) Console.WriteLine($"  {e.Name,-12}{e.About}"); break;
                 case "mcp": return new Mcp().Serve();
                 case "engine": Engine.Command(rest); break;

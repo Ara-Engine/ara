@@ -33,7 +33,7 @@ sealed class Mcp
         Add("guide", "How to make games with Ara. Without a topic: the idea, how things fit together, and the list of topics.", [("topic", "A heading of the guide, or words in one")],
             a => Say(Manual.Guide(Text(a, "topic"), Engine.Core)));
         Add("api", "Find types and members of the engine by name or by what they do.", [("!search", "Words such as 'Vehicle' or 'spawn particles'")], a => Say(Manual.Api(Text(a, "search")!, Engine.Core)));
-        Add("sounds", "The sounds that come with the engine and what each is: steps, hits, weapons, weather, animals, music, the interface.", [("words", "Such as 'sword' or 'loop'")], a => Say(Manual.Sounds(Text(a, "words"), Engine.Core)));
+        Add("sounds", "The sounds that come with the engine and what each is: steps, hits, weapons, weather, animals, music, the interface.", [("words", "Such as 'sword' or 'loop'")], a => Say(Manual.Sounds(Text(a, "words"), Path.Combine(Engine.Built, "assets", "sounds"))));
         Add("games", "The examples that come with the engine, and the games on this computer.", [], a => Say("Examples in " + Path.Combine(Engine.Root, "games") + "\n" + string.Join('\n', Game.Examples.Select(e => $"  {e.Name}: {e.About}")) + "\nGames\n" + string.Join('\n', Book.Projects.Select(p => $"  {p.Path}"))));
         Add("new", "Start a game in a new folder.", [("!folder", "Where. Its last part is the name of the game"), ("from", "The example to begin from. Without it: start")],
             a => Say(Quiet(() => Game.New(Text(a, "from") is { } from ? ["--from", from, Text(a, "folder")!] : [Text(a, "folder")!]))));

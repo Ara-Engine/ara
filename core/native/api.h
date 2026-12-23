@@ -61,6 +61,8 @@ ARA void ara_icon(const uint8_t* rgba,int side);
 ARA void ara_render_ui();                                                  // the interface alone, over the whole window: loading screens
 ARA void ara_tidy();                                                       // give memory that loading used back to the system
 ARA void ara_settle();                                                     // forget earlier frames and gather light and exposure anew
+ARA void ara_shroud(uint32_t map,vec2 middle,vec2 size,uint32_t color);    // fog of war: an image of the land from above whose alpha darkens what stands there. 0 ends it
+ARA void ara_veil(int on);                                                 // while on, ara_render leaves the window as it is, and draws neither interface nor fog of war
 ARA void ara_render(float dt);                                             // update the scene, draw, composite the UI, present
 ARA void ara_keep_shaders();                                                // write what the driver has finished to that file, in the background
 ARA int ara_pending();                                                     // shaders still being prepared for something that was drawn

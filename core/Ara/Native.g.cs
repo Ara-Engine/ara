@@ -729,6 +729,8 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_render_ui();
     [DllImport(Library)] public static extern void ara_tidy();
     [DllImport(Library)] public static extern void ara_settle();
+    [DllImport(Library)] public static extern void ara_shroud(uint map, Vector2 middle, Vector2 size, uint color);
+    [DllImport(Library)] public static extern void ara_veil(int on);
     [DllImport(Library)] public static extern void ara_render(float dt);
     [DllImport(Library)] public static extern void ara_keep_shaders();
     [DllImport(Library)] public static extern int ara_pending();

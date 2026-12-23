@@ -41,4 +41,23 @@ static class LookTests
         }
         World.Picture = new();
     }
+    [Test] static void TheMapShowsTheLandAndWhereThingsAre()
+    {
+        World.Picture.AutoExposure = false; World.Weather.Rain = 1; World.Sun(20, -30); World.Ground(100, new Material("#209030", 1)); World.Box(new(25, 1, 25), new(20, 2, 20), new Material("#c02020", 1)); var hero = World.Spawn("Hero", new(-10, 0, 5)); World.Camera(new(-10, 2, 5), new(0, 1, 5));
+        var map = World.Spawn("Map").Add<WorldMap>(m => { m.Detail = 256; m.Shown = 0; m.Target = hero; m.Corner = Corner.TopLeft; }); App.Simulate(.1f, true);
+        Check.That(map.Image is { Width: 256, Height: 256 }, $"The photograph is {map.Image?.Width} by {map.Image?.Height}"); var pixels = App.Pixels(out int w, out int h).ToArray(); float unit = h / 1080f;
+        (int r, int g, int b) Seen(Vector3 at) { var p = map.At(at) * unit; uint c = pixels[(int)p.Y * w + (int)p.X]; return ((int)(c & 255), (int)(c >> 8 & 255), (int)(c >> 16 & 255)); }
+        var house = Seen(new(25, 0, 25)); var field = Seen(new(25, 0, -25)); Check.That(house.r > house.g * 1.8f && field.g > field.r * 1.4f && field.g > 50, $"The red house in the north east is {house}, the field in the south east {field}, though it rains at night");
+        Check.That(map.Under(map.At(new(30, 0, -12)), out var back) && Vector3.Distance(back, new(30, 0, -12)) < .1f, $"A point of the map leads back to its place: {back}"); Check.That(!map.Under(new(900, 900), out _), "Beside the map there is none");
+        map.Turns = true; App.Simulate(.1f, true); var ahead = map.At(new(20, 0, 5)) - map.At(new(-10, 0, 5)); Check.That(ahead.Y < -20 && MathF.Abs(ahead.X) < 1, $"When it turns, ahead is up: {ahead}"); World.Weather = new(); World.Picture = new();
+    }
+    [Test] static void FogOfWarHidesWhoNobodySees()
+    {
+        World.Ground(100, Surfaces.Concrete()); World.Camera(new(0, 40, -20), default); var fog = World.Spawn("Fog").Add<Shroud>(s => { s.Size = new(100); s.Team = 1; });
+        var scout = World.Spawn("Scout", new(-20, 0, 0)).Add<Sight>(s => { s.Team = 1; s.Range = 10; }); Sight Foe(float x, bool stays) { var n = World.Ball(new(x, .5f, 0), .5f, null, BodyKind.Static); return n.Add<Sight>(s => { s.Team = 2; s.Stays = stays; }); }
+        var camp = Foe(20, true); var foe = Foe(22, false); App.Simulate(.5f); Check.That(foe.Hidden && camp.Hidden && !scout.Hidden, "Far away they are hidden"); Check.That(fog.Sees(new(-14, 0, 0)) && !fog.Sees(new(-5, 0, 0)) && !fog.Knows(new(20, 0, 0)), "It sees as far as its range");
+        scout.Node.Position = new(20, 0, 5); App.Simulate(.6f); Check.That(!foe.Hidden && !camp.Hidden, "Close by they are seen"); var kept = fog.Memory;
+        scout.Node.Position = new(-20, 0, 0); App.Simulate(.6f); Check.That(foe.Hidden && !camp.Hidden, "Afterwards the camp stays on view and the foe does not"); Check.That(fog.Knows(new(20, 0, 0)) && !fog.Sees(new(20, 0, 0)), "The place is known, but out of sight");
+        fog.Lifted = true; App.Simulate(.6f); Check.That(!foe.Hidden, "Without the fog everybody is seen"); fog.Lifted = false; fog.Memory = new byte[kept.Length]; Check.That(!fog.Knows(new(20, 0, 0)), "Forgotten"); fog.Memory = kept; Check.That(fog.Knows(new(20, 0, 0)), "And known again from a saved game");
+    }
 }

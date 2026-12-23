@@ -348,11 +348,14 @@ public static unsafe class App
         for (int round = 0, waiting = 0; round < 8 && !quit; ++round)
         {
             World.Hold(0);
+            // What grows around the eye is asked for now, and what comes by itself is waited for, or a forest appears after the first pictures
+            if (round == 0) World.RunFrame(0, 1); if (Assets.Busy && clock.Elapsed.TotalSeconds < 10) { while (Assets.Busy && clock.Elapsed.TotalSeconds < 10 && !quit) { Loading(); Assets.Deliver(20); Thread.Sleep(1); } World.StartPending(); World.ApplyTouched(); World.Hold(0); waiting = 0; }
             int left = Native.ara_pending(), most = left;
             if (left == 0 && ++waiting > 1) break;
             for (; left > 0 && !quit; left = Native.ara_pending()) { Loading(clock.Elapsed.TotalSeconds > 1.5 ? "Preparing shaders. This happens once" : "Loading", 1 - left / (float)most); Thread.Sleep(Headless ? 2 : 10); }
         }
-        Native.ara_settle();
+        if (!quit) using (new Timed("map")) foreach (var m in World.All<WorldMap>()) m.Photograph();
+        Native.ara_settle(); if (!Headless) for (int i = 0; i < 3 && !quit; ++i) World.Hold(Time.Step); // shadows and bounced light need some frames, which nobody has to watch
         DrainLog(); Native.ara_keep_shaders();
         if (clock.Elapsed.TotalSeconds > 5) Log.Info($"Prepared shaders in {clock.Elapsed.TotalSeconds:0} s");
     }

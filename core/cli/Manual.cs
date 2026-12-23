@@ -42,10 +42,10 @@ static class Manual
         }
         if (now.Count > 0) yield return string.Join('\n', now).Trim();
     }
-    /// <summary>The engine's sounds: all, or those with some of the words in their name or description.</summary>
-    public static string Sounds(string? search, string core)
+    /// <summary>The engine's sounds in a folder: all, or those with some of the words in their name or description.</summary>
+    public static string Sounds(string? search, string folder)
     {
-        var folder = Path.Combine(core, "sounds"); var words = (search ?? "").Split([' ', ',', '_'], StringSplitOptions.RemoveEmptyEntries); if (!Directory.Exists(folder)) folder = Path.Combine(Engine.Built, "assets", "sounds");
+        var words = (search ?? "").Split([' ', ',', '_'], StringSplitOptions.RemoveEmptyEntries);
         var all = File.ReadLines(Path.Combine(folder, "sounds.txt")).Select(l => l.Split(" | ", 2)).ToList(); int Fits(string[] s) => words.Count(w => string.Join(' ', s).Contains(w.Length > 4 && w.EndsWith('s') ? w[..^1] : w, StringComparison.OrdinalIgnoreCase));
         int most = all.Max(Fits); if (words.Length > 0 && most == 0) return $"No sound of the engine has to do with {search}. All of them: ara sounds. Sound.Make computes one from a formula, and a game's own go into Assets/Sounds.";
         return string.Join('\n', all.Where(s => Fits(s) == most).Select(s => { int n = Directory.GetFiles(folder, s[0] + "_*.ogg").Count(f => int.TryParse(Path.GetFileNameWithoutExtension(f)[(s[0].Length + 1)..], out _)); return $"  {s[0],-15}{s[1]}{(n > 1 ? $", {n} versions" : "")}"; }))
