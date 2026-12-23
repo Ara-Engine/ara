@@ -90,7 +90,7 @@ public sealed partial class Mind : Component
     /// <summary>What it does when something is so. Rules are asked in the order in which they were written, several times a second, and the first that is so wins, also in the middle of what a later one does.</summary>
     public Rule When(Func<Mind, bool> so, [CallerArgumentExpression(nameof(so))] string why = "") { var r = new Rule(this, so, Plain(why)); rules.Add(r); return r; }
     /// <summary>m => m.Sees and m => !m.Sees, without the letters that say nothing.</summary>
-    static string Plain(string why) { int arrow = why.IndexOf("=>"); if (arrow < 0) return why; var name = why[..arrow].Trim(); return System.Text.RegularExpressions.Regex.Replace(why[(arrow + 2)..].Trim(), $@"\b{System.Text.RegularExpressions.Regex.Escape(name)}\.", "").Replace("!", "not "); }
+    static string Plain(string why) { int arrow = why.IndexOf("=>"); if (arrow < 0) return why; var name = why[..arrow].Trim(); return System.Text.RegularExpressions.Regex.Replace(why[(arrow + 2)..].Trim(), $@"\b{System.Text.RegularExpressions.Regex.Escape(name)}\.", "").Replace("!= ", "is not ").Replace("!", "not ").Replace("&&", "and").Replace("||", "or"); }
     /// <summary>What it does when nothing else is so. Write it last.</summary>
     public Rule Otherwise { get { var r = new Rule(this, _ => true, "nothing else is so"); rules.Add(r); return r; } }
     /// <summary>Forget all rules, to write others.</summary>

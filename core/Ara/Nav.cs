@@ -189,7 +189,7 @@ public sealed class Walker : Component
     [Hide] public IReadOnlyList<Vector3> Way => way;
     /// <summary>Raised when it gets there, or false when there is no way.</summary>
     public event Action<bool>? Done;
-    readonly List<Vector3> way = []; double next, moved; Vector3 stuckAt;
+    readonly List<Vector3> way = []; double next, renew, moved; Vector3 stuckAt, planned;
     static readonly List<Walker> all = [];
     public override void Start() { all.Add(this); arranged = -1; }
     public override void Stop() { all.Remove(this); arranged = -1; }
@@ -231,14 +231,13 @@ public sealed class Walker : Component
     {
         if (Get<Character>() is not { } body) return;
         if (Goal is not { } goal) { body.Wish = default; return; }
-        if (Time.Now >= next && !Nav.Tired)
+        if (Time.Now >= next && (Time.Now >= renew || way.Count == 0 || Vector3.DistanceSquared(planned, goal) > .1f) && !Nav.Tired)
         {
-            // Spread out over time, so a crowd does not think all at once
-            next = Time.Now + .5 + Rng.Game.Value * .3f;
-            var found = Nav.Straight(Position, goal) ? [goal] : Nav.Path(Position, goal);
+            // Spread out over time, so a crowd does not think all at once. While the goal stays the way does too, but for doors and falling walls
+            float luck = Rng.Game.Value; next = Time.Now + .5 + luck * .3f; renew = Time.Now + 2 + luck; planned = goal;
+            bool straight = Nav.Straight(Position, goal); var found = straight ? null : Nav.Path(Position, goal);
             way.Clear();
-            if (found == null) { Goal = null; body.Wish = default; Done?.Invoke(false); return; }
-            way.AddRange(found);
+            if (straight) way.Add(goal); else if (found != null) way.AddRange(found); else { Goal = null; body.Wish = default; Done?.Invoke(false); return; }
         }
         while (way.Count > 1 && Vector2.Distance(way[0].XZ(), Position.XZ()) < .45f) way.RemoveAt(0);
         if (way.Count == 0) return;
@@ -248,7 +247,7 @@ public sealed class Walker : Component
         wish += Room(Position);
         body.Wish = wish.ClampLength(1) * (way.Count == 1 ? MathF.Min(1, .35f + left / 1.5f) : 1);
         if (Vector3.Distance(stuckAt, Position) > .4f) { stuckAt = Position; moved = Time.Now; }
-        else if (Time.Now - moved > 1.2) { moved = Time.Now; next = 0; body.Wish = Rng.Game.Direction.Flat().Unit(); }
+        else if (Time.Now - moved > 1.2) { moved = Time.Now; next = renew = 0; body.Wish = Rng.Game.Direction.Flat().Unit(); }
         if (Turn > 0 && body.Wish.LengthSquared() > .01f)
         {
             float to = Maths.AngleDelta(MathF.Atan2(Node.Forward.X, Node.Forward.Z), MathF.Atan2(body.Wish.X, body.Wish.Z)) / Maths.Degrees, step = Turn * Time.Step;
