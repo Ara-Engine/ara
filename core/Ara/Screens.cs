@@ -32,7 +32,7 @@ public unsafe class Screen : Component
     protected override void Apply()
     {
         Image?.Free(); Image = Texture.Canvas((int)MathF.Round(Pixels * Size.X / MathF.Max(.01f, Size.Y)), Pixels);
-        view ??= Flat.Make(this, "Screen face"); view.Mesh = Mesh.Panel(Size.X, Size.Y); wait = 0;
+        view ??= Pane.Make(this, "Screen face"); view.Mesh = Mesh.Panel(Size.X, Size.Y); wait = 0;
         view.Material = Background.A >= 1 ? new Material(Color.Black, .12f) { GlowMap = Image, Glow = Color.White, GlowPower = Glow, Weathering = 0 }
             : new Material(Color.White, 1) { Look = Look.Unlit, Blend = Blend.Alpha, Map = Image, Color = new(Glow, Glow, Glow), Weathering = 0, NoShadow = true, TwoSided = true };
     }
@@ -40,7 +40,7 @@ public unsafe class Screen : Component
     public virtual void Paint() => Show?.Invoke();
     public override void Draw()
     {
-        if (Image == null || !Flat.Seen(Node, Size, twoSided: Background.A < 1)) return;
+        if (Image == null || !Pane.Seen(Node, Size, twoSided: Background.A < 1)) return;
         Pointer = Reach > 0 && World.Playing ? Point() : null;
         if ((wait -= Time.Delta) > 0 && Pointer == null) return;
         wait = Interval; Ui.Canvas(Image, Paint, Background, Units, Pointer);
@@ -83,13 +83,13 @@ public sealed class Mirror : Component
     protected override void Apply()
     {
         Image?.Free(); Image = Texture.Canvas((int)MathF.Round(Pixels * Size.X / MathF.Max(.01f, Size.Y)), Pixels, true);
-        view ??= Flat.Make(this, "Glass"); view.Mesh = Mesh.Panel(Size.X, Size.Y, true); view.Enabled = !Hidden && running; view.Material = Glass(Image, Tint);
+        view ??= Pane.Make(this, "Glass"); view.Mesh = Mesh.Panel(Size.X, Size.Y, true); view.Enabled = !Hidden && running; view.Material = Glass(Image, Tint);
     }
     internal void Send()
     {
         if (Image == null || !running) { window.Close(); return; }
         var eye = Node.ToLocal(Camera.Eye.at);
-        if (eye.Z <= 0 || !Flat.Seen(Node, Size)) { window.Close(); return; }
+        if (eye.Z <= 0 || !Pane.Seen(Node, Size)) { window.Close(); return; }
         window.Open(Image, Node, new(eye.X, eye.Y), eye.Z, Size * Wide, Far, Interval);
     }
     protected override void Toggled(bool on) { if (view != null) view.Enabled = on && !Hidden; if (!on) window.Close(); }
@@ -113,12 +113,12 @@ public sealed class Portal : Component
     protected override void Apply()
     {
         image?.Free(); image = Texture.Canvas((int)MathF.Round(Pixels * Size.X / MathF.Max(.01f, Size.Y)), Pixels, true);
-        view ??= Flat.Make(this, "Portal"); view.Mesh = Mesh.Panel(Size.X, Size.Y); view.Material = Mirror.Glass(image, Tint);
+        view ??= Pane.Make(this, "Portal"); view.Mesh = Mesh.Panel(Size.X, Size.Y); view.Material = Mirror.Glass(image, Tint);
     }
     internal void Send()
     {
         var eye = Node.ToLocal(Camera.Eye.at);
-        if (image == null || !running || Exit == null || eye.Z <= 0 || !Flat.Seen(Node, Size)) { window.Close(); return; }
+        if (image == null || !running || Exit == null || eye.Z <= 0 || !Pane.Seen(Node, Size)) { window.Close(); return; }
         window.Open(image, Exit, new(-eye.X, eye.Y), eye.Z, Size, Far, 0);
     }
     static readonly Quaternion half = Maths.Yaw(180);
@@ -178,7 +178,7 @@ sealed unsafe class Window
     }
 }
 
-static class Flat
+static class Pane
 {
     public static MeshView Make(Component on, string name) { var n = on.Node.Spawn(name); n.Helper = true; return n.Add<MeshView>(v => v.Shadows = false); }
     /// <summary>In front of the camera, turned to it and not tiny.</summary>

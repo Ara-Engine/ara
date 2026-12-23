@@ -135,6 +135,9 @@ static class Tree
         ("Cloth", "flag", "Effects", () => { var n = One<Cloth>("Cloth"); n.Position += Vector3.UnitY * 2; return n; }), ("Reflection probe", "globe", "Light", () => { var n = One<Probe>("Reflection probe"); n.Position += Vector3.UnitY * 2; return n; }),
         ("Fire", "flame", "Effects", () => { var n = Fx.Fire(default); n.Name = "Fire"; return n; }), ("Smoke", "cloud", "Effects", () => { var n = Fx.SmokeColumn(default); n.Name = "Smoke"; return n; }),
         ("Sound", "volume-2", "Sound", () => One<SoundSource>("Sound")),
+        ("Sprite", "image", "2D", () => One<Sprite>("Sprite")), ("Tilemap", "grid-3x3", "2D", () => One<Tilemap>("Tilemap")), ("2D camera", "video", "2D", () => One<FlatCamera>("Camera")), ("2D lamp", "lamp", "2D", () => One<FlatLight>("Lamp")),
+        ("Mist", "cloud-fog", "2D", () => One<Mist>("Mist")), ("Motes in the air", "sparkles", "2D", () => One<Motes>("Motes")), ("Pool", "waves", "2D", () => One<Pool>("Pool")), ("Room for the camera", "square-dashed", "2D", () => One<Room>("Room")),
+        ("Hero, seen from the side", "person-standing", "2D", () => One<Platformer>("Hero")), ("Hero, seen from above", "person-standing", "2D", () => One<TopDown>("Hero")),
     ];
     static Node Solid(string name, Mesh mesh, float y = float.NaN) { var n = World.Show(mesh, new Material("#c9ccd0", .55f) { Name = name.ToLowerInvariant() }, new(0, float.IsNaN(y) ? -mesh.Bounds.Min.Y : y, 0), null, BodyKind.Static); n.Name = name; return n; }
     static Node Someone(string who) { var n = World.Model($"engine/models/{who}.glb").Node; n.Name = char.ToUpperInvariant(who[0]) + who[1..]; n.Add<Animator>(); n.Add<Gait>(); return n; }

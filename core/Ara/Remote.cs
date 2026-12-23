@@ -26,7 +26,7 @@ static class Remote
                         Lens.Set(null, null);
                         if (Text("input") is { } input) Scripted.Load(input);
                         if (Text("look") is { } thing) Lens.Set(null, thing);
-                        double from = App.Script; float seconds = Number("seconds", 1); int count = Math.Clamp((int)Number("pictures", 1), 1, 24); var several = count > 1 ? new Sheet(count) : null;
+                        double from = App.Script; float seconds = Number("seconds", 1); int count = Math.Clamp((int)Number("pictures", 1), 1, 24); var several = count > 1 ? new Contacts(count) : null;
                         for (int k = 1; k <= count; ++k) { App.Until(from + seconds * k / count); several?.Add(); }
                         if (Lens.Problem is { } gone) throw new ArgumentException(gone);
                         if (Text("file") is { } after) { if (several != null) several.Save(after); else App.Save(after); }

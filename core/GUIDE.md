@@ -77,6 +77,8 @@ Movement between ticks is smoothed for you. Use `Node.Teleport` when something s
 | Third person | `Character`, `ThirdPerson` | comes with it |
 | From above, strategy | `Walker` on units | `MapCamera` |
 | Side view | `Character`, or a `Body` with `Flat` | `SideCamera` |
+| 2D, from the side | `Platformer`, see [2D games](#2d-games) | `FlatCamera` |
+| 2D, from above | `TopDown` | `FlatCamera` |
 | Driving | `Vehicle`, `Driver` | `Chase` |
 | Boats, planes, spaceships | `Floats` + `Boat`, or `Flyer` (`Style` is `Plane`, `Hover` or `Ship`); `Player = true` | `Chase` |
 | Anything else | your own code in `Tick` | a `Camera` you move in `LateFrame` |
@@ -110,6 +112,41 @@ What follows a fixed way, such as a train, a patrol or a wave of attackers, need
 **Input.** `Input.Bind("Reload", Pad.X, Key.R)` names a control; then `Input.Pressed("Reload")`. Players can change every named control in the settings. `Input.Move` and `Input.Look` work for keyboard, mouse and gamepad.
 
 **The pointer.** `Ui.Mouse` is in interface units like everything in `Ui`. In a game seen from above, `land.Pick(Ui.Mouse, out var spot)` finds the point of the ground under it, `Physics.Ray(Camera.Ray(Ui.Mouse), …)` the thing, a `Ring` marks a place or a range on the ground, and `Hud.Life` draws the bar over somebody's head. `MapCamera` listens near the ground it looks at, not up in the sky, so sounds keep their loudness; other cameras can set `Camera.Ears`.
+
+## 2D games
+
+```csharp
+return App.Run(args, "Small wood", () =>
+{
+    var tiles = new Tileset { Image = "ground.png", Kinds = [new() { Name = "rock", Key = "#", Solid = Solid.Full, Tiles = [0, 1] }, new() { Name = "planks", Key = "=", Solid = Solid.Ledge, Tiles = [2] }] };
+    Flat.Map(tiles, """
+        ............===.........
+        ..@................*....
+        #######....#############
+        """, (sign, at) =>
+    {
+        if (sign == '@') Flat.Camera(Flat.Sprite("hero.aseprite", at).Node.Add<Platformer>().Node);
+        if (sign == '*') Flat.Lamp(at + new Vector2(0, 1), "#ffb35c");
+    });
+    Flat.Backdrop("hills.png", .8f); Flat.Motes(Air.Fireflies);
+});
+```
+
+That runs, jumps, scrolls and is lit. The 2D world is the plane where Z is 0, X to the right and Y up, in metres; 16 pixels of art are one metre and the picture is 11.25 metres high, unless you say otherwise. As long as a `FlatCamera` is there it shows the 2D world and nothing of the 3D one. Everything else of the engine stays as it is: nodes, sound, interface, input, saving. `lantern` in `games/` is a complete game of this kind.
+
+**Pictures.** `Flat.Sprite("coin.png@16x16", at)` cuts an image into frames; an `.aseprite` file is read as it is. Its tags are the movements, `Play("run")`, and what you write into a cel's user data is an event: `sprite.On("step", …)`. Movements that are not endless in Aseprite play once and hand back. `Spot("hand")` is where a slice is in this frame. Without Aseprite, `coin.json` beside `coin.png` does the same: `{ "size": [16, 16], "moves": { "spin": { "frames": [0, 1, 2, 3], "fps": 12 } } }`. `Fill` repeats a picture or stretches it with a border. `Flash`, `Squash`, `Outline` and `Tint` are there for hits and choices. Art with up to 48 pixels per metre stays sharp to the pixel however the camera moves; finer art counts as painted and is drawn smooth.
+
+**What is in front** follows from `Depth`, from `Sky` to `Over`, and then from `Order`. For games seen from above set `ByHeight`: who stands lower is in front.
+
+**Maps.** A map stores kinds of tiles, and a kind picks its picture by its neighbours: `Weave.Blob` for the 47 tiles of a full set, `Nine` for 3 by 3 with corners, `Sides` for 16, `Rules` for special places. `Above` lets grass grow on it. `Solid` has slopes and ledges that one can jump up through. `map.Set(x, y, "rock")` and `map.Get(at)` change and ask it while the game runs. `Shape` makes it isometric or hexagonal. `Flat.Map("level.tmj", thing => …)` reads a map from Tiled with its objects. In the editor, select the map and press B to paint: brush, rectangle, fill, pick, erase.
+
+**Light.** Without a lamp everything is as bright as it was drawn. The first `Flat.Lamp` makes it night, and `Ambient` of the camera says how dark. Lamps throw soft shadows from solid tiles and from sprites with `Shadow`, and their light bounces. The relief that they bring out is found in the picture; a `hero_n.png` beside it, or a layer called `normal`, says it better. `hero_e.png`, or a layer called `glow`, shines by itself, lights what is near and blooms. `Shine.Cone` is a torch, `Shine.Everywhere` a moon. `Flat.Mist` and `Flat.Motes` put air between the layers, `Pool` is water that mirrors.
+
+**The camera** follows with a free space in the middle, looks ahead, and stays inside the map or the `Room` that the target is in. `Camera.Shake(.4f)` works here too. `Retro` draws everything at the size of the art, so that turned sprites are pixels as well.
+
+**Moving.** `Platformer` forgives: one can jump a moment after the edge and a moment before landing, and holding the button jumps higher. `Walls`, `AirJumps` and `Dashes` add moves, a `Shuttle` on a kinematic body carries people along. It plays `idle run jump fall land wall dash` when the sheet has them, and lets an attack of yours finish first. `TopDown` does the same with `walk-down walk-up walk-side`. For somebody who is not the player set `Player = false` and give a `Wish`. Crates and balls are a `Body` with `Flat = true`.
+
+**Drawing with code.** `Flat.Draw`, `Box`, `Disc`, `Burst` and `Puff` in `Frame` show for one picture and cost next to nothing, so a thousand bullets need no nodes.
 
 ## Physics, damage, destruction
 
@@ -197,7 +234,7 @@ record struct Shove(Vector3 At, Vector3 Way);
 - `Mine` on every component says whether this machine decides about it. `Net.Decides` is true for the host, and alone: put rounds, scores and monsters there. `[OwnerOnly]` on a component keeps it asleep everywhere else, which is right for input and for thinking.
 - `[Synced]` fields and properties hold numbers, text, colours, vectors, enums, arrays, records, and references to shared nodes. Only what changed is sent. `Net.Send(record)` reaches everyone, yourself too, in order and exactly once; `Net.Send(record, to)` reaches one.
 - `Shared` things in a level need no `Net.Spawn`: every machine loads the same level and they match by order. `Take()` makes one yours, such as a car you get into. `Stays` keeps it when its owner leaves.
-- Health, shots, explosions and breaking walls are shared by the engine. So are the bodies, characters, cars, boats and aircraft of nodes with `Shared`.
+- Health, shots, explosions and breaking walls are shared by the engine. So are the bodies, characters, cars, boats, aircraft and 2D heroes of nodes with `Shared`.
 - Try it on one machine: start the game twice. `Net.Trouble = (.1f, .05f)` adds 100 ms and loses every twentieth packet. `Net.Traffic` counts bytes.
 - Others must be able to reach the host's UDP port 7777. In one house or a virtual network that is so; over the internet the host opens the port in the router. There is no relay server and no protection against players who cheat with their own machine.
 
@@ -261,4 +298,4 @@ The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` w
 - In shaders `line` is a reserved word, and `?:` on vectors is written `select(condition, a, b)`.
 - A class of yours with the name of an engine class wins inside your game. That is handy when you mean it, and puzzling when a `Tower` or a `Match` of yours and one of the engine's meet later: rename yours.
 - Something looks wrong? `--buffer ao`, `gi`, `shadow`, `reflections`, `velocity`, `depth` or `hdr` saves a part of the picture alone, `--flaws` reports pixels that are not a number, and `--validate` prints what Vulkan's checking layer complains about (for changes to the renderer or a shader).
-- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network. Copy from them freely.
+- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network; `lantern` is 2D, with lamps, a boss and art made by its own scripts. Copy from them freely.

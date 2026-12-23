@@ -137,7 +137,7 @@ static class Studio
     public static void Play(bool fromStart = false)
     {
         if (World.Playing) return;
-        Remember(); chosen = [.. Selected.Select(n => n.Id)]; Selected.Clear(); Brush.Active = false; var path = World.ScenePath;
+        Remember(); chosen = [.. Selected.Select(n => n.Id)]; Selected.Clear(); Brush.Active = Painter.Active = false; var path = World.ScenePath;
         kept = code && !History.Dirty ? null : World.Keep(); Net.Reset(); World.Clear();
         if (kept != null && code) Skin.Say("The code builds its world again, without the changes made here. Save a scene to play with them", "braces", Skin.Accent, 6);
         World.ResetClock(); Rng.Game = new(1); App.Failures = 0; App.Paused = false; ejected = false;
@@ -281,12 +281,14 @@ static class Studio
             return;
         }
         if (shift && P(Key.A)) { Tree.AddMenu(); return; }
+        if (Painter.Active && !P(Key.Escape)) { Painter.Keys(); return; }
+        if (P(Key.B) && Painter.Map != null) { Painter.Active = true; return; }
         if (P(Key.Q)) Set(Tool.Select); if (P(Key.W)) Set(Tool.Move); if (P(Key.E)) Set(Tool.Turn); if (P(Key.R)) Set(Tool.Scale); if (P(Key.T) && Gizmo.Line != null) Set(Tool.Points);
         if (P(Key.B) && HasTerrain) Brush.Active = !Brush.Active; if (P(Key.X)) State.Local = !State.Local; if (P(Key.G)) State.Snap = !State.Snap;
         if (P(Key.F)) Stage.Frame(Selected); if (P(Key.End)) DropDown(); if (P(Key.F2) && Selected.Count == 1) Tree.Rename(Selected[0]);
-        if ((P(Key.Delete) || P(Key.Backspace)) && !Gizmo.HasPoint) History.Delete(Tops); if (P(Key.Escape)) { if (Brush.Active) Brush.Active = false; else if (!Ui.AnyOpen) Select(); }
+        if ((P(Key.Delete) || P(Key.Backspace)) && !Gizmo.HasPoint) History.Delete(Tops); if (P(Key.Escape)) { if (Painter.Active) Painter.Active = false; else if (Brush.Active) Brush.Active = false; else if (!Ui.AnyOpen) Select(); }
     }
-    static void Set(Tool t) { Tool = t; Brush.Active = false; }
+    static void Set(Tool t) { Tool = t; Brush.Active = Painter.Active = false; }
 
     // ---- each frame
     /// <summary>Before the world is drawn: placing the view and its camera.</summary>
@@ -385,7 +387,7 @@ static class Studio
     static void Status(Rect r)
     {
         r = r.Shrink(14, 0); var s = App.Stats; var facts = $"{1 / MathF.Max(1e-4f, App.FrameTime):0} fps    {s.Gpu:0.0} ms    {s.Objects:N0} objects    {s.Memory >> 20:N0} MB"; Ui.Text(facts, r, 12, Skin.Dim, Align.Right);
-        var help = World.Playing ? GameFocused ? "Esc gives the pointer back    F5 stops" : "Click the view to play    F8 flies around    F5 stops" : Brush.Active ? "Drag to work    Ctrl wheel changes the size    B ends" : Tool == Tool.Points && Gizmo.Line != null ? "Drag points    Shift moves up and down    Ctrl click adds    Del removes" : "Right mouse flies with WASD    Alt drag orbits    Middle mouse pans    F shows the selection";
+        var help = World.Playing ? GameFocused ? "Esc gives the pointer back    F5 stops" : "Click the view to play    F8 flies around    F5 stops" : Painter.Active ? "Drag to paint    Shift erases    Ctrl picks    Right or middle mouse moves    Wheel zooms    Esc stops" : Plane.On ? "Right or middle mouse moves    Wheel zooms    F shows the selection    B paints tiles" : Brush.Active ? "Drag to work    Ctrl wheel changes the size    B ends" : Tool == Tool.Points && Gizmo.Line != null ? "Drag points    Shift moves up and down    Ctrl click adds    Del removes" : "Right mouse flies with WASD    Alt drag orbits    Middle mouse pans    F shows the selection";
         Ui.Text(help, new Rect(r.X, r.Y, r.W - 380, r.H), 12, Skin.Faint);
     }
 }

@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 namespace Ara.Editor;
 
-enum Kind { Other, Folder, Scene, Material, Model, Texture, Sound, Code, Shader }
+enum Kind { Other, Folder, Scene, Material, Model, Texture, Sound, Code, Shader, Sheet, Map, Tiles }
 
 /// <summary>The game's Assets folder: browsing, importing, and what can be done with each kind of file.</summary>
 static class Files
@@ -12,9 +12,9 @@ static class Files
     public static Kind Kind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".scene" => Editor.Kind.Scene, ".mat" => Editor.Kind.Material, ".glb" or ".gltf" or ".fbx" or ".obj" => Editor.Kind.Model, ".png" or ".jpg" or ".jpeg" or ".tga" or ".bmp" or ".hdr" or ".dds" or ".ktx2" => Editor.Kind.Texture,
-        ".wav" or ".ogg" or ".mp3" or ".flac" => Editor.Kind.Sound, ".cs" => Editor.Kind.Code, ".hlsl" or ".hlsli" => Editor.Kind.Shader, _ => Editor.Kind.Other
+        ".wav" or ".ogg" or ".mp3" or ".flac" => Editor.Kind.Sound, ".aseprite" or ".ase" => Editor.Kind.Sheet, ".tmj" => Editor.Kind.Map, ".tiles" => Editor.Kind.Tiles, ".cs" => Editor.Kind.Code, ".hlsl" or ".hlsli" => Editor.Kind.Shader, _ => Editor.Kind.Other
     };
-    public static string Icon(string path) => Kind(path) switch { Editor.Kind.Scene => "clapperboard", Editor.Kind.Material => "palette", Editor.Kind.Model => "component", Editor.Kind.Texture => "image", Editor.Kind.Sound => "music", Editor.Kind.Code => "file-code", Editor.Kind.Shader => "sparkles", _ => "file" };
+    public static string Icon(string path) => Kind(path) switch { Editor.Kind.Sheet => "film", Editor.Kind.Map or Editor.Kind.Tiles => "grid-3x3", Editor.Kind.Scene => "clapperboard", Editor.Kind.Material => "palette", Editor.Kind.Model => "component", Editor.Kind.Texture => "image", Editor.Kind.Sound => "music", Editor.Kind.Code => "file-code", Editor.Kind.Shader => "sparkles", _ => "file" };
     public static void Refresh() => stale = true;
     static void Look()
     {
@@ -31,7 +31,7 @@ static class Files
     /// <summary>Put a model or scene into the world at the origin.</summary>
     public static Node? Instance(string path)
     {
-        var n = Kind(path) switch { Editor.Kind.Model when Model.Load(path) is not null => World.Model(path).Node, Editor.Kind.Scene => World.Place(path), _ => null };
+        var n = Kind(path) switch { Editor.Kind.Model when Model.Load(path) is not null => World.Model(path).Node, Editor.Kind.Scene => World.Place(path), Editor.Kind.Sheet or Editor.Kind.Map => Plane.Instance(path), Editor.Kind.Texture when Plane.On => Plane.Instance(path), _ => null };
         if (n != null) n.Name = Studio.FreeName(Path.GetFileNameWithoutExtension(path), n);
         return n;
     }
@@ -169,6 +169,7 @@ static unsafe class Thumbs
         while (ready.TryDequeue(out var r)) { made[r.path] = r.pixels.Length > 0 ? Texture.Create(Side, Side, r.pixels, false, false) : null; sizes[r.path] = r.size; }
         var kind = Files.Kind(path);
         if (kind == Kind.Material) return Material.Load(path) is { } m ? Ball(m) : null;
+        if (kind == Kind.Sheet) return Sheet.Load(path)?.Image;
         if (kind is not (Kind.Texture or Kind.Model) || path.EndsWith(".dds") || path.EndsWith(".ktx2") || path.EndsWith(".hdr")) return null;
         if (!asked.Add(path)) return made.GetValueOrDefault(path);
         var full = Assets.Full(path); if (!File.Exists(full)) return null;

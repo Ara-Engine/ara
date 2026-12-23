@@ -548,7 +548,7 @@ public static unsafe class App
         if (options.Model != null) return Exhibit.Save(options.Shot!) ? 0 : 1;
         if (options.Shots.Count == 0) options.Shots.Add(options.At);
         options.Shots.Sort();
-        int saved = 0; Sheet? sheet = null;
+        int saved = 0; Contacts? sheet = null;
         for (int i = 0; i < options.Shots.Count && !quit; ++i)
         {
             Until(options.Shots[i]);

@@ -32,9 +32,10 @@ static unsafe class Stage
         if (Studio.OwnCamera) { World.EditorCamera = Send; Fly(); } else { World.EditorCamera = null; Studio.Flying = false; cut = true; }
         App.Capture();
     }
-    static void Send() { Camera.Send(At, Turn, Fov, .05f, 20000, Flat, 10, 0, cut); cut = false; }
+    static void Send() { if (Plane.On) { Plane.Send(); return; } Plane.Leave(); Camera.Send(At, Turn, Fov, .05f, 20000, Flat, 10, 0, cut); cut = false; }
     static void Fly()
     {
+        if (Plane.On) { Plane.Fly(Hovered); return; }
         float dt = App.FrameStep;
         bool alt = Input.Down(Key.LeftAlt) || Input.Down(Key.RightAlt);
         if (Input.Pressed(Key.Mouse2) && Hovered && !Skin.Asking) Studio.Flying = true;
@@ -84,12 +85,14 @@ static unsafe class Stage
         if (nodes.Count == 0) return;
         Bounds? all = null;
         foreach (var n in nodes) { var b = Extent(n) ?? new(n.Position - Vector3.One * .5f, n.Position + Vector3.One * .5f); all = all?.With(b) ?? b; }
+        if (Plane.On) { Plane.Show(all!.Value); return; }
         Look(all!.Value.Center, Yaw, Pitch, MathF.Max(.6f, all.Value.Radius) / MathF.Tan(Fov * .5f * Maths.Degrees) * 1.25f);
         if (Flat > 0) Flat = MathF.Max(.5f, all.Value.Radius * 2.6f);
     }
     /// <summary>Ground in the middle of the view, where new things go.</summary>
     public static Vector3 Center()
     {
+        if (Plane.On) return Plane.Center;
         Vector3 p, n; float t, reach = MathF.Min(60, Away * 3);
         if (Native.ara_pick(At, Ahead, reach, &p, &n, &t) == 0) p = Ahead.Y < -.05f && At.Y > 0 && -At.Y / Ahead.Y < reach ? At + Ahead * (-At.Y / Ahead.Y) : At + Ahead * Away;
         if (Studio.State.Snap) p = Gizmo.Round(p, Studio.State.MoveStep) with { Y = p.Y };
@@ -99,6 +102,7 @@ static unsafe class Stage
     public static void Look(Vector3 center, float yaw, float pitch, float away) => Goal = (center - Vector3.Transform(Vector3.UnitZ, Maths.Angles(pitch, yaw)) * away, yaw, pitch, away);
     public static void Face(Vector3 axis)
     {
+        if (Plane.On) return;
         var center = At + Ahead * Away; bool level = MathF.Abs(axis.Y) > .5f;
         Look(center, level ? 0 : MathF.Atan2(-axis.X, -axis.Z) / Maths.Degrees, level ? axis.Y * 90 : 0, Away);
         Flat = 2 * Away * MathF.Tan(Fov * .5f * Maths.Degrees);
@@ -109,7 +113,7 @@ static unsafe class Stage
         Bounds? b = null;
         foreach (var c in n.components)
         {
-            Bounds? own = c switch { MeshView { Mesh: { } m } => m.Bounds, ModelView { Model: { } m } => m.Bounds, Terrain t => new(new(-t.Size / 2, 0, -t.Size / 2), new(t.Size / 2, 20, t.Size / 2)), _ => null };
+            Bounds? own = c switch { MeshView { Mesh: { } m } => m.Bounds, ModelView { Model: { } m } => m.Bounds, Terrain t => new(new(-t.Size / 2, 0, -t.Size / 2), new(t.Size / 2, 20, t.Size / 2)), FlatPart f => f.Box, _ => null };
             if (own is { } o) { var moved = o.Moved(n.Matrix); b = b?.With(moved) ?? moved; }
         }
         foreach (var k in n.children) if (Extent(k) is { } e) b = b?.With(e) ?? e;
@@ -120,6 +124,7 @@ static unsafe class Stage
     /// <summary>What is under the pointer: the node, and the point on its surface.</summary>
     public static (Node? node, Vector3 at, Vector3 normal, float distance) Under()
     {
+        if (Plane.On) { var at = Plane.Pointer; return (Whole(Plane.Under(at)), new(at, 0), -Vector3.UnitZ, 10); }
         var (o, d) = Pointer(); Vector3 p, n; float t;
         ulong e = Native.ara_pick(o, d, 20000, &p, &n, &t);
         if (e == 0)
@@ -151,13 +156,14 @@ static unsafe class Stage
         }
         bool busy = own && Toolbar(r);
         if (!own) { PlayFrame(r); return; }
-        busy |= Compass(r);
+        if (!Plane.On) busy |= Compass(r);
+        if (Painter.Active) { busy |= Painter.Panel(r); if (!busy && Hovered) Painter.Work(); return; }
         if (Brush.Active) { busy |= Brush.Panel(r); if (!busy && Hovered && !Studio.Flying) Brush.Work(); return; }
         if (!busy && !Studio.Flying && !orbiting) busy = Gizmo.Work();
         else if (!busy) Gizmo.Show();
         var id = Ui.Id("stage");
         var a = busy ? default : Ui.Press(id, r, false);
-        Drop(r);
+        if (!Plane.Drop(r)) Drop(r);
         if (a.Pressed && !orbiting && !Input.Down(Key.LeftAlt)) marquee = Ui.Mouse;
         if (marquee is { } from)
         {
@@ -199,7 +205,7 @@ static unsafe class Stage
         {
             if (n.Helper || !n.ActiveInWorld || icons.Count > 400) continue;
             Component? shown = null;
-            foreach (var c in n.components) { if (c is MeshView or ModelView or Terrain or Scatter) { shown = null; break; } if (shown == null && c is Light or Camera or SoundSource or Zone or Probe or Decal or Particles or Jet or Flicker or Vehicle or Character or Spline) shown = c; }
+            foreach (var c in n.components) { if (c is MeshView or ModelView or Terrain or Scatter or Sprite or Tilemap) { shown = null; break; } if (shown == null && c is Light or Camera or SoundSource or Zone or Probe or Decal or Particles or Jet or Flicker or Vehicle or Character or Spline or FlatLight or Mist or Motes or Room or Parallax) shown = c; }
             if (shown == null) continue;
             var s = Spot(n.Position);
             if (s.Z < .3f || s.Z > 400) continue;
@@ -256,6 +262,7 @@ static unsafe class Stage
                     case Zone z: if (z.Round) Sketch.Ball(n.Position, z.Size.X / 2, c.Fade(.7f), 1); else Sketch.Box(default, z.Size, m, c.Fade(.8f), 1); break;
                     case Probe p: Sketch.Box(new Bounds(n.Position - p.Size / 2, n.Position + p.Size / 2), c.Fade(.6f), 1); break;
                     case SoundSource s: Sketch.Ring(n.Position, Vector3.UnitY, s.Range, c.Fade(.5f), 1); break;
+                    case FlatPart { Box: { } own }: Sketch.Box(own.Center, own.Size, m, c, 1); break;
                     case Body b: Solids(b, "#58e08acc"); break;
                     case Decal: Sketch.Box(default, Vector3.One, m, c, 1); Sketch.Arrow(n.Position, n.Position + n.Forward * n.LocalScale.Z * .5f, c, 1); break;
                     case Character p: Sketch.Solid(Shape.Capsule(p.Radius, p.Height).At(new(0, p.Height / 2, 0)), m, "#58e08acc", 1); break;
@@ -294,9 +301,10 @@ static unsafe class Stage
     {
         bool over = false;
         Rect Bar(float x, float w) { var b = new Rect(x, r.Y + 10, w, 34); Skin.Glass(b); over |= Ui.Over(b); return b.Shrink(4); }
-        var left = Bar(r.X + 10, 4 * 30 + 8 + (Studio.HasTerrain ? 30 : 0) + (Gizmo.Line != null ? 30 : 0));
-        foreach (var (name, icon, keys, tool) in tools) if (Skin.Tool(left.CutLeft(28, 2), icon, name, !Brush.Active && Studio.Tool == tool, keys)) { Studio.Tool = tool; Brush.Active = false; }
+        var left = Bar(r.X + 10, 4 * 30 + 8 + (Studio.HasTerrain ? 30 : 0) + (Painter.Map != null ? 30 : 0) + (Gizmo.Line != null ? 30 : 0));
+        foreach (var (name, icon, keys, tool) in tools) if (Skin.Tool(left.CutLeft(28, 2), icon, name, !Brush.Active && !Painter.Active && Studio.Tool == tool, keys)) { Studio.Tool = tool; Brush.Active = Painter.Active = false; }
         if (Gizmo.Line != null && Skin.Tool(left.CutLeft(28, 2), "spline-pointer", "Edit the points of this line", !Brush.Active && Studio.Tool == Tool.Points, "T")) { Studio.Tool = Tool.Points; Brush.Active = false; }
+        if (Painter.Map != null && Skin.Tool(left.CutLeft(28, 2), "grid-3x3", "Paint tiles", Painter.Active, "B")) Painter.Active = !Painter.Active;
         if (Studio.HasTerrain && Skin.Tool(left.CutLeft(28, 2), "mountain", "Shape and paint the terrain", Brush.Active, "B")) Brush.Active = !Brush.Active;
         var s = Studio.State;
         var middle = Bar(left.X + left.W + 14, 30 * 2 + 8 + 66);

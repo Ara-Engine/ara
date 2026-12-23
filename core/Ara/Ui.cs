@@ -267,6 +267,18 @@ public static unsafe class Ui
         var q = new AraQuad { rect = Px(r), color = c, color2 = bottom?.Raw ?? c, uv = new(u.X, u.Y, u.X + u.W, u.Y + u.H), radius = new(radius * scale), kind = 1, texture = texture.Id, angle = angle * Maths.Degrees, additive = add ? 1u : 0 };
         Put(ref q);
     }
+    /// <summary>A frame of a sheet, see Sheet.Load. Pixel art stays sharp. A flip of the frame is a negative width.</summary>
+    public static void Image(Rect r, Sheet? sheet, int frame, Color? tint = null, bool add = false)
+    {
+        if (sheet == null || sheet.Frames.Count == 0) return; var f = sheet.Frames[Math.Clamp(frame, 0, sheet.Frames.Count - 1)]; bool flip = r.W < 0; if (flip) r = new(r.X + r.W, r.Y, -r.W, r.H);
+        float kx = r.W / sheet.Width, ky = r.H / sheet.Height, w = sheet.Image.Width, h = sheet.Image.Height; var c = (tint ?? Color.White).Raw; float x0 = f.X / w, x1 = (f.X + f.Width) / w;
+        var q = new AraQuad
+        {
+            rect = Px(new(r.X + (flip ? sheet.Width - f.Left - f.Width : f.Left) * kx, r.Y + f.Top * ky, f.Width * kx, f.Height * ky)), color = c, color2 = c, uv = new(flip ? x1 : x0, f.Y / h, flip ? x0 : x1, (f.Y + f.Height) / h), kind = 1, texture = sheet.Image.Id,
+            border = Sheet.Crisp(sheet.PixelsPerMetre) ? -1 : 0, additive = add ? 1u : 0
+        };
+        Put(ref q);
+    }
     /// <summary>Part of a ring. Angles in degrees, 0 is up, clockwise.</summary>
     public static void Arc(Vector2 center, float radius, float width, float from, float sweep, Color color, Color? end = null)
     {

@@ -32,7 +32,7 @@ sealed partial class Exhibit : Component
     /// <summary>The four pictures, on one.</summary>
     public static bool Save(string file)
     {
-        var e = World.All<Exhibit>().First(); var sheet = new Sheet(sides.Length);
+        var e = World.All<Exhibit>().First(); var sheet = new Contacts(sides.Length);
         for (e.side = 0; e.side < sides.Length; ++e.side) { e.Aim(); for (int i = 0; i < 28; ++i) { if (i == 27) { Ui.Begin(App.Width, App.Height); World.RunDraw(); Ui.End(); } World.Hold(Time.Step); } sheet.Add(); }
         return sheet.Save(file);
     }

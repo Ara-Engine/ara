@@ -22,6 +22,7 @@ public static class Maths
     public static float AngleDelta(float from, float to) { float d = (to - from) % MathF.Tau; return d > MathF.PI ? d - MathF.Tau : d < -MathF.PI ? d + MathF.Tau : d; }
 
     public static Vector3 Unit(this Vector3 v, Vector3 fallback = default) { float l = v.Length(); return l > 1e-7f ? v / l : fallback; }
+    public static Vector2 Unit(this Vector2 v, Vector2 fallback = default) { float l = v.Length(); return l > 1e-7f ? v / l : fallback; }
     public static Vector3 Flat(this Vector3 v) => new(v.X, 0, v.Z);
     public static Vector3 WithY(this Vector3 v, float y) => new(v.X, y, v.Z);
     public static Vector2 XZ(this Vector3 v) => new(v.X, v.Z);
@@ -86,8 +87,8 @@ public readonly record struct Color(float R, float G, float B, float A = 1)
     /// <summary>Read "#rgb", "#rrggbb" or "#rrggbbaa".</summary>
     public static Color Parse(string text)
     {
-        var s = text.TrimStart('#');
-        if (s.Length is 3 or 4) s = string.Concat(s.Select(c => new string(c, 2)));
+        scoped var s = text.AsSpan().TrimStart('#'); Span<char> twice = stackalloc char[8];
+        if (s.Length is 3 or 4) { for (int i = 0; i < s.Length; ++i) twice[i * 2] = twice[i * 2 + 1] = s[i]; s = twice[..(s.Length * 2)]; }
         if (s.Length is not (6 or 8) || !uint.TryParse(s, NumberStyles.HexNumber, null, out uint v)) throw new FormatException($"'{text}' is not a colour like #ff8800");
         if (s.Length == 6) v = v << 8 | 255;
         return new((v >> 24) / 255f, (v >> 16 & 255) / 255f, (v >> 8 & 255) / 255f, (v & 255) / 255f);

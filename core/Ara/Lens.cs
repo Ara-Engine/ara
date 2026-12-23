@@ -66,7 +66,7 @@ sealed class Lens : Component
 }
 
 /// <summary>Several moments on one picture, row by row, no wider than an agent or a chat can show.</summary>
-sealed class Sheet(int count)
+sealed class Contacts(int count)
 {
     uint[] all = []; int columns, w, h, shrink, next;
     /// <summary>Put the picture that was drawn last on the sheet.</summary>

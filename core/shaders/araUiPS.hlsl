@@ -44,7 +44,16 @@ float4 main(AraUiVertex input) : SV_Target
 		if (q.border > 0)
 			cover *= saturate(0.5 + d + q.border);
 		if (q.kind == 1 && q.image >= 0)
-			color *= bindless_textures[NonUniformResourceIndex(q.image)].SampleLevel(sampler_linear_clamp, lerp(q.uv.xy, q.uv.zw, t), 0);
+		{
+			float2 uv = lerp(q.uv.xy, q.uv.zw, t);
+			if (q.border < 0) // pixel art: whole texels, softened only where a screen pixel lies across two of them
+			{
+				float2 size; bindless_textures[NonUniformResourceIndex(q.image)].GetDimensions(size.x, size.y);
+				float2 at = uv * size, wide = max(abs(q.uv.zw - q.uv.xy) * size / q.rect.zw, 1e-4), seam = floor(at + .5);
+				uv = (seam + clamp((at - seam) / wide, -.5, .5)) / size;
+			}
+			color *= bindless_textures[NonUniformResourceIndex(q.image)].SampleLevel(sampler_linear_clamp, uv, 0);
+		}
 		if (q.kind == 5 && push.blur >= 0)
 		{
 			float3 back = bindless_textures[descriptor_index(push.blur)].SampleLevel(sampler_linear_clamp, (pixel - push.scene.xy) * push.scene.zw, 0).rgb;

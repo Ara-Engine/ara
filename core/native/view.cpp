@@ -470,7 +470,7 @@ ARA void ara_settle() {
     view->retake=30;
 }
 ARA void ara_surface(int id,const char* name,const char* file,int traits) {wi::renderer::SetSurfaceFunction(id,name,file,traits&1,traits&2,traits&4);}
-ARA int ara_cook() {return wi::renderer::CookSurfaceFunctions();}
+ARA int ara_cook() {return wi::renderer::CookSurfaceFunctions()+(cook_flat()?0:1);}
 ARA void ara_surface_reload(int id) {wi::renderer::ReloadSurfaceFunction(id);keep_again(id);}
 
 static void draw_highlight(CommandList cmd) {
@@ -581,18 +581,21 @@ ARA void ara_render(float dt) {
     }
     ribbons_drawn=std::move(ribbons);
     ribbons.clear();
-    for (auto& r:ribbons_drawn) wi::renderer::DrawTrail(r.get());
-    view->Update(std::max(dt,1e-6f)); // the renderer takes no notice of new objects when no time passes at all
-    view->PostUpdate();
-    stats.update_ms=since();
-    view->PreRender();
-    view->Render();
-    view->PostRender();
+    bool flat=flat_on();
+    if (!flat) {
+        for (auto& r:ribbons_drawn) wi::renderer::DrawTrail(r.get());
+        view->Update(std::max(dt,1e-6f)); // the renderer takes no notice of new objects when no time passes at all
+        view->PostUpdate();
+        stats.update_ms=since();
+        view->PreRender();
+        view->Render();
+        view->PostRender();
+    } else stats.update_ms=since();
     drawn=camera;
 
     auto cmd=device->BeginCommandList();
     wi::renderer::ProcessDeferredTextureRequests(cmd);
-    keep_eyes(cmd);
+    if (flat) draw_flat(cmd); else keep_eyes(cmd);
     wi::image::SetCanvas(*view);
     auto blit=[&](const gpu::Texture& image,Rect to,wi::image::QUALITY quality) {
         Viewport port;
@@ -608,11 +611,12 @@ ARA void ara_render(float dt) {
     };
     {
         auto range=wi::profiler::BeginRangeGPU("Interface",cmd);
-        if (!highlighted.empty()) draw_highlight(cmd);
+        bool lines=!flat && !highlighted.empty();
+        if (lines) draw_highlight(cmd);
         GetDevice()->RenderPassBegin(&final_image,cmd);
-        blit(view->GetRenderResult3D(),frame,wi::image::QUALITY_LINEAR);
+        if (flat) finish_flat(cmd); else blit(view->GetRenderResult3D(),frame,wi::image::QUALITY_LINEAR);
         device->RenderPassEnd(cmd);
-        draw_ui(cmd,view->GetGUIBlurredBackground(),highlighted.empty()?nullptr:&highlight_mask);
+        draw_ui(cmd,flat?nullptr:view->GetGUIBlurredBackground(),lines?&highlight_mask:nullptr);
         wi::profiler::EndRange(range);
     }
     if (window) {
@@ -681,6 +685,16 @@ ARA int ara_image_small(const char* path,int side,uint8_t* rgba,int* width,int* 
     return wi::helper::FileRead(path,file) && small_image(file.data(),file.size(),side,true,rgba,width,height);
 }
 
+ARA const uint8_t* ara_image_read(const char* path,int* width,int* height) {
+    static uint8_t* last=nullptr;
+    if (last) stbi_image_free(last);
+    last=nullptr;
+    wi::vector<uint8_t> file;
+    int n;
+    if (wi::helper::FileRead(path,file)) last=stbi_load_from_memory(file.data(),int(file.size()),width,height,&n,4);
+    return last;
+}
+
 ARA void ara_highlight(const uint64_t* objects,int count) {
     for (auto id:highlighted) if (auto* o=scene->objects.GetComponent(id)) o->SetUserStencilRef(0);
     highlighted.assign(objects,objects+count);
@@ -719,7 +733,7 @@ ARA int ara_capture_buffer(const char* name,const char* path) {
 }
 
 ARA int ara_flaws(int* x,int* y) {
-    const auto& t=view->rtMain;
+    const auto& t=flat_on()?flat_picture():view->rtMain;
     *x=*y=-1;
     if (!t.IsValid() || t.desc.format!=gpu::Format::R16G16B16A16_FLOAT) return 0;
     wi::vector<uint8_t> data;
@@ -1042,6 +1056,7 @@ ARA void ara_ribbon(const AraRibbonPoint* points,int count,uint32_t image,int ad
     ribbons.push_back(std::move(r));
 }
 ARA void ara_line(vec3 a,vec3 b,vec4 color,int depth) {
+    if (flat_on()) {flat_line(a,b,color);return;}
     wi::renderer::RenderableLine l;
     l.start=xm(a);l.end=xm(b);l.color_start=l.color_end=xm(color);
     wi::renderer::DrawLine(l,depth);
