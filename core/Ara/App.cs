@@ -396,13 +396,14 @@ public static unsafe class App
         if (parts.Length < 2 || dot <= 0) { Log.Error($"--set {text}: write Weather.Rain=1, Picture.Exposure=1.4, or a component and its value: Robot.Speed=4"); return; }
         if (targets.Length == 0) { Log.Error($"--set {text}: nothing in this world has a {whose}"); return; }
         var known = Property.Of(targets[0].GetType()); var p = known.FirstOrDefault(p => p.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
-        if (p == null) { Log.Error($"--set {text}: {whose} has no {field}. It has {string.Join(", ", known.Select(k => k.Name))}"); return; }
+        var all = p != null ? null : targets[0].GetType().GetProperty(field, BindingFlags.Public | BindingFlags.Static | BindingFlags.IgnoreCase); // one value for the whole kind, such as Mind.Show
+        if ((p?.Type ?? all?.PropertyType) is not { } type) { Log.Error($"--set {text}: {whose} has no {field}. It has {string.Join(", ", known.Select(k => k.Name))}"); return; }
         try
         {
             var v = parts[1]; float F(string t) => float.Parse(t, CultureInfo.InvariantCulture);
-            object value = p.Type == typeof(float) ? F(v) : p.Type == typeof(int) ? int.Parse(v) : p.Type == typeof(bool) ? v is "1" or "true" : p.Type == typeof(string) ? v : p.Type.IsEnum ? Enum.Parse(p.Type, v, true)
-                : p.Type == typeof(Color) ? Color.Parse(v) : p.Type == typeof(Vector3) ? new Vector3([.. v.Split(':').Select(F)]) : throw new ArgumentException($"{field} cannot be set from the command line");
-            foreach (var t in targets) p.Set(t, value);
+            object value = type == typeof(float) ? F(v) : type == typeof(int) ? int.Parse(v) : type == typeof(bool) ? v is "1" or "true" : type == typeof(string) ? v : type.IsEnum ? Enum.Parse(type, v, true)
+                : type == typeof(Color) ? Color.Parse(v) : type == typeof(Vector3) ? new Vector3([.. v.Split(':').Select(F)]) : throw new ArgumentException($"{field} cannot be set from the command line");
+            if (p == null) all!.SetValue(null, value); else foreach (var t in targets) p.Set(t, value);
         }
         catch (Exception e) when (e is FormatException or ArgumentException) { Log.Error($"--set {text}: {e.Message}"); }
     }

@@ -3,7 +3,7 @@
 Everything you need to make a game, in one read. [API.md](API.md) lists every type and method: search it, do not read it.
 
 ```sh
-ara new MyGame                  # or: --from blank | start | bastion | coast | wilds | breach | void | splash
+ara new MyGame                  # or: --from blank | start | bastion | coast | wilds | breach | void | splash | ember
 cd MyGame
 ara edit                        # the editor. F5 plays, Esc comes back
 ara run                         # only the game
@@ -76,7 +76,7 @@ Movement between ticks is smoothed for you. Use `Node.Teleport` when something s
 | Game | Put on the player | Camera |
 |---|---|---|
 | First person | `Character`, `FirstPerson` | comes with it |
-| Third person | `Character`, `ThirdPerson` | comes with it |
+| Third person | `Character`, `ThirdPerson`; with a sword also [`Fighter`](#close-combat) | comes with it |
 | From above, strategy | `Walker` on units | `MapCamera` |
 | Side view | `Character`, or a `Body` with `Flat` | `SideCamera` |
 | 2D, from the side | `Platformer`, see [2D games](#2d-games) | `FlatCamera` |
@@ -179,6 +179,80 @@ A `Moves` already knows `speed forward side up` in metres a second, `turn` in de
 **What hangs, swings.** Bones named like a tail, cape, skirt, ear, braid, strap or antenna swing by themselves on everything with a `Gait`. `Springs` sets it for other names: `Add<Springs>(s => s.List.Add(new() { Bones = "lantern", Stiffness = .8f }))`.
 
 **Faces.** People blink and look about by themselves. `Get<Face>()!.Say("Who goes there?")` moves the mouth to the words, `Say(sound)` to a recording. `Smile` and `Brows` go from -1 to 1.
+
+## Minds
+
+Whoever is not the player gets a `Mind`: enemies, guards, companions, villagers. It knows what it has seen, heard and been told, and it has rules. The first rule that is so wins, sixty times a second:
+
+```csharp
+var raider = World.Model("engine/models/raider.glb", at).Node;
+raider.Add<Health>(h => h.Team = 2); raider.Add<Fighter>(f => f.Weapon = Arms.Axe());
+raider.Add<Mind>(m =>
+{
+    m.Band = "raiders";                                     // they tell each other what they see, and take turns
+    m.When(x => x.Afraid).Flee();
+    m.When(x => x.Sees).Fight();
+    m.When(x => x.Lost).Search();                           // there is somebody, but where?
+    m.When(x => x.Noise != null).Investigate();
+    m.Otherwise.Patrol(gate, tower, well);
+});
+```
+
+A `Mind` without rules does the same and idles where it stands, so `Add<Mind>()` alone is an enemy already. `Character`, `Walker` and `Senses` come with it. Other things it can do are `Idle`, `Guard`, `Chase`, `Shoot` (with a `Gun`, from cover to cover), `Follow(leader)` for a companion, and `Return`. People who idle talk with each other and use a `Pastime`, which marks a seat or a workplace.
+
+| It knows | |
+|---|---|
+| `Enemy`, `Sees`, `Lost`, `Unseen` | whom it is after, and for how many seconds it has not seen them |
+| `Last`, `Far` | where it believes they are, and how far that is |
+| `Noise` | where it heard something. Steps, shots and explosions are heard by themselves, `Senses.Noise(at, reach)` is for everything else; walls halve it |
+| `Hurt`, `Courage`, `Afraid` | wounds and fallen friends take courage away. `Bravery = 1` is never afraid |
+| `Home`, `FromHome`, `FarFrom(node)` | |
+
+`When` takes any condition, so your own fields work as well. What it does may be your own too, step by step, or tick by tick:
+
+```csharp
+m.When(x => x.Far > 12 && x.Sees).Do(ThrowStones).For(2).Rest(8);   // for at least 2 seconds, then not again for 8
+
+IEnumerable<float> ThrowStones(Mind m)
+{
+    m.Halt(); m.Face(m.Enemy!.Node);
+    yield return .4f;                                       // seconds until it goes on
+    Throw(m.Last);
+    if (new Place(m.Position, 12) { HiddenFrom = m.Last + Vector3.UnitY * 1.6f, For = m }.Find(out var spot)) { m.Go(spot, run: true); while (!m.There) yield return 0; }
+}
+```
+
+`Place` finds a spot: hidden from here, in sight of that, so far from him, not taken by a friend. At most `Mind.AtOnce` of them (2) strike at the same one; the rest circle and wait. `Skill` from 0 to 1 is how often they block and evade, and how soon they strike again.
+
+**Why does it do that?** Press F4 in the game, or add `--set Mind.Show=true` to a picture: over every mind stands what it does and because of which rule, with what it sees, where it believes its enemy is and where it is going. The same is there in words: `Wants`, `Why`, `Knows`, and `Story` for its last decisions. In `ara mcp`, `node` prints them.
+
+Somebody who gave up, or who waits for their scene, is `Health.Ignored`: nobody looks for them or aims at them. Minds run on the machine that owns the node, everybody else sees what comes of it.
+
+## Close combat
+
+```csharp
+var knight = World.Model("engine/models/knight.glb", at).Node;
+knight.Add<ThirdPerson>(); knight.Add<Health>(h => h.Team = 1);
+knight.Add<Fighter>(f => f.Shield = Arms.Shield("#26447a"));
+```
+
+That is a player who fights: chains of light and heavy attacks, a guard that throws a blow back when it comes up in time, a roll out of the way, and a lock that keeps an enemy in the picture. Mouse or shoulder buttons strike and block, Space or B rolls, Q or the right stick locks on. For everybody else a `Mind` uses the same `Fighter`, by the same rules.
+
+A blow hits what the weapon passes through, not what is near. So a longer blade reaches further, a low sweep misses who jumps, and a pillar stops it. Change what it does with a list of attacks:
+
+```csharp
+ogre.Add<Fighter>(f =>
+{
+    f.Stance = Stance.Heavy; f.Weapon = Arms.Club(1.6f, true); f.Bulk = 3;            // light blows do not make it flinch
+    f.Light = [new("sweep", 34, 2.6f), new("backsweep", 30, 2)];                      // movement, harm, weight
+    f.Heavy = [new("smash", 44, 3) { Quake = 1.8f, Sure = true, Rest = 6 }];          // shakes the ground; no shield helps, so it glows before it comes
+});
+archer.Add<Fighter>(f => { f.Stance = Stance.Bow; f.Light = [new("loose", 15) { Before = "draw", Missile = Arms.Arrow(), Range = new(7, 34) }]; });
+```
+
+The movements are `slash backslash chop thrust cleave whirl finish` with one hand, `smash sweep backsweep leap` with two, and `taunt roar drink` for `Perform`. A weight of 1 makes a person flinch, 2.5 throws them on their back; for others it counts against their `Bulk`. Blocking and being hit wear down `Balance`, and who loses it reels and is open to a hard blow. `Struck`, `Met` and `Began` tell your game what happened. `Fighter.Blood` is off. `Glow` lets a blade shine.
+
+A `Mind` on the player's own figure plays the game for them. That makes a good test: does the way through your level work, and can the last enemy be beaten?
 
 ## Films
 
@@ -360,4 +434,4 @@ The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` w
 - In shaders `line` is a reserved word, and `?:` on vectors is written `select(condition, a, b)`.
 - A class of yours with the name of an engine class wins inside your game. That is handy when you mean it, and puzzling when a `Tower` or a `Match` of yours and one of the engine's meet later: rename yours.
 - Something looks wrong? `--buffer ao`, `gi`, `shadow`, `reflections`, `velocity`, `depth` or `hdr` saves a part of the picture alone, `--flaws` reports pixels that are not a number, and `--validate` prints what Vulkan's checking layer complains about (for changes to the renderer or a shader).
-- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network; `lantern` is 2D, with lamps, a boss and art made by its own scripts. Copy from them freely.
+- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network; `lantern` is 2D, with lamps, a boss and art made by its own scripts; `ember` has sword fights, a companion, enemies with minds and a boss in two halves. Copy from them freely.
