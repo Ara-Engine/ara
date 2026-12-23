@@ -418,7 +418,7 @@ public static unsafe class App
             .Where(m => m.GetParameters().Length == 0 && !m.IsGenericMethod && m.ReturnType == typeof(void) && !m.Name.Contains('<')).ToList();
         static string Full(MethodInfo m) => $"{m.DeclaringType!.Name}.{m.Name}";
         var m = all.Find(m => Full(m).Equals(name, StringComparison.OrdinalIgnoreCase)) ?? all.Find(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-            ?? throw new Unknown($"There is no static void {name}(). {(all.Count > 0 ? $"There are: {string.Join(", ", all.Select(Full).Take(40))}" : "Write one that brings the game to the moment you want to see")}");
+            ?? throw new Unknown($"There is no static void {name}(). {(all.Count > 0 ? $"There are: {string.Join(", ", all.Where(m => !m.IsDefined(typeof(TestAttribute))).Select(Full).Take(40))}" : "Write one that brings the game to the moment you want to see")}");
         World.StartPending(); // what the game made has to stand before anybody can change it
         try { m.Invoke(null, null); } catch (TargetInvocationException e) when (e.InnerException != null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerException); }
         World.StartPending(); World.ApplyTouched();
@@ -582,7 +582,7 @@ public static unsafe class App
             if (options.Sheet && options.Shots.Count > 1) { sheet ??= new(options.Shots.Count); sheet.Add(); ++saved; if (i == options.Shots.Count - 1) { if (!sheet.Save(options.Shot!)) return 1; Log.Info($"Saved {options.Shot}, row by row: {string.Join(", ", options.Shots.Select(t => $"{t:0.##}"))} s"); } continue; }
             if (!Save(path)) return 1;
             if (options.Buffer != null) Native.ara_capture_buffer(options.Buffer, Path.ChangeExtension(path, null) + "-" + options.Buffer + ".png");
-            Log.Info($"Saved {path} at {Time.Now:0.00} s");
+            Log.Info($"Saved {path} at {Time.Now:0.00} s{(Script - Time.Now > .1 ? $" of the game, {Script:0.00} s after it began: it was paused or slowed down" : "")}");
             if (options.Stats) { var s = Stats; Log.Info($"{Adapter}: cpu {s.Cpu:0.00} ms, gpu {s.Gpu:0.00} ms, {s.Objects} objects, {s.Lights} lights, {s.Memory >> 20} MB"); }
             ++saved;
         }
@@ -605,7 +605,7 @@ public static unsafe class App
         for (int n = 0; Left() is > 1e-4 and var left && !quit; ++n)
         {
             bool skip = !Editing && Script > .5 && left > 1 && n % (left > 30 ? 40 : 10) != 0; float dt = Time.Step;
-            if (watch.Elapsed.TotalSeconds > told && !options.Test) { told += 4; Log.Info($"at {Script:0} s, {left:0} to go"); }
+            if (left > 5 && watch.Elapsed.TotalSeconds > told && !options.Test) { told += 4; Log.Info($"at {Script:0} s, {left:0} to go"); }
             Net.Pace(dt); dt = Poll(dt); Step(dt, 4, !skip); if (options.Film != null || options.Hear != null) Audio.Render(dt); // nobody hears it, but every sound has to get on
             if (options.Flaws && !skip && Flaws(out var spot) is > 0 and var some) { Log.Warn($"{some} undefined pixels at {Time.Now:0.00} s, the first at {spot.X:0}, {spot.Y:0}"); }
             undrawn = skip ? undrawn + dt : 0;
@@ -691,7 +691,7 @@ public static unsafe class App
         int failed = 0;
         foreach (var test in tests)
         {
-            Net.Reset(); World.Fresh(); Audio.Fresh(); Rng.Game = new(1); Dialogue.Fresh(); Terminal.Fresh(); Sketch.Fresh(); Failures = 0; accumulator = 0; Input.Reset();
+            Net.Reset(); World.Fresh(); Audio.Fresh(); Rng.Game = new(1); Dialogue.Fresh(); Terminal.Fresh(); Sketch.Fresh(); Failures = 0; accumulator = 0; Input.Reset(); if (DataRoot != home && Path.Combine(DataRoot, "saves") is var kept && Directory.Exists(kept)) Directory.Delete(kept, true);
             var name = $"{test.DeclaringType!.Name}.{test.Name}";
             var clock = Stopwatch.StartNew();
             string? problem = null;

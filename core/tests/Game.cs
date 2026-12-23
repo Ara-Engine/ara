@@ -216,6 +216,20 @@ static class InputTests
         var menu = World.Spawn<PauseMenu>(); App.Simulate(.1f); menu.Show(true); Check.That(Time.Scale == 0 && PauseMenu.Showing, "The game goes on behind the menu"); menu.Show(false); Check.That(Time.Scale == 1 && !PauseMenu.Showing, "It never goes on");
     }
 
+    sealed class TwoButtons : Component { public Act A, B; public override void Draw() { Ui.Navigation = true; A = Ui.Press(Ui.Id("a"), new(100, 100, 200, 50)); B = Ui.Press(Ui.Id("b"), new(100, 200, 200, 50)); } }
+    [Test] static void OnlyOneButtonLightsUp()
+    {
+        var two = World.Spawn<TwoButtons>(); Input.Script("At=200:125@.1-.2,Down@.4,Down@.6,At=200:130@.8-.9"); App.Simulate(.3f, draw: true); Check.That(two.A.Hover && !two.B.Hover, "The pointer is on the first");
+        App.Simulate(.4f, draw: true); Check.That(two.B.Focused && !two.A.Hover, $"Keys went to the second: {two.B.Focused}, and the resting pointer still lights the first: {two.A.Hover}");
+        App.Simulate(.4f, draw: true); Check.That(two.A.Hover && !two.B.Focused, "The pointer moved again"); Ui.Navigation = false;
+    }
+
+    [Test] static void AScriptedGamepadCountsAsOne()
+    {
+        Check.That(!Input.UsingPad, "Nobody touched one yet"); Input.Script("PadA@0-.1,W@.3-.5"); App.Simulate(.2f); Check.That(Input.UsingPad, "The gamepad was used last");
+        App.Simulate(.2f); Check.That(!Input.UsingPad, "The keyboard was used last");
+    }
+
     [Test] static void Settings_answer_to_keys_alone()
     {
         World.Spawn<PauseMenu>(); var before = (Settings.Now.Quality, World.Picture.Quality); Settings.Now.Quality = Quality.Auto;

@@ -1702,6 +1702,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **struct Color** — An sRGB colour with opacity, as designers and web tools write them. Values above 1 are allowed for light.
 - `new Color(float R, float G, float B, float A = 1)` An sRGB colour with opacity, as designers and web tools write them. Values above 1 are allowed for light.
+- `new Color(string hex)` From "#rgb", "#rrggbb" or "#rrggbbaa". The text alone does the same wherever a colour is wanted.
 - `static Color White; static Color Black; static Color Clear; static Color Gray; float R; float G; float B; float A; Vector4 Linear; Vector3 Linear3; uint Bytes`
 - `static Color Parse(string text)` Read "#rgb", "#rrggbb" or "#rrggbbaa".
 - `static Color Hsv(float hue, float saturation, float value, float alpha = 1)` A colour from its hue, 0 to 1 around the rainbow, its saturation and its brightness.

@@ -348,6 +348,40 @@ def dry_eyes(text):
     return replace(text, "			if (scene->weather.IsOceanEnabled())\n			{\n				wi::renderer::Postprocess_Underwater(", "			if (scene->weather.IsOceanEnabled() && camera->Eye.y < scene->weather.oceanParameters.waterHeight + 1 + 1.4f * scene->weather.oceanParameters.wave_amplitude)\n			{\n				wi::renderer::Postprocess_Underwater(", "wiRenderPath3D.cpp")
 
 
+def solid_bounce(text):
+    """Light that bounces within the picture comes from the last one. A flame in it has no place of its own: it lit the ground behind it in squares.
+    So this light has a copy from before anything transparent is drawn. Reflections go on using the finished picture, with the flames."""
+    where = "wiRenderPath3D.cpp"
+    text = replace(text, "\tvoid RenderPath3D::DeleteGPUResources()\n\t{\n", "\tstatic std::mutex solid_lock;\n\tstatic std::unordered_map<const RenderPath3D*, Texture> solid; // of every view, without what is transparent\n\tvoid RenderPath3D::DeleteGPUResources()\n\t{\n\t\t{ std::scoped_lock hold(solid_lock); solid.erase(this); }\n", where)
+    text = replace(text, "\t\t\t\tssgiResources,\n\t\t\t\trtSceneCopy,\n", "\t\t\t\tssgiResources,\n\t\t\t\t*source,\n", where)
+    text = replace(text, "\t\tif (getSSGIEnabled())\n\t\t{\n\t\t\twi::renderer::Postprocess_SSGI(\n", """\t\tif (getSSGIEnabled())
+\t\t{
+\t\t\tconst Texture* source = &rtSceneCopy;
+\t\t\t{
+\t\t\t\tstd::scoped_lock hold(solid_lock);
+\t\t\t\tif (auto own = solid.find(this); own != solid.end() && own->second.IsValid()) source = &own->second;
+\t\t\t}
+\t\t\twi::renderer::Postprocess_SSGI(
+""", where)
+    return replace(text, "\tvoid RenderPath3D::RenderTransparents(CommandList cmd) const\n\t{\n\t\tGraphicsDevice* device = wi::graphics::GetDevice();\n", """\tvoid RenderPath3D::RenderTransparents(CommandList cmd) const
+\t{
+\t\tGraphicsDevice* device = wi::graphics::GetDevice();
+\t\tif (getSSGIEnabled())
+\t\t{
+\t\t\tTexture* own;
+\t\t\t{ std::scoped_lock hold(solid_lock); own = &solid[this]; }
+\t\t\tif (!own->IsValid() || own->desc.width != rtSceneCopy.desc.width || own->desc.height != rtSceneCopy.desc.height)
+\t\t\t{
+\t\t\t\tTextureDesc desc = rtSceneCopy.desc;
+\t\t\t\tdesc.mip_levels = 1;
+\t\t\t\t*own = {};
+\t\t\t\tdevice->CreateTextureZeroed(&desc, own);
+\t\t\t}
+\t\t\twi::renderer::Postprocess_Downsample4x(rtMain, *own, cmd);
+\t\t}
+""", where)
+
+
 def camera_images(text):
     """Cameras that draw into images also show the sea and particles, and the sky behind glass."""
     where = "wiRenderPath3D.cpp"
@@ -834,7 +868,7 @@ def quiet_end(text):
 		}""", "wiJobSystem")
 
 
-patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::")), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: seats(own_pass_order(triangle_groups(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text))))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_ghosts(no_rain_particles(text)))))))}
+patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: solid_bounce(camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::"))), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: seats(own_pass_order(triangle_groups(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text))))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_ghosts(no_rain_particles(text)))))))}
 
 
 def run(sdk, out):

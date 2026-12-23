@@ -164,18 +164,18 @@ public static unsafe class Input
         var seen = (s->focused != 0, s->width, s->height); Stirred = MouseDelta != default || Wheel != default || s->text[0] != 0 || s->composing[0] != 0 || s->mouse_buttons != 0 || s->closed != 0 || seen != window || down.Contains(true) || frameTaps.Any(t => t > 0); window = seen;
         Typed = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->text) ?? ""; Composing = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->composing) ?? "";
         Focused = s->focused != 0;
-        if (s->mouse_delta != default || frameTaps.Any(t => t > 0)) padUsed = firstPads = false;
         for (int i = 0; i < 4; ++i)
         {
             ref var p = ref pads[i];
             var n = s->pads[i];
             p.connected = n.connected != 0; p.buttons = n.buttons; p.left = n.left; p.right = n.right; p.triggers = n.triggers;
-            if (n.buttons != 0 || n.left.Length() > .3f || n.right.Length() > .3f || n.triggers.Length() > .3f) { padUsed = true; firstPads |= Seats.PadOf(1) == i; }
         }
         var script = new Scripted.Result { mouse = Mouse, delta = s->mouse_delta, wheel = s->wheel };
         Scripted.Apply(down, frameTaps, tickTaps, ref script);
         (Mouse, MouseDelta, Wheel) = (script.mouse, script.delta, script.wheel);
         Typed += script.typed;
+        if (MouseDelta != default || frameTaps.Any(t => t > 0)) padUsed = firstPads = false;
+        for (int i = 0; i < 4; ++i) if (pads[i] is var p && (p.buttons != 0 || p.left.Length() > .3f || p.right.Length() > .3f || p.triggers.Length() > .3f)) { padUsed = true; firstPads |= Seats.PadOf(1) == i; }
     }
     /// <summary>What was pressed has done its work. Nothing else answers to it.</summary>
     internal static void Taken() { Array.Clear(tickTaps); Array.Clear(frameTaps); for (int i = 0; i < 4; ++i) pads[i].tickOld = pads[i].frameOld = Buttons(pads[i]); }
@@ -191,7 +191,7 @@ public static unsafe class Input
         Array.Copy(down, frameOld, Count);
         for (int i = 0; i < 4; ++i) pads[i].frameOld = Buttons(pads[i]);
     }
-    internal static void Reset() { Array.Clear(tickTaps); Array.Clear(frameTaps); Scripted.Load(null); }
+    internal static void Reset() { Array.Clear(tickTaps); Array.Clear(frameTaps); padUsed = firstPads = false; Scripted.Load(null); }
     /// <summary>Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Mouse=4:0@1-2" looks around,
     /// "Click=Play@1" clicks the button with that name, "Click=960:540@1" a place in interface units, Double= does it twice, "At=960:540@1-1.5" glides the pointer there, "Wheel=-1@2" scrolls, "Type=hello@3" types. "2:LX=1@0-3" and "2:PadA@1" are the second gamepad, which is there from then on.</summary>
     public static void Script(string script) => Scripted.Load(script);

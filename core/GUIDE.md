@@ -3,7 +3,7 @@
 Everything you need to make a game. `ara guide` prints the beginning and the list of topics, `ara guide sea` one of them, so nobody has to read it all at once. [API.md](API.md) lists every type and method: `ara api Vehicle` searches it.
 
 ```sh
-ara new MyGame                  # or: --from blank | start | bastion | coast | wilds | breach | void | splash | ember | burrow
+ara new MyGame                  # or: --from blank | start | bastion | works | coast | wilds | breach | void | splash | ember | burrow
 cd MyGame
 ara edit                        # the editor. F5 plays, Esc comes back
 ara run                         # only the game
@@ -664,4 +664,4 @@ The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` w
 - In shaders `line` is a reserved word, and `?:` on vectors is written `select(condition, a, b)`.
 - A class of yours with the name of an engine class wins inside your game. That is handy when you mean it, and puzzling when a `Tower` or a `Match` of yours and one of the engine's meet later: rename yours.
 - Something looks wrong? `--buffer ao`, `gi`, `shadow`, `reflections`, `velocity`, `depth` or `hdr` saves a part of the picture alone, `--flaws` reports pixels that are not a number, and `--validate` prints what Vulkan's checking layer complains about (for changes to the renderer or a shader).
-- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network; `burrow` is about digging, with caves, light, warmth and a worm in the dark; `lantern` is 2D, with lamps, a boss and art made by its own scripts; `ember` has sword fights, a companion, enemies with minds and a boss in two halves. Copy from them freely.
+- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `works` is a factory of integers with its picture beside it, thousands of moving things, undo and saving; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network; `burrow` is about digging, with caves, light, warmth and a worm in the dark; `lantern` is 2D, with lamps, a boss and art made by its own scripts; `ember` has sword fights, a companion, enemies with minds and a boss in two halves. Copy from them freely.

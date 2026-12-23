@@ -506,8 +506,10 @@ public static unsafe class Ui
         }
         bool over = Over(r), free = active == 0 || active == id;
         if (over && free) hotNow = id;
-        bool hover = over && free && (hot == id || hot == 0);
-        bool pressed = hover && Input.Pressed(Key.Mouse1), clicked = false, twice = false;
+        // Only one control lights up. For someone who uses keys that is not the one the pointer happens to rest on, until it moves.
+        bool under = over && free && (hot == id || hot == 0); if (under && byKeys && Input.MouseDelta != default) { byKeys = false; if (focusable && Navigation && !onCanvas) focus = id; }
+        bool hover = under && !byKeys;
+        bool pressed = under && Input.Pressed(Key.Mouse1), clicked = false, twice = false;
         if (pressed)
         {
             active = id;
@@ -519,7 +521,7 @@ public static unsafe class Ui
         if (focusable && !onCanvas) { if (Navigate(id, r)) clicked = true; }
         bool focused = focusable && focus == id && byKeys;
         float warm = Follow(id, hover || active == id || focused ? 1 : 0);
-        return new() { Hover = hover, Held = active == id, Pressed = pressed, Clicked = clicked, Double = twice, RightClicked = hover && Input.Pressed(Key.Mouse2), Focused = focused, Warm = warm };
+        return new() { Hover = hover, Held = active == id, Pressed = pressed, Clicked = clicked, Double = twice, RightClicked = under && Input.Pressed(Key.Mouse2), Focused = focused, Warm = warm };
     }
     public static bool Dragging(uint id) => active == id && (Mouse - pressAt).Length() > 4;
     internal static Vector2 PressedAt => pressAt;

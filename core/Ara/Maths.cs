@@ -85,6 +85,8 @@ public readonly record struct Color(float R, float G, float B, float A = 1)
 {
     public static readonly Color White = new(1, 1, 1), Black = new(0, 0, 0), Clear = new(0, 0, 0, 0), Gray = new(.5f, .5f, .5f);
     public static implicit operator Color(string hex) => Parse(hex);
+    /// <summary>From "#rgb", "#rrggbb" or "#rrggbbaa". The text alone does the same wherever a colour is wanted.</summary>
+    public Color(string hex) : this(0, 0, 0) => this = Parse(hex);
     /// <summary>Read "#rgb", "#rrggbb" or "#rrggbbaa".</summary>
     public static Color Parse(string text)
     {
