@@ -217,7 +217,6 @@ static void build(Model& m,std::vector<Geometry>& geometry) {
             build_lods(mesh);
             if (!g.joints.empty() && mesh.GetLODCount()>1) m.need[job.jobIndex]=coarse_first(mesh);
         }
-        if ((m.flags&2) && g.joints.empty() && g.morphs.empty() && wi::renderer::IsMeshShaderAllowed()) mesh.SetClusterLODEnabled(true);
         if (count && !mesh.indices.empty() && !(m.flags&8)) mesh.CreateRenderData();
     });
     wi::jobsystem::Wait(work);

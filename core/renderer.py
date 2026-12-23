@@ -1323,11 +1323,292 @@ def each(*steps):
     return patch
 
 
-patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": light_ray_mesh,
-           "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some),
-           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, surroundings, kept_light),
-           "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, thin_things),
-           "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells)}
+def dense_card(text):
+    """Mesh shaders work on Vulkan as soon as the pixel shader says which of its inputs belong to a triangle, see depth_of_clusters in stage.py. That is why the renderer had them off:
+    https://github.com/microsoft/DirectXShaderCompiler/issues/6862"""
+    return replace(text, "				//capabilities |= GraphicsDeviceCapability::MESH_SHADER;\n", "				capabilities |= GraphicsDeviceCapability::MESH_SHADER;\n", "wiGraphicsDevice_Vulkan")
+
+
+def dense_mesh(text):
+    """Only dense models get clusters, and only of their finest level: the coarser clusters are made from it. See clusters.cpp."""
+    where = "wiScene_Components.cpp"
+    text = replace(text, "#define CLUSTERLOD_IMPLEMENTATION\n", "#include \"clusters.hpp\"\n#define CLUSTERLOD_IMPLEMENTATION // for clusters.cpp\n", where)
+    text = replace(text, "		for (auto& x : cluster_ranges)\n", "		uint32_t first = 0, parts = 0;\n		GetLODSubsetRange(0, first, parts);\n		for (uint32_t i = 0; i < parts && !cluster_ranges.empty(); ++i)\n", where)
+    text = replace(text, "			cnt = std::max(cnt, size_t(x.clusterOffset + x.clusterCount));\n", "			cnt = std::max(cnt, size_t(cluster_ranges[i].clusterOffset + cluster_ranges[i].clusterCount));\n", where)
+    a = text.index("		if (wi::renderer::IsMeshShaderAllowed())\n		{\n			const size_t max_vertices = MESHLET_VERTEX_COUNT;")
+    b = text.index("			bd.size = align(bd.size, uint64_t(sizeof(ShaderCluster)));\n")
+    return text[:a] + "		if (wi::renderer::IsMeshShaderAllowed() && IsClusterLODEnabled() && !IsSkinned() && morph_targets.empty() && !indices.empty())\n		{\n			ara::build_clusters(*this, clusters, cluster_ranges);\n\n" + text[b:]
+
+
+def dense_scene(text):
+    """Each part of a mesh is drawn either way: as clusters, or from its index buffer. The groups of triangles that are counted here are those of the rest, see seen_clusters in stage.py."""
+    where = "wiScene.cpp"
+    text = replace(text, "namespace wi::scene\n{\n", "namespace wi::renderer { bool IsClustered(const wi::scene::MeshComponent& mesh, const wi::scene::MaterialComponent& material); }\nnamespace wi::scene\n{\n", where)
+    return replace(text, """					if (wi::renderer::IsMeshShaderAllowed() && subsetIndex < mesh.cluster_ranges.size())
+					{
+						subsetGeometry.meshletOffset = mesh.cluster_ranges[subsetIndex].clusterOffset;
+						subsetGeometry.meshletCount = mesh.cluster_ranges[subsetIndex].clusterCount;
+					}
+					else
+					{
+						subsetGeometry.meshletOffset = mesh.meshletCount;
+						subsetGeometry.meshletCount = triangle_count_to_meshlet_count(subset.indexCount / 3u);
+					}
+					mesh.meshletCount += subsetGeometry.meshletCount;
+""", """					if (material != nullptr && wi::renderer::IsClustered(mesh, *material))
+					{
+						subsetGeometry.meshletOffset = subsetGeometry.meshletCount = 0;
+					}
+					else
+					{
+						subsetGeometry.vb_clu = -1;
+						subsetGeometry.meshletOffset = mesh.meshletCount;
+						subsetGeometry.meshletCount = triangle_count_to_meshlet_count(subset.indexCount / 3u);
+						mesh.meshletCount += subsetGeometry.meshletCount;
+					}
+""", where)
+
+
+
+def dense_views(text):
+    """See ChooseClusters in dense_models. Mirrors and pictures inside the picture choose while they draw."""
+    where = "wiRenderPath3D.cpp"
+    text = replace(text, "using namespace wi::enums;\n", "using namespace wi::enums;\nnamespace wi::renderer { void ChooseClusters(const Visibility& vis); }\n", where)
+    return replace(text, "		wi::renderer::UpdateVisibility(visibility_main);\n", "		wi::renderer::UpdateVisibility(visibility_main);\n		wi::renderer::ChooseClusters(visibility_main);\n", where)
+
+
+def dense_models(text):
+    """Draw what has clusters with them, see clusters.cpp. Things with holes, wind in them or points that move stay with their index buffer. The picture and its depth must agree on that, shadows need not.
+    The renderer lets a shader choose the clusters, which costs more for every single thing that is drawn than all the choosing on the processor."""
+    where = "wiRenderer.cpp"
+    text = replace(text, "namespace wi::renderer\n{\n", "#include \"clusters.hpp\"\nnamespace wi::renderer\n{\n", where)
+    text = replace(text, " || renderPass == RENDERPASS_SHADOW || renderPass == RENDERPASS_RAINBLOCKER);\n", " || renderPass == RENDERPASS_SHADOW);\n", where)
+    text = replace(text, "		const bool meshShaderRequested = !tessellatorRequested && mesh_shader && mesh.vb_clu.IsValid() && !wireframe;\n", "", where)
+    text = replace(text, "			const MaterialComponent& material = vis.scene->materials[subset.materialIndex];\n\n			if (skip_planareflection_objects",
+                   "			const MaterialComponent& material = vis.scene->materials[subset.materialIndex];\n			const bool meshShaderRequested = mesh_shader && !(shadowRendering && forceAlphaTestForDithering) && IsClustered(mesh, material);\n\n			if (skip_planareflection_objects", where)
+    a, b = text.index("			ObjectPushConstants push;\n			push.geometryIndex = mesh.geometryOffset + subsetIndex;\n			push.materialIndex = subset.materialIndex;\n			push.instances = instanceBufferDescriptorIndex;"), text.index("			const MeshComponent::BufferView& ibv = provokingIBRequired ? mesh.ib_provoke : mesh.ib;")
+    text = text[:b] + """			if (meshShaderPSO)
+			{
+				const uint32_t part = subsetIndex - first_subset;
+				chosen.clear();
+				for (const Drawn& drawn : batch_objects)
+				{
+					if (own != nullptr)
+					{
+						const uint32_t at = own->places[drawn.object];
+						if (at == ~0u) continue;
+						for (uint32_t i = 0; i < own->parts[at + part].y; ++i)
+							chosen.push_back({ drawn.word, (own->parts[at + part].x + i) | 1u << 31 | (flags & DRAWSCENE_MAINCAMERA && renderPass == RENDERPASS_MAIN ? 1u << 30 : 0u) });
+					}
+					else ara::choose_clusters(mesh, part, pso->desc.rs->cull_mode == CullMode::NONE, vis.scene->matrix_objects[drawn.object], shadow_views != nullptr ? shadow_views[drawn.view] : main_view, drawn.word, chosen);
+				}
+				if (chosen.empty())
+					continue;
+				const GraphicsDevice::GPUAllocation list = device->AllocateGPU(chosen.size() * sizeof(chosen[0]), cmd);
+				std::memcpy(list.data, chosen.data(), chosen.size() * sizeof(chosen[0]));
+				push.instances = device->GetDescriptorIndex(&list.buffer, SubresourceType::SRV);
+				push.geometryIndex = mesh.geometryOffset + part; // clusters are of the finest level
+				device->BindPipelineState(pso, cmd);
+				for (size_t at = 0; at < chosen.size(); at += 65535) // no card has to take more at once
+				{
+					push.instance_offset = uint(list.offset + at * sizeof(chosen[0]));
+					device->PushConstants(&push, sizeof(push), cmd);
+					device->DispatchMesh((uint32_t)std::min<size_t>(65535, chosen.size() - at), 1, 1, cmd);
+				}
+				continue;
+			}
+
+""" + text[b:]
+    for back in ("				", "			"):
+        text = replace(text, back + "if (meshShaderPSO)\n" + back + "{\n" + back + "	device->DispatchMesh((mesh.cluster_ranges[subsetIndex].clusterCount + 31) / 32, instancedBatch.instanceCount, 1, cmd);\n" + back + "}\n" + back + "else\n", "", where, 1)
+    text = replace(text, "!tessellatorRequested && !meshShaderRequested)\n					{\n						// Passes that only need depth", "!tessellatorRequested && (!meshShaderRequested || renderPass == RENDERPASS_MAIN))\n					{\n						// Passes that only need depth", where)
+    text = replace(text, "	} instancedBatch = {};\n", """	} instancedBatch = {};
+
+	struct Drawn { uint32_t object, view, word; };
+	static thread_local std::vector<Drawn> batch_objects; // the objects of this draw, when they have clusters
+	static thread_local std::vector<XMUINT2> chosen;
+	batch_objects.clear();
+	const SeenClusters::View* own = shadow_views == nullptr ? seen.of(vis) : nullptr;
+	const ara::ClusterView main_view = ViewOf(*vis.camera);
+""", where)
+    text = replace(text, "			instancedBatch = {};\n			instancedBatch.meshIndex = meshIndex;\n", "			instancedBatch = {};\n			batch_objects.clear();\n			instancedBatch.meshIndex = meshIndex;\n", where)
+    text = replace(text, "			poi.Create(instanceIndex, camera_index, dither);\n", "			poi.Create(instanceIndex, camera_index, dither);\n			if (mesh_shader && !vis.scene->meshes[meshIndex].cluster_ranges.empty())\n				batch_objects.push_back({ instanceIndex, camera_index, poi.data });\n", where)
+    text = replace(text, "void RenderMeshes(\n	const Visibility& vis,", """static thread_local const ara::ClusterView* shadow_views = nullptr; // while the objects of a shadow pass are drawn
+
+static ara::ClusterView ViewOf(const CameraComponent& camera)
+{
+	ara::ClusterView view;
+	view.eye = camera.Eye;
+	view.forward = camera.At;
+	view.flat = camera.IsOrtho();
+	view.allowed = CLUSTER_LOD_ERROR_THRESHOLD / std::max(1e-6f, std::abs(camera.Projection._22) * 0.5f * camera.height);
+	std::copy(std::begin(camera.frustum.planes), std::end(camera.frustum.planes), view.planes);
+	return view;
+}
+
+// The clusters of the pictures of this frame. They are chosen once for the depth and the colour pass, and later passes find out here what a pixel shows: see seen_clusters in stage.py.
+static struct SeenClusters
+{
+	static constexpr uint32_t room = 1u << 17; // sixteen million triangles
+	static constexpr uint32_t size = room * sizeof(ShaderMeshlet) + room / 8;
+	GPUBuffer written[GraphicsDevice::GetBufferCount()], read; // read: where the card is fast at it
+	std::atomic<uint32_t> count{ 0 };
+	uint64_t frame = ~0ull;
+	struct View
+	{
+		uint64_t frame = ~0ull;
+		wi::vector<uint32_t> objects, places; // those with clusters, and for every object of the scene where its parts begin
+		wi::vector<XMUINT2> parts; // first and count
+	};
+	wi::unordered_map<const Visibility*, View> views; // only changes between frames
+
+	const View* of(const Visibility& vis) const
+	{
+		auto it = views.find(&vis);
+		return it == views.end() || it->second.frame != device->GetFrameCount() ? nullptr : &it->second;
+	}
+} seen;
+
+void ChooseClusters(const Visibility& vis)
+{
+	if (!IsMeshShaderAllowed())
+		return;
+	if (!seen.read.IsValid())
+	{
+		GPUBufferDesc desc;
+		desc.size = SeenClusters::size;
+		desc.bind_flags = BindFlag::SHADER_RESOURCE | BindFlag::UNORDERED_ACCESS;
+		desc.misc_flags = ResourceMiscFlag::BUFFER_RAW;
+		device->CreateBuffer(&desc, nullptr, &seen.read);
+		device->SetName(&seen.read, "seen_clusters");
+		desc.bind_flags = BindFlag::NONE;
+		desc.usage = Usage::UPLOAD;
+		for (auto& buffer : seen.written)
+		{
+			device->CreateBuffer(&desc, nullptr, &buffer);
+			std::memset(buffer.mapped_data, 0, desc.size);
+		}
+	}
+	const uint64_t frame = device->GetFrameCount();
+	if (seen.frame != frame)
+	{
+		seen.frame = frame;
+		seen.count = 0;
+		for (auto it = seen.views.begin(); it != seen.views.end();) it = it->second.frame + 100 < frame ? seen.views.erase(it) : std::next(it);
+	}
+	SeenClusters::View& view = seen.views[&vis];
+	view.frame = frame;
+	view.objects.clear();
+	view.places.assign(vis.scene->objects.GetCount(), ~0u);
+	uint32_t parts = 0;
+	for (uint32_t index : vis.visibleObjects)
+	{
+		const ObjectComponent& object = vis.scene->objects[index];
+		if (object.mesh_index >= vis.scene->meshes.GetCount() || !vis.scene->meshes[object.mesh_index].vb_clu.IsValid())
+			continue;
+		uint32_t first = 0, last = 0;
+		vis.scene->meshes[object.mesh_index].GetLODSubsetRange(0, first, last);
+		view.objects.push_back(index);
+		view.places[index] = parts;
+		parts += last;
+	}
+	view.parts.assign(parts, {});
+	const ara::ClusterView from = ViewOf(*vis.camera);
+	ShaderMeshlet* list = (ShaderMeshlet*)seen.written[device->GetBufferIndex()].mapped_data;
+	wi::jobsystem::context ctx;
+	wi::jobsystem::Dispatch(ctx, (uint32_t)view.objects.size(), 8, [&](wi::jobsystem::JobArgs args) {
+		const uint32_t index = view.objects[args.jobIndex];
+		const ObjectComponent& object = vis.scene->objects[index];
+		const MeshComponent& mesh = vis.scene->meshes[object.mesh_index];
+		uint32_t first = 0, last = 0;
+		mesh.GetLODSubsetRange(0, first, last);
+		for (uint32_t part = 0; part < last; ++part)
+		{
+			const uint32_t look = mesh.subsets[part].materialIndex;
+			if (look >= vis.scene->materials.GetCount() || !IsClustered(mesh, vis.scene->materials[look]))
+				continue;
+			static thread_local std::vector<XMUINT2> chosen;
+			chosen.clear();
+			ara::choose_clusters(mesh, part, mesh.IsDoubleSided() || vis.scene->materials[look].IsDoubleSided(), vis.scene->matrix_objects[index], from, index, chosen);
+			const uint32_t place = seen.count.fetch_add((uint32_t)chosen.size());
+			if (place + chosen.size() > SeenClusters::room)
+				continue;
+			for (size_t i = 0; i < chosen.size(); ++i)
+				list[place + i] = { index, mesh.geometryOffset + part, chosen[i].y << 7u, (look & 0xFFFFFF) | (uint(vis.scene->materials[look].shaderType) << 24u) };
+			view.parts[view.places[index] + part] = { place, (uint32_t)chosen.size() };
+		}
+	});
+	wi::jobsystem::Wait(ctx);
+}
+
+void RenderMeshes(\n	const Visibility& vis,""", where)
+    text = replace(text, "	frameCB.cluster_lod_threshold = CLUSTER_LOD_ERROR_THRESHOLD;\n", "	frameCB.cluster_lod_threshold = (float)device->GetDescriptorIndex(&seen.read, SubresourceType::SRV);\n", where)
+    text = replace(text, "	PushBarrier(GPUBarrier::Memory(&counterBuffer));\n", """	PushBarrier(GPUBarrier::Memory(&counterBuffer));
+	if (seen.read.IsValid() && seen.frame == device->GetFrameCount())
+	{
+		// What was chosen, and no cluster is marked as visible yet
+		const GPUBuffer& written = seen.written[device->GetBufferIndex()];
+		device->Barrier(GPUBarrier::Buffer(&seen.read, ResourceState::SHADER_RESOURCE, ResourceState::COPY_DST), cmd);
+		if (const uint32_t count = std::min(seen.count.load(), SeenClusters::room))
+			device->CopyBuffer(&seen.read, 0, &written, 0, count * sizeof(ShaderMeshlet), cmd);
+		constexpr uint32_t marks = SeenClusters::room * sizeof(ShaderMeshlet);
+		device->CopyBuffer(&seen.read, marks, &written, marks, SeenClusters::size - marks, cmd);
+		device->Barrier(GPUBarrier::Buffer(&seen.read, ResourceState::COPY_DST, ResourceState::SHADER_RESOURCE), cmd);
+	}
+""", where)
+    text = replace(text, "		device->EventBegin(\"UNIFORM\", cmd);\n		device->BindComputeShader(&shaders[binning ? CSTYPE_VISIBILITY_RESOLVE_UNIFORM_BINNING", """		if (seen.read.IsValid())
+		{
+			device->BindUAV(&seen.read, 8, cmd);
+			device->Barrier(GPUBarrier::Buffer(&seen.read, ResourceState::SHADER_RESOURCE_COMPUTE, ResourceState::UNORDERED_ACCESS), cmd);
+			PushBarrier(GPUBarrier::Buffer(&seen.read, ResourceState::UNORDERED_ACCESS, ResourceState::SHADER_RESOURCE_COMPUTE));
+		}
+		else device->BindUAV(&unbind, 8, cmd);
+		device->EventBegin("UNIFORM", cmd);
+		device->BindComputeShader(&shaders[binning ? CSTYPE_VISIBILITY_RESOLVE_UNIFORM_BINNING""", where)
+    text = replace(text, "			RenderMeshes(vis, renderQueue, RENDERPASS_SHADOW, FILTER_OPAQUE, cmd, 0, view_count);\n", """			ara::ClusterView views[arraysize(cb.cameras)];
+			for (uint32_t i = 0; i < view_count; ++i)
+			{
+				const ShaderCamera& camera = cb.cameras[i];
+				const XMFLOAT4X4& m = camera.view_projection;
+				views[i].eye = camera.position;
+				views[i].forward = camera.forward;
+				views[i].flat = m._14 == 0 && m._24 == 0 && m._34 == 0;
+				views[i].allowed = 2 * CLUSTER_LOD_ERROR_THRESHOLD / std::max(1e-6f, std::sqrt(m._12 * m._12 + m._22 * m._22 + m._32 * m._32) * 0.5f * camera.internal_resolution.y); // two texels: the edge of a shadow is softer than that
+				std::copy(std::begin(camera.frustum.planes), std::end(camera.frustum.planes), views[i].planes);
+			}
+			shadow_views = views;
+			RenderMeshes(vis, renderQueue, RENDERPASS_SHADOW, FILTER_OPAQUE, cmd, 0, view_count);
+			shadow_views = nullptr;
+""", where)
+    # The pixel shaders of the depth pass, told that their inputs come from the triangle
+    text = replace(text, "wi::jobsystem::context mesh_shader_ctx;\n", "wi::jobsystem::context mesh_shader_ctx;\nstatic Shader cluster_depth[3];\n", where)
+    text = replace(text, "		wi::jobsystem::Execute(mesh_shader_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::MS, shaders[MSTYPE_OBJECT], \"objectMS.cso\"); });\n",
+                   """		wi::jobsystem::Execute(mesh_shader_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::MS, shaders[MSTYPE_OBJECT], "objectMS.cso"); });
+		wi::jobsystem::Execute(mesh_shader_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::PS, cluster_depth[0], "objectPS_prepass.cso", ShaderModel::SM_6_0, { "ARA_PER_PRIMITIVE" }); });
+		wi::jobsystem::Execute(mesh_shader_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::PS, cluster_depth[1], "objectPS_prepass_alphatest.cso", ShaderModel::SM_6_0, { "ARA_PER_PRIMITIVE" }); });
+		wi::jobsystem::Execute(mesh_shader_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::PS, cluster_depth[2], "objectPS_prepass_depthonly_alphatest.cso", ShaderModel::SM_6_0, { "ARA_PER_PRIMITIVE" }); });
+""", where)
+    for name in ("MSTYPE_SHADOW_ALPHATEST], \"shadowMS_alphatest.cso", "MSTYPE_SHADOW_TRANSPARENT], \"shadowMS_transparent.cso"):
+        text = replace(text, "		wi::jobsystem::Execute(mesh_shader_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::MS, shaders["+name+"\"); });\n", "", where)
+    text = replace(text, "			LoadShader(ShaderStage::AS, shaders[ASTYPE_OBJECT], \"objectAS.cso\");\n", "", where)
+    text = replace(text, "			desc.as = &shaders[ASTYPE_OBJECT];\n", "", where)
+    text = replace(text, "										desc.as = realAS < SHADERTYPE_COUNT ? &shaders[realAS] : nullptr;\n", "", where)
+    text = replace(text, "										desc.ms = realMS < SHADERTYPE_COUNT ? &shaders[realMS] : nullptr;\n", "										desc.ms = realMS < SHADERTYPE_COUNT ? &shaders[realMS] : nullptr;\n										wi::jobsystem::Wait(mesh_shader_ctx);\n", where)
+    text = replace(text, "									Shader* own = nullptr;\n", "									if (mesh_shader && renderPass == RENDERPASS_PREPASS) desc.ps = &cluster_depth[alphatest ? 1 : 0];\n									if (mesh_shader && renderPass == RENDERPASS_PREPASS_DEPTHONLY && alphatest) desc.ps = &cluster_depth[2];\n									Shader* own = nullptr;\n", where)
+    return replace(text, "bool SurfaceKeeps(int id) {", """bool IsClustered(const MeshComponent& mesh, const MaterialComponent& material)
+{
+	return MESH_SHADER_ALLOWED && mesh.vb_clu.IsValid() && !mesh.so_pos.IsValid() && mesh.GetTessellationFactor() <= 0 && material.GetFilterMask() == FILTER_OPAQUE && material.GetBlendMode() == BLENDMODE_OPAQUE
+		&& !material.IsAlphaTestEnabled() && !material.IsUsingWind() && !material.IsCoplanarBlending() && material.customShaderID < 0
+		&& !(material.userdata.x > 0 && material.userdata.x <= surface_functions.size() && surface_functions[material.userdata.x - 1].moves);
+}
+bool SurfaceKeeps(int id) {""", where)
+
+
+patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
+           "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card),
+           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, surroundings, kept_light, dense_views),
+           "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, thin_things, dense_models),
+           "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
 
 
 def run(sdk, out):

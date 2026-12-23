@@ -73,6 +73,7 @@ Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with
 - **Places.** Lands with erosion, rivers, lakes, an ocean, roads, forests and meadows up to the horizon, weather that wets and snows things in, day and night, scanned surfaces, and thirty materials that need no textures.
 - **Buildings.** Houses from a floor plan in a few lines: rooms, doors that open for players and walkers, windows, lamps, signs, and light that comes in through the glass and stays out of closed rooms.
 - **Light.** Bounced light without baking that follows a switch within half a second, shadows that soften with distance, reflections, volumetric fog and clouds, rays on cards that have them, a look for each place.
+- **Detail.** Scans with millions of triangles go in as they are. Every part of them is drawn just as fine as can be seen, so a thousand such statues in one picture are no problem.
 - **Digging.** Any land can be dug and filled, by a player or by a shell, down to caves with ore. Asteroids and small planets too, and worlds of blocks.
 - **People and animals.** Figures of many trades with a shared set of movements, movement graphs, feet on the ground, hands on things, faces that speak, capes and tails that swing, ragdolls that get up again.
 - **Minds.** Enemies and companions that see, hear, remember, take turns and flank, described in a few lines, and sword fights with parries and weight.

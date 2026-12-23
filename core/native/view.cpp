@@ -230,6 +230,9 @@ ARA int ara_init(const AraInit* init) {
     wi::renderer::SetShaderPath(shaders+"/spirv/");
 
     wi::jobsystem::Initialize(~0u);
+    auto* clusters=getenv("ARA_CLUSTERS"); // 0 to compare, or when a driver has them wrong
+    const bool made=wi::helper::FileExists(shaders+"/shaders/objectHF.hlsli") || wi::helper::FileExists(shaders+"/spirv/objectMS.cso"); // a game packed on a computer whose card cannot draw them lacks the shaders
+    wi::renderer::SetMeshShaderAllowed(made && (!clusters || std::strcmp(clusters,"0")));
     wi::physics::SetEnabled(false);
     {
         wi::jobsystem::context work;
@@ -1022,7 +1025,22 @@ ARA int ara_capture_buffer(const char* name,const char* path) {
     else if (n=="reflections") t=&view->rtSSR;
     if (!t || !t->IsValid()) {fail("No such buffer in this frame: "+n);return 0;}
     device->WaitForGPU();
-    return wi::helper::saveTextureToFile(*t,path)?1:0;
+    if (n!="velocity") return wi::helper::saveTextureToFile(*t,path)?1:0;
+    // Grey is still. Red is movement to the right and green downwards, 8 steps of 255 for each pixel.
+    wi::vector<uint8_t> data;
+    if (!wi::helper::saveTextureToMemory(*t,data)) return 0;
+    auto* half=reinterpret_cast<const XMHALF2*>(data.data());
+    std::vector<uint8_t> picture(size_t(t->desc.width)*t->desc.height*4);
+    for (size_t i=0;i<picture.size()/4;++i) {
+        XMFLOAT2 v;XMStoreFloat2(&v,XMLoadHalf2(&half[i]));
+        const float step[2]={-v.x*float(t->desc.width)*8+128,-v.y*float(t->desc.height)*8+128};
+        for (int c=0;c<4;++c) picture[i*4+size_t(c)]=c<2?uint8_t(std::clamp(step[c],0.f,255.f)):c==2?128:255;
+    }
+    wi::vector<uint8_t> file;
+    gpu::TextureDesc desc;
+    desc.width=t->desc.width;desc.height=t->desc.height;desc.format=gpu::Format::R8G8B8A8_UNORM;
+    data.assign(picture.begin(),picture.end());
+    return wi::helper::saveTextureToMemoryFile(data,desc,"PNG",file) && wi::helper::FileWrite(path,file.data(),file.size())?1:0;
 }
 
 ARA int ara_flaws(int* x,int* y) {

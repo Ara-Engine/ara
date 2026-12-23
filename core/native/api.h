@@ -174,7 +174,7 @@ ARA void ara_material_get(uint64_t material,AraMaterial* out);
 struct AraMeshPart {int first,count; uint64_t material;};
 struct AraMeshData {
     int vertices,indices,parts,levels; // parts of all levels in order, the most detailed first
-    uint32_t flags;         // 1 dynamic, 2 double sided shadow, 4 generate levels of detail, 8 cluster detail, 16 keep exact positions, 32 keep the border at every level
+    uint32_t flags;         // 1 dynamic, 2 double sided shadow, 4 generate levels of detail, 16 keep exact positions, 32 keep the border at every level
     const vec3* position;
     const vec3* normal;     // optional, smooth normals are computed when null
     const vec4* tangent;    // optional
@@ -412,7 +412,7 @@ ARA void ara_breaks(const uint32_t* text,int count,uint8_t* out);
 struct AraModelInfo {int nodes,meshes,materials,clips,bones,triangles; AraBounds bounds;};
 struct AraNode {int parent,mesh,skinned; vec3 position; quat rotation; vec3 scale;};
 // Reading a file runs on any thread, adding the result to the scene runs on the main thread.
-ARA int ara_model_parse(const char* path,float scale,uint32_t flags); // <0 on failure. 1 generate detail levels, 2 cluster detail, 4 keep full textures, 8 no textures and no clips, 16 clips after all
+ARA int ara_model_parse(const char* path,float scale,uint32_t flags); // <0 on failure. 1 generate detail levels, 4 keep full textures, 8 no textures and no clips, 16 clips after all
 ARA int ara_model_picture(const char* path,int side,uint8_t* rgba); // a small lit picture, for file browsers; safe on any thread
 ARA int ara_model_commit(int model); // 1 when it is ready to use
 ARA int ara_model_scaled(int model,float scale); // the same model at another size. Shares meshes and materials

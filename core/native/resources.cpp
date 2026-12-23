@@ -263,7 +263,7 @@ void flush_meshes() {
     }
 }
 
-// ---- detail levels kept on disk, because working them out takes seconds. One file: a table, then the packed levels.
+// ---- detail levels and clusters kept on disk, because working them out takes seconds. One file: a table, then the packed blocks.
 struct KeptLevels {uint64_t key,offset; uint32_t size:31,large:1,day:31,read:1;};
 static struct {
     std::string path[2];                              // what came with the game, and what this computer made
@@ -274,7 +274,7 @@ static struct {
     bool starting=false,write=false;
 } kept;
 static uint32_t today() {return uint32_t(std::chrono::duration_cast<std::chrono::hours>(std::chrono::system_clock::now().time_since_epoch()).count()/24);}
-static uint64_t mix(uint64_t h,const void* data,size_t size) {
+uint64_t mix(uint64_t h,const void* data,size_t size) {
     auto* p=(const uint8_t*)data;
     for (uint64_t v;size;) {
         size_t n=std::min<size_t>(8,size);
@@ -283,7 +283,7 @@ static uint64_t mix(uint64_t h,const void* data,size_t size) {
     }
     return h;
 }
-static uint64_t levels_key(const MeshComponent& mesh,bool keep_border) {
+uint64_t levels_key(const MeshComponent& mesh,bool keep_border) {
     uint64_t h=mix(1,&keep_border,1); // the 1 counts up when build_lods itself changes
     h=mix(h,mesh.vertex_positions.data(),mesh.vertex_positions.size()*sizeof(XMFLOAT3));
     h=mix(h,mesh.vertex_normals.data(),mesh.vertex_normals.size()*sizeof(XMFLOAT3));
@@ -292,22 +292,32 @@ static uint64_t levels_key(const MeshComponent& mesh,bool keep_border) {
     for (auto& s:mesh.subsets) {uint32_t part[2]={s.indexOffset,s.indexCount};h=mix(h,part,8);}
     return h;
 }
+// Small meshes only while a game starts, and only until a start that does not need them: tiles of a land that is being shaped would pile up.
+bool worth_keeping(size_t indices) {return !kept.path[1].empty() && (indices>=30000 || kept.starting);}
+bool take_kept(uint64_t key,std::vector<uint32_t>& block) {
+    std::scoped_lock hold(kept.lock);
+    auto it=kept.table.find(key);
+    if (it==kept.table.end()) return false;
+    auto& [from,e]=it->second;
+    block.resize((e.size+3)/4);
+    auto& f=kept.file[from];
+    f.clear();f.seekg(std::streamoff(e.offset));
+    if (e.size<16 || !f.read((char*)block.data(),e.size)) return false;
+    e.read=1;
+    if (from==1 && e.day+7<today()) kept.write=true; // what nothing reads for a month goes, so note now and then that it is read
+    e.day=today();
+    return true;
+}
+// The fourth number of every block is how many indices the mesh itself has.
+void add_kept(uint64_t key,std::vector<uint32_t> block) {
+    std::scoped_lock hold(kept.lock);
+    kept.fresh.emplace(key,std::move(block));
+    kept.write=true;
+}
 // A block is: count of subsets, count of indices, size of the packed indices, indices of the mesh itself, where each subset starts and how long it is, the packed indices.
 static bool read_levels(MeshComponent& mesh,uint64_t key) {
     std::vector<uint32_t> block;
-    {
-        std::scoped_lock hold(kept.lock);
-        auto it=kept.table.find(key);
-        if (it==kept.table.end()) return false;
-        auto& [from,e]=it->second;
-        block.resize((e.size+3)/4);
-        auto& f=kept.file[from];
-        f.clear();f.seekg(std::streamoff(e.offset));
-        if (e.size<16 || !f.read((char*)block.data(),e.size)) return false;
-        e.read=1;
-        if (from==1 && e.day+7<today()) kept.write=true; // what nothing reads for a month goes, so note now and then that it is read
-        e.day=today();
-    }
+    if (!take_kept(key,block)) return false;
     size_t subsets=block[0],indices=block[1],packed=block[2],head=4+subsets*2;
     if (head+(packed+3)/4>block.size() || indices>1u<<30) return false;
     std::vector<uint32_t> index(indices);
@@ -333,9 +343,7 @@ static void add_levels(const MeshComponent& mesh,size_t indices,uint64_t key) {
         block.resize(head+(size+3)/4);
         std::memcpy(block.data()+head,packed.data(),size);
     }
-    std::scoped_lock hold(kept.lock);
-    kept.fresh.emplace(key,std::move(block));
-    kept.write=true;
+    add_kept(key,std::move(block));
 }
 static void open_kept(int which) {
     auto& f=kept.file[which];
@@ -390,8 +398,9 @@ static void save_kept() {
 void build_lods(MeshComponent& mesh,bool keep_border) {
     size_t total=mesh.indices.size();
     if (total<1500 || mesh.subsets_per_lod) return;
-    // Small meshes only while a game starts, and only until a start that does not need them: tiles of a land that is being shaped would pile up.
-    const bool keep=!kept.path[1].empty() && (total>=30000 || kept.starting);
+    // From ten thousand triangles on, clusters cost no more than the levels, and soon much less. See clusters.cpp.
+    if (total>=30000 && !keep_border && !mesh.IsDynamic() && mesh.vertex_boneindices.empty() && wi::renderer::IsMeshShaderAllowed()) mesh.SetClusterLODEnabled(true);
+    const bool keep=worth_keeping(total);
     const uint64_t key=keep?levels_key(mesh,keep_border):0;
     if (keep && read_levels(mesh,key)) return;
     auto base=mesh.subsets;
@@ -492,7 +501,6 @@ static MeshComponent make_mesh(const AraMeshData& d) {
     mesh.SetDoubleSidedShadow(d.flags&2);
     mesh.SetQuantizedPositionsDisabled(d.flags&16);
     if (d.flags&4) build_lods(mesh,d.flags&32);
-    if ((d.flags&8) && wi::renderer::IsMeshShaderAllowed()) mesh.SetClusterLODEnabled(true);
     mesh.CreateRenderData();
     return mesh;
 }

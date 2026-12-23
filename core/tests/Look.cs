@@ -60,4 +60,22 @@ static class LookTests
         scout.Node.Position = new(-20, 0, 0); App.Simulate(.6f); Check.That(foe.Hidden && !camp.Hidden, "Afterwards the camp stays on view and the foe does not"); Check.That(fog.Knows(new(20, 0, 0)) && !fog.Sees(new(20, 0, 0)), "The place is known, but out of sight");
         fog.Lifted = true; App.Simulate(.6f); Check.That(!foe.Hidden, "Without the fog everybody is seen"); fog.Lifted = false; fog.Memory = new byte[kept.Length]; Check.That(!fog.Knows(new(20, 0, 0)), "Forgotten"); fog.Memory = kept; Check.That(fog.Knows(new(20, 0, 0)), "And known again from a saved game");
     }
+    [Test] static void DenseThingsLookTheSameHoweverTheyAreDrawn()
+    {
+        // From ten thousand triangles on a mesh is drawn as clusters, unless it is Dynamic
+        uint[] Picture(bool plain, int seats)
+        {
+            World.Clear(); World.Picture = new() { AutoExposure = false }; World.Sun(150, 40); World.Ground(60, Surfaces.Concrete()); var paint = new Material("#b0503a", .5f);
+            Mesh Stone(int parts) { var b = new MeshBuilder { Dynamic = plain }; for (int i = 0; i < parts; ++i) b.Part(i == 0 ? paint : new Material("#3a70b0", .3f)).Rock(new(0, 1 + i, 0), 1 - i * .4f, 3 + i, .5f, 128); return b.Create(); }
+            void Put(Vector3 at, Vector3 scale, float fade = 0, int parts = 1) { var n = World.Spawn("Stone", at); n.LocalScale = scale; n.Add<MeshView>(s => { s.Mesh = Stone(parts); s.Fade = fade; }); }
+            Put(new(-3.2f, 0, 0), new(1)); Put(new(-1, 0, 0), new(-1, 1, 1)); Put(new(1.2f, 0, 0), new(1), .5f); Put(new(3.4f, 0, 0), new(1, .6f, 1), 0, 2); Put(new(6, 0, 40), new(1)); World.Spawn<Mirror>(new(0, 2.6f, 3), m => { m.Size = new(7, 2); m.Node.LookAt(new(0, 2.2f, -5)); });
+            Seats.Count = seats; for (int i = 0; i < seats; ++i) { var n = World.Spawn("Eye", new(i * 1.5f, 2, -6)); n.Seat = seats > 1 ? i + 1 : 0; n.LookAt(new(0, 1.2f, 0)); n.Add<Camera>(); }
+            App.Simulate(1, true); var p = App.Pixels(out _, out _).ToArray(); Seats.Count = 1; World.Picture = new(); return p;
+        }
+        foreach (int seats in new[] { 1, 2 })
+        {
+            var a = Picture(true, seats); var b = Picture(false, seats); int off = 0; for (int i = 0; i < a.Length; ++i) if (Math.Abs((int)(a[i] >> 8 & 255) - (int)(b[i] >> 8 & 255)) > 20) ++off;
+            Check.That(off < a.Length / 200, $"For {seats} people {100f * off / a.Length:0.00} % of the picture differs");
+        }
+    }
 }

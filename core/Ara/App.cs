@@ -601,7 +601,7 @@ public static unsafe class App
             if (options.Buffer is { } buffer)
             {
                 var other = Path.ChangeExtension(path, null) + "-" + buffer + (buffer == "hdr" ? ".dds" : ".png") /* the light itself goes far above the white of a .png */; int only = Array.IndexOf(Alone, buffer);
-                if (only < 0) Native.ara_capture_buffer(buffer, other);
+                if (only < 0) { if (Native.ara_capture_buffer(buffer, other) == 0) { Log.Error($"No picture of {buffer}: this frame has none, or there is no such buffer. Known: {string.Join(", ", Alone.Where(n => n != ""))}, hdr, depth, ao, velocity, gi, shadow, reflections"); return 1; } }
                 else { Native.ara_look(only); for (int k = 0; k < 12; ++k) World.Hold(dt); Save(other); Native.ara_look(0); for (int k = 0; k < 12; ++k) World.Hold(dt); }
             }
             Log.Info($"Saved {path} at {Time.Now:0.00} s{(Script - Time.Now > .1 ? $" of the game, {Script:0.00} s after it began: it was paused or slowed down" : "")}");
@@ -833,12 +833,13 @@ static class Shaders
         if (!File.Exists(first)) { Put(cache); return; } // whoever works on the engine has none yet
         static string Read(string file) { try { return File.ReadAllText(file); } catch (IOException) { return ""; } }
         static string Mark(params IEnumerable<byte[]> parts) { using var h = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256); foreach (var p in parts) { h.AppendData(BitConverter.GetBytes(p.Length)); h.AppendData(p); } return Convert.ToHexStringLower(h.GetHashAndReset())[..16]; }
-        string from = Mark(File.ReadAllBytes(first), File.ReadAllBytes(Path.Combine(engine, "shaders", Table))), want = $"{from} {Mark([System.Text.Encoding.UTF8.GetBytes(table), .. texts.SelectMany(t => new[] { System.Text.Encoding.UTF8.GetBytes(t.Key), t.Value })])}", have = Read(note);
+        var sources = new DirectoryInfo(Path.Combine(engine, "shaders")).GetFiles("*.hlsl*").OrderBy(f => f.Name, StringComparer.Ordinal).ToArray(); var newest = sources.Max(f => f.LastWriteTimeUtc);
+        string from = Mark(File.ReadAllBytes(first), File.ReadAllBytes(Path.Combine(engine, "shaders", Table)), System.Text.Encoding.UTF8.GetBytes(string.Join('\n', sources.Select(f => $"{f.Name} {f.Length} {f.LastWriteTimeUtc.Ticks}")))), want = $"{from} {Mark([System.Text.Encoding.UTF8.GetBytes(table), .. texts.SelectMany(t => new[] { System.Text.Encoding.UTF8.GetBytes(t.Key), t.Value })])}", have = Read(note);
         void Take(string folder, string mark)
         {
             Write(Path.Combine(cache, "shaders", Table), File.ReadAllBytes(Path.Combine(folder, "shaders", Table)));
             if (Path.Combine(folder, "shaders", "rays") is var kept && Directory.Exists(kept)) foreach (var f in Directory.GetFiles(kept)) Write(Path.Combine(cache, "shaders", "rays", Path.GetFileName(f)), File.ReadAllBytes(f));
-            foreach (var name in seen) foreach (var end in (string[])[".wishadermeta", ".cso"]) if (Path.Combine(folder, "spirv", name + end) is var f && File.Exists(f)) Replace(f, Path.Combine(cache, "spirv", name + end), DateTime.UtcNow);
+            foreach (var name in seen) foreach (var end in (string[])[".wishadermeta", ".cso"]) if (Path.Combine(folder, "spirv", name + end) is var f && File.Exists(f) && (folder != engine || File.GetLastWriteTimeUtc(f) >= newest) /* else the engine has not compiled its own yet */) Replace(f, Path.Combine(cache, "spirv", name + end), DateTime.UtcNow);
             File.WriteAllText(note, have = mark);
         }
         bool Finish() { if (Read(done) is not { Length: > 0 } made || made == have || !made.StartsWith(from)) return false; Take(next, made); return true; }

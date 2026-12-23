@@ -77,6 +77,12 @@ void face(uint64_t object,const XMFLOAT4X4& world); // call when an object moved
 void queue_mesh(Entity entity,wi::scene::MeshComponent&& mesh,bool replace);
 void build_lods(wi::scene::MeshComponent& mesh,bool keep_border=false);
 std::vector<uint32_t> coarse_first(wi::scene::MeshComponent& mesh);
+// See resources.cpp: what takes long to work out for a mesh is kept on disk.
+uint64_t mix(uint64_t h,const void* data,size_t size);
+uint64_t levels_key(const wi::scene::MeshComponent& mesh,bool keep_border);
+bool worth_keeping(size_t indices);
+bool take_kept(uint64_t key,std::vector<uint32_t>& block);
+void add_kept(uint64_t key,std::vector<uint32_t> block);
 
 // ---- view.cpp
 extern wi::scene::Scene* scene;

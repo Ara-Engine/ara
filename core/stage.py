@@ -881,14 +881,79 @@ def open_fog(text):
 """, "fogHF")
 
 
-patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_first("objectHF", "	TiledLighting(surface, lighting, flat_tile_index, camera);\n", "ScreenCoord")(object_shader(t)),
+def depth_of_clusters(text):
+    """Dense models come as clusters, see objectHF_mesh_shading.hlsli. In the depth pass the number of a triangle belongs to the triangle and not to its corners, and Vulkan wants the
+    pixel shader to say so as well: PerPrimitiveEXT, which the compiler has no word for. Such inputs come after those of the corners. In the colour pass all of it comes from the corners."""
+    a = "#ifndef OBJECTSHADER_COMPILE_MS // Per-primitive params are handled separately by mesh shader\n#if defined(OBJECTSHADER_USE_INSTANCEINDEX)"
+    text = replace(text, a, "#if !defined(ARA_PER_PRIMITIVE) && (!defined(OBJECTSHADER_COMPILE_MS) || defined(OBJECTSHADER_LAYOUT_COMMON)) // Per-primitive params are handled separately by mesh shader\n#if defined(OBJECTSHADER_USE_INSTANCEINDEX)", "objectHF")
+    text = replace(text, "#endif // OBJECTSHADER_USE_UVSETS\n\n#ifdef OBJECTSHADER_USE_TANGENT\n	float4 tan : TANGENT;", """#endif // OBJECTSHADER_USE_UVSETS
+
+#ifdef ARA_PER_PRIMITIVE
+	[[vk::ext_decorate(5271)]] uint poi : INSTANCEPOINTER;
+	[[vk::ext_decorate(5271)]] uint primitiveID : PRIMITIVEID;
+#endif
+
+#ifdef OBJECTSHADER_USE_TANGENT
+	float4 tan : TANGENT;""", "objectHF")
+    text = replace(text, "#ifndef OBJECTSHADER_COMPILE_MS\n\n#if defined(OBJECTSHADER_USE_INSTANCEINDEX) || defined(OBJECTSHADER_USE_DITHERING) || defined(OBJECTSHADER_USE_CAMERAINDEX)\n	Out.poi = input.GetInstancePointer().data;\n#endif // OBJECTSHADER_USE_INSTANCEINDEX || OBJECTSHADER_USE_DITHERING || OBJECTSHADER_USE_CAMERAINDEX\n",
+        "#if defined(OBJECTSHADER_COMPILE_MS) && defined(OBJECTSHADER_LAYOUT_COMMON)\n	Out.poi = input.GetInstancePointer().data;\n#endif\n#ifndef OBJECTSHADER_COMPILE_MS\n\n#if defined(OBJECTSHADER_USE_INSTANCEINDEX) || defined(OBJECTSHADER_USE_DITHERING) || defined(OBJECTSHADER_USE_CAMERAINDEX)\n	Out.poi = input.GetInstancePointer().data;\n#endif // OBJECTSHADER_USE_INSTANCEINDEX || OBJECTSHADER_USE_DITHERING || OBJECTSHADER_USE_CAMERAINDEX\n", "objectHF")
+    return replace(text, "#ifdef EARLY_DEPTH_STENCIL\n[earlydepthstencil]", "#ifdef ARA_PER_PRIMITIVE\n[[vk::ext_extension(\"SPV_EXT_mesh_shader\")]] [[vk::ext_capability(5283)]]\n#endif\n#ifdef EARLY_DEPTH_STENCIL\n[earlydepthstencil]", "objectHF")
+
+
+def groups_of_the_rest(text):
+    """What is drawn as clusters has a list of its own, see seen_clusters. These are the groups of everything else, and they are always counted along the index buffer."""
+    a, b = text.index("			if (mesh.vb_clu < 0"), text.index("			uint meshletIndex = globalMeshletOffset")
+    return text[:a] + "			meshlet.primitiveOffset = j * MESHLET_TRIANGLE_COUNT;\n\n" + text[b:]
+
+
+def seen_clusters(text):
+    """A pixel knows its triangle by a group and a number in it. The groups from ARA_CLUSTERS on are the clusters the depth pass has drawn, in the list dense_models in renderer.py keeps for each picture."""
+    return replace(text, "#define load_meshlet(meshletIndex) (bindless_structured_meshlet[descriptor_index(GetFrame().meshletbuffer)][meshletIndex])\n", """static const uint ARA_CLUSTERS = 1u << 24;
+inline ShaderMeshlet load_meshlet(uint index)
+{
+	[branch]
+	if (index >= ARA_CLUSTERS)
+	{
+		ShaderMeshlet drawn = bindless_buffers[descriptor_index(int(GetFrame().cluster_lod_threshold))].Load<ShaderMeshlet>((index - ARA_CLUSTERS) * 16); // the field has no other use here
+		drawn.instanceIndex &= 0xFFFFFF;
+		return drawn;
+	}
+	return bindless_structured_meshlet[descriptor_index(GetFrame().meshletbuffer)][index];
+}
+static const uint ARA_CLUSTER_ROOM = 1u << 17; // SeenClusters::room. Behind the list there is a bit for each: whether any pixel shows it
+inline bool AraSeen(uint place)
+{
+	return bindless_buffers[descriptor_index(int(GetFrame().cluster_lod_threshold))].Load(ARA_CLUSTER_ROOM * 16 + (place >> 5) * 4) >> (place & 31) & 1;
+}
+""", "globals")
+
+
+def mark_clusters(text):
+    """While the depth of every pixel is read back from its triangle, note which clusters show, see AraSeen."""
+    text = replace(text, "RWTexture2D<float> output_depth_mip4 : register(u7);\n", "RWTexture2D<float> output_depth_mip4 : register(u7);\nRWByteAddressBuffer ara_clusters : register(u8);\n", "visibility_resolveCS")
+    return replace(text, "		prim.unpack(primitiveID);\n", """		prim.unpack(primitiveID);
+
+		const uint ara_place = (primitiveID & 0x1FFFFFF) - 1 - ARA_CLUSTERS;
+#ifdef PRIMITIVEID_UNIFORM
+		if (ara_place < ARA_CLUSTER_ROOM && groupIndex == 0)
+#else
+		if (ara_place < ARA_CLUSTER_ROOM)
+#endif
+		{
+			const uint at = ARA_CLUSTER_ROOM * 16 + (ara_place >> 5) * 4, bit = 1u << (ara_place & 31);
+			if (!(ara_clusters.Load(at) & bit)) ara_clusters.InterlockedOr(at, bit);
+		}
+""", "visibility_resolveCS")
+
+
+patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_first("objectHF", "	TiledLighting(surface, lighting, flat_tile_index, camera);\n", "ScreenCoord")(depth_of_clusters(object_shader(t))), "meshlet_prepareCS.hlsl": groups_of_the_rest, "visibility_resolveCS.hlsl": mark_clusters,
            "visibility_shadeCS.hlsl": traced_first("visibility_shadeCS", "	TiledLighting(surface, lighting, entity_flat_tile_index, camera);\n", "surface.screenUV"), "surfaceHF.hlsli": ray_surface, "skyHF.hlsli": sky,
            "rtdiffuseCS.hlsl": emission_once, "ShaderInterop_DDGI.h": probe_shells, "ddgi_rayallocationCS.hlsl": probe_pace, "ddgi_raytraceCS.hlsl": lambda t: open_probes(probe_rays(t)), "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
            "emittedparticle_emitCS.hlsl": emit, "emittedparticle_simulateCS.hlsl": simulate, "emittedparticleHF.hlsli": haze_input, "emittedparticleVS_shadow.hlsl": ball_shadow, "emittedparticlePS_shadow.hlsl": ball_depth,
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
            "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: shown("tonemap")(film(dithering(t))), "volumetricCloud_reprojectCS.hlsl": clouds,
-           "fogHF.hlsli": lambda t: shown("fogHF")(open_fog(fog(t))), "lightingHF.hlsli": lambda t: shown("lightingHF")(soft_lamps(open_sky(lamp_size(mirrored_once(panel_power(far_lights(glow_in_gas(sky_light(panel_shadow(sun_shadow(t))))))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: open_bounce(figure_shade(t)), "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: probe_edge(sky_detail(emission_once(t)))}
+           "fogHF.hlsli": lambda t: shown("fogHF")(open_fog(fog(t))), "lightingHF.hlsli": lambda t: shown("lightingHF")(soft_lamps(open_sky(lamp_size(mirrored_once(panel_power(far_lights(glow_in_gas(sky_light(panel_shadow(sun_shadow(t))))))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: open_bounce(figure_shade(t)), "globals.hlsli": lambda t: seen_clusters(mirrored(t)), "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: probe_edge(sky_detail(emission_once(t)))}
 for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "rtdiffuseCS", "raytraceCS", "raytraceCS_rtapi",
              "renderlightmapPS", "renderlightmapPS_rtapi"):
     patches[name+".hlsl"] = (lambda first: lambda text: every_surface(first(text) if first else text))(patches.get(name+".hlsl"))
