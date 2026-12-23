@@ -22,7 +22,7 @@ static class Kit
     }));
     /// <summary>A stake with a hook. The lantern hangs at the origin.</summary>
     public static readonly Lazy<Mesh> Stake = new(() => Mesh.Build(b => { b.Part(Ash).Tube([new(-.16f, -1.15f, 0), new(-.165f, -.4f, .005f), new(-.155f, .28f, 0)], i => .026f - i * .004f, 9); b.Part(Rust).Tube([new(-.155f, .22f, 0), new(-.1f, .25f, 0), new(-.03f, .25f, 0), new(0, .21f, 0)], _ => .007f, 7); }));
-    static readonly Material Hot = new(new Color(.10f, .03f, .01f), .5f) { Glow = new(1, .33f, .07f), GlowPower = 13 };
+    static readonly Material Hot = new(new Color(.035f, .03f, .03f), .8f) { Glow = new(1, .36f, .05f), GlowPower = 7, GlowMap = Texture.Paint(256, 256, (u, v) => { float n = Noise.Fbm(u * 7, v * 7, 4) * .5f + .5f, seam = 1 - MathF.Abs(Noise.Fbm(u * 5 + 9, v * 5, 3)) * 5; float heat = Maths.Clamp01(MathF.Max(seam, n * 1.6f - .7f)); return new Color(1, .55f + .45f * heat, .4f) * (.12f + .88f * heat * heat); }) };
     public static readonly Lazy<Mesh> Ember = new(() => Mesh.Build(b => { b.Part(Hot).Rock(default, .27f, 5, .75f, 12); b.Rock(new(.16f, -.08f, .05f), .12f, 8, .8f, 8).Rock(new(-.13f, -.1f, -.1f), .1f, 9, .8f, 8); }));
     /// <summary>A crust of ice for the edges of the view.</summary>
     public static Texture Frost => field ??= Texture.Paint(960, 540, (u, v) =>
@@ -60,9 +60,9 @@ sealed class Ember : Component
     public static readonly List<Ember> All = []; public int Number; Light light = null!; MeshView view = null!;
     public override void Start()
     {
-        All.Add(this); Node.Name = "Ember"; view = Node.Spawn("Coal").Add<MeshView>(v => v.Mesh = Kit.Ember.Value); light = Node.Spawn("Glow", new(0, .5f, 0)).Add<Light>(l => { l.Color = new(1, .56f, .3f); l.Power = 14; l.Range = 9; l.Radius = .2f; l.Shadows = true; });
+        All.Add(this); Node.Name = "Ember"; view = Node.Spawn("Coal").Add<MeshView>(v => v.Mesh = Kit.Ember.Value); light = Node.Spawn("Glow", new(0, 1.3f, 0)).Add<Light>(l => { l.Color = new(1, .56f, .3f); l.Power = 14; l.Range = 9; l.Radius = .2f; l.Shadows = true; });
         Node.Add<SoundSource>(s => { s.Sound = Sound.Load("engine/sounds/hum.ogg"); s.Gain = .5f; s.Pitch = .8f + Number * .09f; s.Range = 26; s.Near = 1.5f; });
     }
     public override void Stop() => All.Remove(this);
-    public override void Frame() { float beat = .5f + .5f * MathF.Sin((float)Time.Now * 2.1f + Number); light.Power = 9 + 9 * beat; view.Glow = Color.White * (.7f + .5f * beat); view.Node.LocalRotation = Maths.Yaw((float)Time.Now * 9); }
+    public override void Frame() { float beat = .5f + .5f * MathF.Sin((float)Time.Now * 2.1f + Number); light.Power = 7 + 6 * beat; view.Glow = Color.White * (.7f + .5f * beat); view.Node.LocalRotation = Maths.Yaw((float)Time.Now * 9); }
 }
