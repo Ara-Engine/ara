@@ -552,7 +552,7 @@ public static unsafe class App
                 if (now - report > 1) { var s = Stats; Log.Info($"{frames / (now - report):0} fps  longest {longest:0} ms  cpu {s.Cpu:0.0} ms  gpu {s.Gpu:0.0} ms  {s.Objects} objects"); report = now; frames = 0; longest = 0; }
             }
             Shaders.Watch(); Ara.Language.Watch();
-            if (Width < 8 || Input.Focused == false && !Editing) Thread.Sleep(5);
+            if (Width < 8 || !Input.Focused && !Recording.On && tool == null) Thread.Sleep(Math.Clamp(33 - (int)((clock.Elapsed.TotalSeconds - now) * 1000), 5, 33)); // behind other windows 30 pictures a second are plenty: the card belongs to whatever is in front
         }
         return 0;
     }
