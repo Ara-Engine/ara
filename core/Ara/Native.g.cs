@@ -829,6 +829,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern int ara_ray_tracing();
     [DllImport(Library)] public static extern ulong ara_pick(Vector3 origin, Vector3 direction, float distance, Vector3* point, Vector3* normal, float* hit);
     [DllImport(Library)] public static extern void ara_highlight(ulong* objects, int count);
+    [DllImport(Library)] public static extern void ara_look(int what);
     [DllImport(Library)] public static extern void ara_wireframe(int on);
     [DllImport(Library)] public static extern void ara_grade(uint* cube, int side);
     [DllImport(Library)] public static extern int ara_image([MarshalAs(UnmanagedType.LPUTF8Str)] string path, byte* rgba, int* width, int* height);
@@ -839,6 +840,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern uint ara_font_load([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
     [DllImport(Library)] public static extern int ara_glyph(uint font, float size, uint codepoint, int phase, AraGlyph* @out);
     [DllImport(Library)] public static extern int ara_font_has(uint font, uint codepoint);
+    [DllImport(Library)] public static extern int ara_letter_shape(uint font, uint codepoint, Vector3* @out, int capacity);
     [DllImport(Library)] public static extern void ara_font_metrics(uint font, float size, float* ascent, float* descent, float* line);
     [DllImport(Library)] public static extern float ara_kerning(uint font, float size, uint left, uint right);
     [DllImport(Library)] public static extern int ara_shape(uint* text, int count, uint* fonts, float size, int direction, uint language, AraLetter* @out, int capacity, int* right);

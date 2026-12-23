@@ -77,3 +77,6 @@ W = W
 NW = NW
 {0:0} m = {0:0} m
 {0:0.0} km = {0:0.0} km
+Open door = Deur openen
+Close door = Deur sluiten
+Use = Gebruiken

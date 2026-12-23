@@ -132,7 +132,7 @@ void main(uint3 id : SV_DispatchThreadID)
 			cover += layer; middle += layer_at * layer; weight += layer;
 		}
 	}
-	cover *= 1.5;
+	cover *= 1.5 * sqrt(min(1, 8.5 * shutter / streak)); // a drop that smears over more of the picture hides less of each part of it
 
 	// Drops bursting on whatever faces up nearby
 	float burst = 0;

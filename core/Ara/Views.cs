@@ -234,7 +234,7 @@ public sealed unsafe class Light : Component
         if (++turn < 12 || !Camera.Seeing) return;
         turn = 0; bool any = World.Picture.Shadows != Ara.Shadows.Off; int left = any ? World.Picture.LampShadows : 0;
         // A lamp that has a map already keeps it a little longer, or two of the same strength would take turns
-        foreach (var l in World.All<Light>().Where(l => l.Kind != LightKind.Sun && l.Shadows).OrderByDescending(l => l.Power / MathF.Max(9, Camera.Away(l.Position)) * (l.casts ? 1.3f : 1)).ToList()) l.Give(l.running && left-- > 0);
+        foreach (var l in World.All<Light>().Where(l => l.Kind != LightKind.Sun && l.Shadows).OrderByDescending(l => l.Power / MathF.Max(9, Camera.Away(l.Position)) * (l.casts ? 1.3f : 1) * (Camera.Behind(l.Position, l.Range) ? .2f : 1)).ToList()) l.Give(l.running && left-- > 0);
         foreach (var l in World.All<Light>()) if (l.Kind == LightKind.Sun) l.Give(any); else if (!l.Shadows) l.Give(false);
     }
     void Give(bool map) { if (casts != map) { casts = map; Changed(); } }
@@ -359,6 +359,8 @@ public sealed unsafe class Camera : Component
     internal static readonly List<Vector3> Eyes = [];
     /// <summary>The square of the distance to the nearest eye.</summary>
     internal static float Away(Vector3 at) { float d = float.MaxValue; foreach (var e in Eyes) d = MathF.Min(d, Vector3.DistanceSquared(e, at)); return d; }
+    /// <summary>Nobody sees anything of what this far around a place.</summary>
+    internal static bool Behind(Vector3 at, float reach) { int many = Seats.Count > 1 ? Seats.Count : 0; for (int i = Math.Min(1, many); i <= many; ++i) if (Vector3.Dot(at - eyes[i].at, Vector3.Transform(Vector3.UnitZ, eyes[i].turn)) > -reach) return false; return true; }
     /// <summary>There was a frame, so Eye says something. The editor has one without any camera in the scene.</summary>
     internal static bool Seeing { get; private set; }
     internal static float Reach { get; private set; } = 1000;
@@ -526,14 +528,16 @@ public static partial class World
         var n = Spawn(System.IO.Path.GetFileNameWithoutExtension(path), at, rotation);
         return n.Add<ModelView>(v => v.Model = Ara.Model.Load(path, scale));
     }
+    /// <summary>Rooms from a floor plan, see Building.</summary>
+    public static Building Building(Vector3 at, Action<Building> plan) => Spawn("Building", at).Add(plan);
     public static Light Lamp(Vector3 at, Color color, float power = 40, float range = 12, bool shadows = false)
         => Spawn("Lamp", at).Add<Light>(l => { l.Color = color; l.Power = power; l.Range = range; l.Shadows = shadows; });
-    /// <summary>The sun. Heading and height in degrees say where it stands in the sky.</summary>
+    static Light? sun;
+    /// <summary>The sun. Heading and height in degrees say where it stands in the sky. Below the horizon, with a height under 0, it gives no light. There is one: asking again moves it. In space, where there is no horizon, turn the node of the light that comes back.</summary>
     public static Light Sun(float heading = 130, float height = 45, float power = 9, Color? color = null)
     {
-        var n = Spawn("Sun");
-        n.Rotation = Maths.Angles(height, heading + 180);
-        return n.Add<Light>(l => { l.Kind = LightKind.Sun; l.Power = power; l.Color = color ?? Color.White; });
+        if (sun is not { Alive: true }) sun = Spawn("Sun").Add<Light>(l => l.Kind = LightKind.Sun);
+        sun.Node.Rotation = Maths.Angles(height, heading + 180); sun.Power = power * Maths.Clamp01(1 + height / 3); sun.Color = color ?? Color.White; return sun;
     }
     /// <summary>A world far below or beyond, with its air. A camera has to see that far: Far is 5000 m unless you raise it.</summary>
     public static Node Planet(Vector3 at, float radius, Material? surface = null, Color? air = null, float airHeight = .035f)

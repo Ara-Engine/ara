@@ -141,7 +141,7 @@ static class Models
         else if (Made.TryGetValue(name, out var made)) Shell.Fetch(made.Url, target, made.Digest, name);
         else if (File.Exists(Path.Combine(Engine.Core, "tools", "cast.py")))
         {
-            Console.WriteLine($"  Making {name}. An animal takes half a minute");
+            Console.WriteLine($"  Making {name}, once and for all. It can take half a minute");
             var (code, text) = Shell.Read(OperatingSystem.IsWindows() ? "python" : "python3", [Path.Combine(Engine.Core, "tools", "cast.py"), name, "--to", to]);
             if (code != 0) throw new Stop(text.Contains("ModuleNotFoundError") ? "People and animals are put together here, which needs two Python packages: pip install numpy pillow" : text);
         }

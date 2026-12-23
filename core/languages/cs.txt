@@ -77,3 +77,6 @@ W = Z
 NW = SZ
 {0:0} m = {0:0} m
 {0:0.0} km = {0:0.0} km
+Open door = Otevřít dveře
+Close door = Zavřít dveře
+Use = Použít

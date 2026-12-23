@@ -77,3 +77,6 @@ W = 서
 NW = 북서
 {0:0} m = {0:0} m
 {0:0.0} km = {0:0.0} km
+Open door = 문 열기
+Close door = 문 닫기
+Use = 사용

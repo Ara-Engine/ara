@@ -141,7 +141,8 @@ public enum Tone { Film, Aces, Uchimura, None }
 public enum Smoothing { Off, Fxaa, Temporal, Msaa4 = 4 }
 public enum Occlusion { Off, Fast, Good, Best, RayTraced }
 public enum Reflections { Probes, Screen, RayTraced }
-public enum Bounce { Sky, Screen, RayTraced, Surfels, Volume }
+/// <summary>Light that surfaces throw back. Volume follows it with rays into probes around the camera, off the screen too; VolumeFast does half the work and takes a little longer to notice a change.</summary>
+public enum Bounce { Sky, Screen, RayTraced, Surfels, Volume, VolumeFast }
 public enum Shadows { Off, Maps, RayTraced }
 public enum Upscale { Off, Fsr, Temporal }
 
@@ -162,7 +163,7 @@ public sealed class Picture
     public Shadows Shadows = Shadows.Maps;
     public int ShadowSize = 2048;
     /// <summary>How many lamps cast a shadow at the same time. The strongest and nearest ones win.</summary>
-    public int LampShadows = 8;
+    public int LampShadows = 14;
     public bool ContactShadows = true;
     [Section("Exposure and colour")] public Tone Tone = Tone.Film;
     [Range(.1f, 8)] public float Exposure = 1;
@@ -214,10 +215,10 @@ public sealed class Picture
         Quality = q;
         (Occlusion, Reflections, Bounce, Shadows, ShadowSize, LampShadows, Upscale, Scale, Volumetric, Detail, Most) = q switch
         {
-            Quality.Low => (Occlusion.Fast, Reflections.Probes, Bounce.Sky, Shadows.Maps, 1024, 2, Upscale.Temporal, .6f, false, .6f, .9f),
-            Quality.Medium => (Occlusion.Good, Reflections.Screen, Bounce.Screen, Shadows.Maps, 1536, 4, Upscale.Temporal, .75f, true, .85f, 1.4f),
-            Quality.Ultra => (Occlusion.RayTraced, Reflections.RayTraced, Bounce.Volume, Shadows.Maps, 4096, 24, Upscale.Off, 1f, true, 1.5f, 0f),
-            _ => (Occlusion.Best, Reflections.Screen, Bounce.Volume, Shadows.Maps, 2048, 8, Upscale.Off, 1f, true, 1f, 2.4f)
+            Quality.Low => (Occlusion.Fast, Reflections.Probes, Bounce.Sky, Shadows.Maps, 1024, 3, Upscale.Temporal, .6f, false, .6f, .9f),
+            Quality.Medium => (Occlusion.Good, Reflections.Screen, Bounce.VolumeFast, Shadows.Maps, 1536, 10, Upscale.Temporal, .75f, true, .85f, 1.4f),
+            Quality.Ultra => (Occlusion.RayTraced, Reflections.RayTraced, Bounce.Volume, Shadows.Maps, 4096, 28, Upscale.Off, 1f, true, 1.5f, 0f),
+            _ => (Occlusion.Best, Reflections.Screen, Bounce.Volume, Shadows.Maps, 2048, 14, Upscale.Off, 1f, true, 1f, 2.4f)
         };
     }
 
@@ -226,7 +227,7 @@ public sealed class Picture
         float all = App.Width * App.Height / 1e6f * Scale * Scale, room = Most > 0 && all > Most ? MathF.Sqrt(Most / all) : 1;
         var p = new AraPicture
         {
-            scale = MathF.Max(.4f, Scale * room), upscale = (int)(room < 1 && Upscale == Upscale.Off ? Upscale.Temporal : Upscale), aa = (int)Smoothing, ao = (int)Occlusion, ao_strength = OcclusionStrength, ao_range = 1, reflections = (int)Reflections, bounce = (int)Bounce, shadows = (int)Shadows,
+            scale = MathF.Max(.4f, Scale * room), upscale = (int)(room < 1 && Upscale == Upscale.Off ? Upscale.Temporal : Upscale), aa = (int)Smoothing, ao = (int)Occlusion, ao_strength = OcclusionStrength * (Bounce >= Bounce.Volume ? .6f : 1), /* the probes darken wide corners themselves */ ao_range = 1, reflections = (int)Reflections, bounce = (int)Bounce, shadows = (int)Shadows,
             shadow_size = ShadowSize, contact_shadows = ContactShadows ? 1 : 0, tonemap = (int)Tone, exposure = Exposure * World.DayExposure, brightness = Brightness, contrast = Contrast, saturation = Saturation, auto_exposure = AutoExposure ? 1 : 0,
             exposure_key = AutoKey, exposure_rate = AutoSpeed, bloom = Bloom, motion_blur = MotionBlur, sharpen = Sharpen, aberration = Aberration, light_shafts = LightShafts ? 1 : 0, shafts_strength = ShaftStrength,
             volumetric = Volumetric ? 1 : 0, lens_flare = LensFlare ? 1 : 0, dither = 1, lod = Detail, outline = Outline.Linear with { W = OutlineWidth }, gi_boost = BounceStrength, occlusion = 1

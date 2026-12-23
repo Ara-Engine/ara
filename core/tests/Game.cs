@@ -230,6 +230,13 @@ static class InputTests
         App.Simulate(.2f); Check.That(!Input.UsingPad, "The keyboard was used last");
     }
 
+    /// <summary>As buttons the triggers lie beyond those of the hardware, and once a script pressed the left shoulder instead.</summary>
+    [Test] static void AScriptedTriggerIsATrigger()
+    {
+        Input.Script("PadRightTrigger@0-.3"); App.Simulate(.1f);
+        Check.That(Input.Down(Pad.RightTrigger) && Input.Triggers() == new Vector2(0, 1), "It is pulled, as a button and as an axis"); foreach (var b in Enum.GetValues<Pad>()) Check.That(b == Pad.RightTrigger || !Input.Down(b), $"{b} is down too");
+    }
+
     [Test] static void Settings_answer_to_keys_alone()
     {
         World.Spawn<PauseMenu>(); var before = (Settings.Now.Quality, World.Picture.Quality); Settings.Now.Quality = Quality.Auto;
@@ -669,7 +676,7 @@ static class ShapeTests
         {
             ["box"] = b => b.Box(default, Vector3.One), ["round box"] = b => b.RoundBox(default, Vector3.One, .1f, 3), ["cylinder"] = b => b.Cylinder(default, .5f, .3f, 1, 16), ["ball"] = b => b.Ball(default, .5f, 24),
             ["capsule"] = b => b.Capsule(default, .3f, 1.6f, 16), ["rock"] = b => b.Rock(default, 1, 3), ["torus"] = b => b.Torus(default, .5f, .15f, 24), ["tube"] = b => b.Tube([new(0, 0, 0), new(0, 1, 0), new(1, 2, 0)], _ => .2f),
-            ["extrusion"] = b => b.Extrude([new(0, 0), new(1, 0), new(1, 1), new(0, 1)], .5f), ["loft"] = b => b.Loft([new(0, 0, 0), new(1, 0, 0), new(0, 1, 0)], [new(0, 0, 1), new(1, 0, 1), new(0, 1, 1)]), ["loft the other way"] = b => b.Loft([new(0, 0, 0), new(0, 1, 0), new(1, 0, 0)], [new(0, 0, 1), new(0, 1, 1), new(1, 0, 1)])
+            ["extrusion"] = b => b.Extrude([new(0, 0), new(1, 0), new(1, 1), new(0, 1)], .5f), ["wall with windows"] = b => b.Extrude([new(0, 0), new(5, 0), new(5, 3), new(0, 3)], .3f, [new(1, 1), new(2, 1), new(2, 2), new(1, 2)], [new(3, 1), new(3, 2), new(4, 2), new(4, 1)]), ["word"] = b => b.Letters("Open 8", 1), ["loft"] = b => b.Loft([new(0, 0, 0), new(1, 0, 0), new(0, 1, 0)], [new(0, 0, 1), new(1, 0, 1), new(0, 1, 1)]), ["loft the other way"] = b => b.Loft([new(0, 0, 0), new(0, 1, 0), new(1, 0, 0)], [new(0, 0, 1), new(0, 1, 1), new(1, 0, 1)])
         };
         foreach (var (name, build) in solids)
         {
@@ -680,6 +687,22 @@ static class ShapeTests
     }
 }
 
+static class LetterTests
+{
+    static float Volume(Action<MeshBuilder> build) { var b = new MeshBuilder(); build(b); float v = 0; for (int i = 0; i < b.Indices.Count; i += 3) { Vector3 At(int k) => b.Positions[(int)b.Indices[i + k]]; v += Vector3.Dot(At(0), Vector3.Cross(At(2), At(1))) / 6; } return v; }
+    [Test] static void HolesStayOpen()
+    {
+        float wall = Volume(b => b.Extrude([new(0, 0), new(5, 0), new(5, 3), new(0, 3)], .5f, [new(1, 1), new(2, 1), new(2, 2), new(1, 2)], [new(3, 1), new(3, 2), new(4, 2), new(4, 1)]));
+        Check.Near(wall, 6.5f, .001f, "Wall with two windows");
+        // As much as its outline says, for letters with none, one, two and very crooked edges, from both kinds of font files
+        foreach (var letter in "IOB8&%@g§كه語") { float ink = Font.Bold.Shape(letter).Sum(r => { float a = 0; for (int i = 0; i < r.Length; ++i) { Vector2 p = r[i], q = r[(i + 1) % r.Length]; a += (p.X * q.Y - q.X * p.Y) / 2; } return a; }), solid = Volume(b => b.Letters($"{letter}", 1, .5f)) * 2; float size = 1 / Font.Bold.Shape('H').Max(r => r.Max(p => p.Y)); Check.That(ink != 0 && MathF.Abs(solid / (size * size) - MathF.Abs(ink)) < .01f * MathF.Abs(ink), $"{letter} covers {MathF.Abs(ink):0.000}, but its solid {solid / (size * size):0.000}"); }
+    }
+    [Test] static void SignsReadFromTheFront()
+    {
+        var b = new MeshBuilder(); float wide = b.Letters("L", 2, .2f); float foot = b.Positions.Where(p => p.Y < .1f).Min(p => p.X), top = b.Positions.Where(p => p.Y > 1.9f).Min(p => p.X);
+        Check.That(foot < top - .3f && b.Positions.Max(p => p.Z) == .2f && MathF.Abs(b.Positions.Max(p => p.Y) - 2) < .01f && wide is > .8f and < 1.6f, $"The foot of an L points to the reader's right, {foot} {top} {wide}");
+    }
+}
 static class SoundTests
 {
     [Test] static void ThingsKnowWhatTheyAreMadeOf()

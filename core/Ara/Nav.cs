@@ -66,7 +66,7 @@ public static class Nav
     {
         var t = new Tile(tx, tz, floor); float top = (floor + .5f) * Storey, limit = MathF.Cos(Slope * Maths.Degrees);
         var body = Shape.Capsule(Radius, MathF.Max(Radius * 2, Height - Step));
-        using var clock = new App.Timed("Nav looks around");
+        using var clock = new App.Timed("Nav looks around"); Door.Aside(true);
         Parallel.For(0, Side * Side, i =>
         {
             t.Height[i] = float.NaN;
@@ -76,6 +76,7 @@ public static class Nav
             if (Physics.Touches(body, hit.Point + Vector3.UnitY * (Step + (Height - Step) / 2 + .02f), Mask)) return;
             t.Height[i] = hit.Point.Y;
         });
+        Door.Aside(false);
         return t;
     }
 

@@ -43,7 +43,7 @@ static class Program
           --quality low|medium|high|ultra   (a window chooses by itself, pictures and films use high)
           --language ar                     the game in another language
           --stats                           times per pass      --sketch  what the code draws with Sketch      --flaws   pixels that are not a number, and black holes
-          --buffer ao|gi|shadow|reflections|velocity|depth|hdr   one part of the picture alone
+          --buffer colours|normals|roughness|metal|light   the same picture once more with only that, also ao, gi, shadow, reflections, velocity, depth, hdr
           --saves                           pictures and tests start without saved progress and settings; this uses the player's own
           --fullscreen  --no-vsync  --no-audio  --validate
         An option nobody knows is an error. Words for the game itself have no dashes, or come after a lone --.

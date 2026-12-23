@@ -30,7 +30,8 @@ inline void AraHaze(ShaderMaterial material, float3 P, out half3 light, out half
 	lighting.create(0, 0, 0, 0);
 	TiledLighting(surface, lighting, GetFlatTileIndex(pixel, camera), camera);
 	half3 sky = lighting.indirect.diffuse; ara_open = AraOpen(P, 0);
-	[branch] if (GetScene().ddgi.probe_buffer < 0) sky += (GetAmbient(float3(0, 1, 0)) + GetAmbient(V) + GetAmbient(float3(0, -1, 0))) / 3;
+	const half beyond = GetScene().ddgi.probe_buffer < 0 ? 1 : ara_beyond; // where no probes are
+	[branch] if (beyond > 0) sky += (GetAmbient(float3(0, 1, 0)) + GetAmbient(V) + GetAmbient(float3(0, -1, 0))) / 3 * beyond;
 	light = lighting.direct.diffuse + sky;
 	air = GetFog(dist, camera.position, -V);
 }

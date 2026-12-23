@@ -44,6 +44,16 @@ public sealed class Font
         return sources[(Id, rune)] = Has(Id, rune) ? Id : More.Concat(Others(rune)).FirstOrDefault(f => f.Id != 0 && Has(f.Id, rune))?.Id ?? Id;
         static bool Has(uint font, int rune) => Native.ara_font_has(font, (uint)rune) != 0;
     }
+    static readonly Dictionary<(uint font, uint code), List<Vector2[]>> shapes = [];
+    /// <summary>The outline of a letter, a ring of points for every edge it has. 1 is the size of the font, Y 0 the line it stands on.</summary>
+    public IReadOnlyList<Vector2[]> Shape(int letter) => Shape(For(letter), (uint)letter);
+    internal static unsafe List<Vector2[]> Shape(uint font, uint code)
+    {
+        if (shapes.TryGetValue((font, code), out var known)) return known;
+        var points = new Vector3[Native.ara_letter_shape(font, code, null, 0)];
+        fixed (Vector3* p = points) Native.ara_letter_shape(font, code, p, points.Length);
+        return shapes[(font, code)] = [.. points.GroupBy(p => p.Z).Select(g => g.Select(p => new Vector2(p.X, p.Y)).ToArray())];
+    }
     /// <summary>Another language prefers other fonts for the same characters.</summary>
     internal static void Forget() { sources.Clear(); Ui.Forget(); }
 

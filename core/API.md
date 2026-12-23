@@ -43,7 +43,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
-- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Caves Cinema Dialogue Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap VideoOn Video VolumeKind Volume Ask Answer Web
+- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Side RoomPlan Opening Lamps Building Caves Cinema Dialogue DoorKind Door FixtureKind Fixture Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap Usable VideoOn Video VolumeKind Volume Ask Answer Web
 
 ## App
 
@@ -117,7 +117,8 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static List<Node> Restore(string text, bool settings, string from)` Build nodes from text made by Capture.
 - `static Node Show(Mesh mesh, Material material = null, Vector3 at = default, Quaternion? rotation = null, BodyKind? body = null, string name = null)` A mesh in the world. Add a body to make it solid. Without a name it is called after the mesh, so Kit.Barrel makes a Barrel.
 - `static Node Ground(float size = 200, Material material = null)` Level ground around the origin.
-- `static Light Sun(float heading = 130, float height = 45, float power = 9, Color? color = null)` The sun. Heading and height in degrees say where it stands in the sky.
+- `static Building Building(Vector3 at, Action<Building> plan)` Rooms from a floor plan, see Building.
+- `static Light Sun(float heading = 130, float height = 45, float power = 9, Color? color = null)` The sun. Heading and height in degrees say where it stands in the sky. Below the horizon, with a height under 0, it gives no light. There is one: asking again moves it. In space, where there is no horizon, turn the node of the light that comes back.
 - `static Node Planet(Vector3 at, float radius, Material surface = null, Color? air = null, float airHeight = 0.035)` A world far below or beyond, with its air. A camera has to see that far: Far is 5000 m unless you raise it.
 - `static Daylight Day(float hour = 10, float minutes = 24)` A sun that moves. minutes is how long a day lasts in play, 0 stands still at the hour.
 - `static Volume Asteroid(Vector3 at, float radius = 20, int seed = 1, params Earth[] ores)` A rock in space that can be dug.
@@ -342,8 +343,9 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `MeshBuilder Grid(int columns, int rows, Func<int, int, Vector3> point, Func<int, int, Vector2> uv = null)` A sheet of this many squares each way, seen from above. The function gives its corners, with x from 0 to columns and z from 0 to rows, both included. Normals follow the shape.
 - `MeshBuilder Tube(IReadOnlyList<Vector3> path, Func<int, float> radius, int sides = 12, bool caps = true)` A round pipe along a path, with a radius per point.
 - `MeshBuilder Loft(params IReadOnlyList<Vector3>[] outlines)` Skin over a row of outlines with the same number of corners, for hulls, wings and blades. Faces are flat, so its edges stay sharp, and both ends are closed. The outlines may turn either way.
-- `MeshBuilder Extrude(IReadOnlyList<Vector2> outline, float depth)` Pull a flat outline in XY, counter-clockwise, along +Z. Corners sharper than 40 degrees stay sharp.
-- `static List<int> Triangulate(IReadOnlyList<Vector2> outline)` Ear clipping for a counter-clockwise outline without holes.
+- `MeshBuilder Extrude(IReadOnlyList<Vector2> outline, float depth, params IReadOnlyList<Vector2>[] holes)` Pull a flat outline in XY, counter-clockwise, along +Z. Corners sharper than 40 degrees stay sharp. Holes go right through: the windows of a wall, the middle of a ring.
+- `float Letters(string text, float height, float depth = 0.1, Font font = null)` Solid letters for signs, shop fronts, monuments and titles, in any language. They are read from the front (+Z), stand on Y 0 around the middle, with their backs at Z 0. height is that of a capital letter in metres. Returns how wide the line came out.
+- `static List<int> Triangulate(IReadOnlyList<Vector2> outline, params IReadOnlyList<Vector2>[] holes)` Fill a counter-clockwise outline with triangles, and leave the holes open. The numbers count through the outline and then through the holes, one after the other.
 - `MeshBuilder Add(Mesh mesh, Matrix4x4 at)` Add another mesh at a place, in the current material or else in its own. Joining many small meshes into one makes them cheap to draw.
 - `void Replace(Mesh mesh)` Give an existing mesh new triangles.
 - `static MeshBuilder From(Mesh mesh, Material material = null)` Continue from the triangles and materials of a finished mesh.
@@ -491,13 +493,16 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Material Grid(Color? color = null)` One-metre squares for blocking out a level.
 - `static Material Road(float width = 8, float lanes = 2, float wear = 0, Color? paint = null)` For meshes whose coordinates are metres across and along. The Road component uses it by itself.
 - `static Material Concrete(float panels = 0, float wear = 0, Color? color = null)` panels is the size of the formwork in metres.
+- `static Material Plaster(Color? color = null, float rough = 0, float wear = 0, float gloss = 0)` A painted wall or ceiling indoors. rough is the texture that the roller left, wear brings cracks and stains and from .4 on lets the paint come off, gloss is for kitchens and hospitals.
+- `static Material Wallpaper(Color? color = null, Color? print = null, float stripe = 0, float ornament = 0, float wear = 0, float shine = 0)` Printed paper on a wall, in stripes this wide in metres with an ornament on every other one. ornament .001 leaves the stripes.
+- `static Material Marble(Color? color = null, float slab = 0, float veins = 0, float polish = 0, float wear = 0, Color? vein = null, Color? second = null)` Polished stone with veins. slab is the size of the plates in metres, negative for one piece as in columns and tops. A second colour lays a checkerboard.
 - `static Material Tiles(float size = 0, float gloss = 0, Color? color = null, Color? second = null, Color? joint = null, float joints = 0, float variation = 0)` Give a second colour for a checkerboard.
 - `static Material Facade(float window = 0, float floor = 0, float lit = 0, float glass = 0, Color? wall = null, Color? light = null, float brightness = 0)` A whole building front on one box: windows, floors and rooms behind the glass. lit is the share of rooms with light.
 - `static Material Wood(float plank = 0, float length = 0, float varnish = 0, float weather = 0, Color? color = null)` Boards. A negative length lets them stand upright instead of lying. A negative plank width makes one solid piece, for beams, and with a negative length for posts and shafts.
 - `static Material Shingles(float width = 0, float row = 0, float weather = 0, float round = 0, Color? color = null)` Wooden shingles for roofs and walls, in rows. round shapes their ends, from 0 to 1 for a church.
 - `static Material Thatch(float course = 0, Color? color = null)` Straw on a roof, in courses this high. .001 is a haystack.
-- `static Material Metal(float rust = 0, float brushed = 0, float polish = 0, Color? color = null, float coat = 0)` Bare metal. A coat of 1 gives the dull grey of zinc-dipped steel: barriers, roofs, lamp posts.
-- `static Material Paint(Color color, float wear = 0, float gloss = 0, float dirt = 0)` Painted steel that has been used.
+- `static Material Metal(float rust = 0, float brushed = 0, float polish = 0, Color? color = null, float coat = 0)` Bare metal, a little rusty unless rust is .001. A coat of 1 gives the dull grey of zinc-dipped steel: barriers, roofs, lamp posts.
+- `static Material Paint(Color color, float wear = 0, float gloss = 0, float dirt = 0)` Painted steel that has been used, with scratches, dirt and rust. For something new wear and dirt are .001. Walls of a house are Plaster.
 - `static Material Panels(float size = 0, float wear = 0, float lit = 0, Color? color = null, Color? light = null, float brightness = 0, Color? accent = null, float share = 0)` Hull plates with seams, bolts, vents and strip lights, for ships, stations and factories.
 - `static Material Rock(Scan scan = null, float size = 1, float moss = 0, Color? color = null, Color? mossColor = null)` For boulders and cliffs of any shape. A colour takes the place of the scan's average colour.
 - `static Material Ground(Scan scan = null, float cover = 0, Color? color = null, Color? coverColor = null, float size = 1, Scan over = null)` Flat ground that joins up between pieces. cover is the share that a second scan, usually grass, grows over.
@@ -573,7 +578,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **enum Reflections** `Probes Screen RayTraced`
 
-**enum Bounce** `Sky Screen RayTraced Surfels Volume`
+**enum Bounce** `Sky Screen RayTraced Surfels Volume VolumeFast` Light that surfaces throw back. Volume follows it with rays into probes around the camera, off the screen too; VolumeFast does half the work and takes a little longer to notice a change.
 
 **enum Shadows** `Off Maps RayTraced`
 
@@ -655,7 +660,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Vector2 Mouse; static Vector2 Wheel; static bool Focused; static bool KeysTaken; static bool InvertY`
 - `static bool Down(Pad b, int pad = -1)` pad is the number of a gamepad from 0 on. Left out, it is that of the player whose code runs, see Seats.
 - `static Vector2 Triggers(int pad = -1)` Left and right trigger, 0 to 1.
-- `static void Bind(string action, params Key[] keys)` Give a control its keys. The ones for moving, "Forward", "Back", "Left", "Right", "Jump", "Run" and "Crouch", exist already. Players can move every control to another key in the settings. Where two people share a keyboard, the first key is for the one and the second for the other.
+- `static void Bind(string action, params Key[] keys)` Give a control its keys. The ones for moving, "Forward", "Back", "Left", "Right", "Jump", "Run", "Crouch" and "Use", exist already. Players can move every control to another key in the settings. Where two people share a keyboard, the first key is for the one and the second for the other.
 - `static void Bind(string action, Pad button, params Key[] keys)` Keys and a gamepad button at once: Input.Bind("Reload", Pad.X, Key.R).
 - `static string Keys(string action)` What to press for a control, for prompts: "E", "Left Shift", or the gamepad button while one is in use.
 - `static float Axis(Key negative, Key positive)` -1 to 1 from two keys.
@@ -1845,6 +1850,56 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `int Paint(Form form, Block block)` Turn every block in the shape into another one.
 - `static void Hills(BlockColumn c)` Hills, beaches, lakes, snow on the heights, caves, ores and trees. Call it from your own Make when you only want to add to it.
 
+**enum Side** `North East South West` A side of a room. North is +Z and east is +X.
+
+**class RoomPlan** — A room of a Building: a rectangle of its floor plan. Sizes go from the middle of one wall to the middle of the other, so rooms that touch share the wall between them.
+- `Vector3 Corner` The south-west corner and the height of the floor, seen from the node of the building.
+- `Vector2 Size` Metres to the east and to the north.
+- `float Height` Metres from floor to ceiling. 0 takes the one of the building.
+- `bool Open` A yard, or a room that is looked into from above.
+- `Material Wall` Its own materials in place of those of the building. Lower covers the walls up to Building.Rail.
+- `Material Lower` Its own materials in place of those of the building. Lower covers the walls up to Building.Rail.
+- `Material Floor` Its own materials in place of those of the building. Lower covers the walls up to Building.Rail.
+- `Material Ceiling` Its own materials in place of those of the building. Lower covers the walls up to Building.Rail.
+- `string Name`
+
+**class Opening** — A hole in a wall: a door, a window or just a way through.
+- `string Other` The room on the other side. Without one, Side says which wall it is in.
+- `float At` Metres along the wall from its west or south end to the middle of the opening. Less than 0 is the middle of the wall.
+- `float Width` 0 takes the whole wall.
+- `float Height` 0 takes the whole wall.
+- `float Sill` Metres from the floor to its lower edge.
+- `DoorKind? Leaves` The kind of door in it, or none.
+- `Door Door` The door in it, to lock, open or listen to.
+- `string Room; Side Side; bool Glass; Material Material; bool Locked`
+
+**class Lamps** — Lamps under the ceiling of a room, in rows.
+- `float Bright` 1 lights the room as people light theirs.
+- `string Room; int Across; int Along; FixtureKind Kind; Color Color`
+
+**component Building** — Rooms from a floor plan. Say where the rooms are and what is between them, and it builds walls with thickness, floors, ceilings, skirting, door frames, windows with sills and glass, doors that work, lamps, and all that people and shots bump into. var house = World.Building(at, b => { b.Room("hall", 0, 0, 8, 6); b.Room("study", 8, 0, 4, 6); b.Door("hall", "study"); b.Window("hall", Side.South); b.Light("hall", 2, 1); });
+- `float Height` Metres from floor to ceiling, for rooms that say nothing else.
+- `float Thick` Metres that walls are thick.
+- `Material Lower` Of the walls up to Rail, such as wood below and paper above.
+- `float Rail` Metres up to which Lower goes, with a moulding along its edge. 0 for none.
+- `Material Trim` Skirting, frames and sills.
+- `Material Outside` What passers-by see, and the flat roof.
+- `float Skirting` Metres that the skirting board is high, 0 for none.
+- `float Cornice` A moulding between wall and ceiling, metres high. 0 for none.
+- `List<RoomPlan> Rooms; List<Opening> Openings; List<Lamps> Lights; Material Wall; Material Floor; Material Ceiling; Material Roof; bool InEditor`
+- `RoomPlan Room(string name, float x, float z, float width, float length, float height = 0, Material wall = null, Material floor = null, Material ceiling = null, float y = 0)` A room whose south-west corner is at x, z and whose floor is at y.
+- `Opening Door(string room, string other, float width = 0.95, float height = 2.1, float at = -1, DoorKind kind = Hinged, Material material = null)` A door between two rooms that touch. at counts metres along the shared wall from its west or south end; without it the door is in the middle.
+- `Opening Door(string room, Side side, float width = 0.95, float height = 2.1, float at = -1, DoorKind kind = Hinged, Material material = null)` A door to the outside.
+- `Opening Gap(string room, string other, float width = 0, float height = 0, float at = -1)` A way through without a door. Width 0 takes the wall away, which joins two rectangles to a room with a corner.
+- `Opening Window(string room, string other, float width = 1.3, float height = 1.4, float sill = 0.85, float at = -1)` A window between two rooms.
+- `Lamps Light(string room, int across = 1, int along = 1, FixtureKind kind = Pendant, Color? color = null, float bright = 1)` Lamps under the ceiling, in so many columns and rows. bright 1 lights the room as people light theirs, .3 is gloomy.
+- `Vector3 Place(string room, float right = 0, float ahead = 0, float up = 0)` The middle of the floor of a room in the world, or a place in it: right and ahead go from -1 at one wall to 1 at the other, east and north.
+- `string Where(Vector3 place)` The room somebody is in, or null outside.
+- `IEnumerable<Fixture> Fixtures(string room = null)` All lamps, or those of a room, to switch or to let flicker.
+- `Opening Gap(string room, Side side, float width = 0, float height = 0, float at = -1)`
+- `Opening Window(string room, Side side, float width = 1.3, float height = 1.4, float sill = 0.85, float at = -1)`
+- `void Switch(bool on, string room = null)`
+
 **class Caves** — Halls and tunnels under a Terrain, with stone columns in them and ways in from the hillsides: Terrain.Caves = new() { Seed = 7 }. The same seed gives the same caves on every machine, so nothing of them has to be saved or sent. Give the caves to the land before you dig in it.
 - `int Count` Number of halls. Tunnels connect all of them.
 - `Vector2 Depth` Metres of ground over the floor of a hall, smallest and largest.
@@ -1883,6 +1938,35 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `void Next()` Show the whole line, or go on when it is there. Does nothing while there is a choice to make.
 - `void Choose(int index)` Take a choice, counted from 0.
 - `void Close()` End it here.
+
+**enum DoorKind** `Hinged Double Sliding Lift`
+
+**component Door** — A door that people can open, walkers open for themselves, and that keeps out sight, sound and shots while it is shut. Its node stands on the floor in the middle of the opening and faces through it. Building puts them where you ask for one.
+- `Vector2 Size` Width and height of the opening.
+- `bool Open` Open or shut. Changing it moves the leaves.
+- `bool Locked` Nobody can open it, walkers look for another way, and trying raises Tried. A door that is open stays open.
+- `Func<Node, bool> Key` Unlocks it for whoever has what it takes: door.Key = who => who.Get<Player>()!.HasCard.
+- `bool Automatic` Opens for everybody who comes near, and shuts behind them.
+- `float Shuts` Seconds after which it shuts by itself, 0 for never. Doors that a walker opened always do.
+- `float Swing` Degrees it swings open.
+- `float Seconds` Seconds it takes.
+- `string Sound` Sounds for opening, shutting and a lock that holds. Empty is silent.
+- `float Ajar` 0 shut, 1 open.
+- `DoorKind Kind; Material Material; string Rattle; bool InEditor`
+- `event Action<Node> Tried` It was locked when somebody tried.
+- `event Action Moved` It began to open or to shut, see Open.
+- `bool Push(Node who)` Somebody wants through, or wants it shut. Opens away from them. False when it is locked for them.
+
+**enum FixtureKind** `Panel Tube Pendant Spot Bulb`
+
+**component Fixture** — A lamp that one can see, with the light it gives. Its node is where it is fixed to the ceiling.
+- `float Bright` 1 lights the floor below it like a room in the evening.
+- `float Height` Metres down to the floor. It decides how strong the light is.
+- `float Range` Metres that its light goes.
+- `float Hang` Metres that a Pendant or Bulb hangs down.
+- `float Flicker` How badly the contact is: 0 burns steadily, 1 is mostly dark.
+- `Light Light` The light itself, for settings of its own.
+- `FixtureKind Kind; Color Color; bool On; bool InEditor`
 
 **component Face** — Brings a face to life: it blinks and glances by itself, the mouth follows what it says, and it shows a mood. Say("words") moves the lips by the letters, Say(sound) by how loud it is. A Speaker on the same figure moves it too. Works with the bones in the faces of the engine's people, and with morph targets by their usual names. Gait adds it to every figure that has a face.
 - `bool Lively` Blinks and looks around a little.
@@ -2064,6 +2148,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static List<Font> More` Fonts for writing that the engine has none for, such as Thai or Hindi: Font.More.Add(Font.Load("fonts/thai.ttf")). They come before the engine's own.
 - `static Font Regular; static Font Medium; static Font Strong; static Font Bold; static Font DisplayBold; static Font Mono; static Font Icons`
 - `static Font Load(string path)` Load a TTF or OTF file.
+- `IReadOnlyList<Vector2[]> Shape(int letter)` The outline of a letter, a ring of points for every edge it has. 1 is the size of the font, Y 0 the line it stands on.
 - `static void Keep(ReadOnlySpan<string> languages)` Ship the letters for these languages too. Languages with a file in Assets/languages bring theirs along; this is for what players type and what comes over the network: Font.Keep("ar", "ja").
 
 **class Form** — A solid shape for digging and filling: ball, box, capsule, tunnel along a path, or any function that gives distances.
@@ -2625,6 +2710,17 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `TileLayer Layer(string name)`
 - `void Set(int x, int y, int width, int height, string kind, TileLayer layer = null)`
 - `TileKind Get(Vector2 at, TileLayer layer = null)`
+
+**component Usable** — Something to walk up to and use: a switch, a chest, a letter, a person to talk to. Whoever plays with a FirstPerson or ThirdPerson rig sees its Text beside the key when they look at it from near by, and pressing "Use" raises Used. That is E, or X on a gamepad, unless you Bind "Use" yourself. Of several the one in the middle of the view counts, and nothing works through a wall.
+- `string Text` What pressing does: "Open the chest".
+- `float Reach` Metres from which it can be used.
+- `float Hold` Seconds to hold the key, for what nobody should do by accident. 0 for a short press.
+- `Func<bool> Ready` It can be used now. Without one it always can.
+- `static Usable Now` What the player whose code runs could use now.
+- `static bool Prompts` Off when your own interface says it, from Now.
+- `event Action<Node> Used` Somebody used it. Gives who, the node of their rig.
+- `void Use(Node who)` Use it, as if a player had.
+- `static void Offer(Node who, Vector3 eyes, Vector3 look, bool wide = false)` For a rig of your own, every Tick: what who can use from these eyes, and using it when they press the key. FirstPerson and ThirdPerson do it by themselves.
 
 **enum VideoOn** `Panel Model FullScreen Image` Where a video is seen.
 

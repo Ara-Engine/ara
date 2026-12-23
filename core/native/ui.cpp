@@ -199,6 +199,34 @@ ARA int ara_glyph(uint32_t font,float size,uint32_t code,int phase,AraGlyph* out
     return 1;
 }
 
+ARA int ara_letter_shape(uint32_t font,uint32_t code,vec3* out,int capacity) {
+    if (!font || font>fonts.size()) return 0;
+    auto& f=fonts[font-1]->info;
+    int glyph=(code&glyph_bit)?int(code&~glyph_bit):stbtt_FindGlyphIndex(&f,int(code)),count=0,ring=-1;
+    stbtt_vertex* shape=nullptr;
+    int n=stbtt_GetGlyphShape(&f,glyph,&shape);
+    const float s=stbtt_ScaleForMappingEmToPixels(&f,1);
+    vec2 pen{},first{};
+    auto put=[&](vec2 p) {if (count<capacity) out[count]={p.x*s,p.y*s,float(ring)};++count;pen=p;};
+    // Points along a curve, so many that it is nowhere further than 1/800 of the letter from the true one
+    auto steps=[&](float bend) {return std::clamp(int(std::ceil(std::sqrt(bend*s*100))),2,24);};
+    for (int i=0;i<n;++i) {
+        auto& v=shape[i];
+        vec2 a=pen,b{float(v.cx),float(v.cy)},c{float(v.cx1),float(v.cy1)},to{float(v.x),float(v.y)};
+        if (v.type==STBTT_vmove) {++ring;put(first=to);continue;}
+        bool closes=to.x==first.x && to.y==first.y && (i+1==n || shape[i+1].type==STBTT_vmove);
+        int k=v.type==STBTT_vline?1:v.type==STBTT_vcurve?steps(std::hypot(a.x-2*b.x+to.x,a.y-2*b.y+to.y)):steps(3*std::max(std::hypot(a.x-2*b.x+c.x,a.y-2*b.y+c.y),std::hypot(b.x-2*c.x+to.x,b.y-2*c.y+to.y)));
+        for (int j=1;j<=k-(closes?1:0);++j) {
+            float t=float(j)/k,u=1-t;
+            if (k==1) put(to);
+            else if (v.type==STBTT_vcurve) put({u*u*a.x+2*u*t*b.x+t*t*to.x,u*u*a.y+2*u*t*b.y+t*t*to.y});
+            else put({u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*c.x+t*t*t*to.x,u*u*u*a.y+3*u*u*t*b.y+3*u*t*t*c.y+t*t*t*to.y});
+        }
+    }
+    stbtt_FreeShape(&f,shape);
+    return count;
+}
+
 ARA int ara_font_has(uint32_t font,uint32_t code) {return font && font<=fonts.size() && stbtt_FindGlyphIndex(&fonts[font-1]->info,int(code))!=0;}
 
 ARA void ara_font_metrics(uint32_t font,float size,float* ascent,float* descent,float* line) {

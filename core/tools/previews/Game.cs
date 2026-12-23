@@ -8,7 +8,7 @@ return App.Run(args, "Previews", () =>
     var all = typeof(Surfaces).GetMethods().Where(m => m.ReturnType == typeof(Material) && m.IsStatic).OrderBy(m => m.Name).ToArray();
     for (int i = 0; i < all.Length; ++i)
     {
-        var m = (Material)all[i].Invoke(null, [.. all[i].GetParameters().Select(p => p.HasDefaultValue ? p.DefaultValue : p.ParameterType == typeof(Color) ? (Color)"#b3372b" : null)])!;
+        var m = (Material)all[i].Invoke(null, [.. all[i].GetParameters().Select(p => p.HasDefaultValue ? p.DefaultValue : p.ParameterType == typeof(Color) ? (object)(Color)"#b3372b" : null)])!;
         World.Show(Mesh.Ball(1, 96), m, new(i * 20, 0, 0));
         World.Show(Mesh.Plane(18, 18), new Material("#2a2d31", .8f), new(i * 20, -1.01f, 0));
     }

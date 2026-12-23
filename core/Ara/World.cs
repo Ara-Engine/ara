@@ -65,7 +65,7 @@ public static partial class World
     }
     public static void ResetClock() { Time.Tick = 0; Time.Now = 0; Time.Scale = 1; }
     /// <summary>As it is before a program puts anything into it.</summary>
-    internal static void Fresh() { Clear(); ResetClock(); Seats.Fresh(); Weather = Weather.Clear; to = null; }
+    internal static void Fresh() { Clear(); ResetClock(); Seats.Fresh(); Usable.Fresh(); App.MouseLook = false; Weather = Weather.Clear; to = null; }
 
     // ---- registration
     internal static void Register(Component c)

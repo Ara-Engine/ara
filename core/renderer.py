@@ -253,6 +253,19 @@ def light_ray_scene(text):
     # Particles would rebuild theirs in every frame, and no ray looks for them.
     text = replace(text, "				if (!emitter.BLAS.IsValid())\n				{\n					emitter.CreateRaytracingRenderData();\n				}\n",
         "				device->WriteTopLevelAccelerationStructureInstance(nullptr, (void*)((size_t)TLAS_instancesMapped + instanceIndex * device->GetTopLevelAccelerationStructureInstanceSize()));\n				return;\n", where)
+    # A painted copy may be glass or a fence while the original, whose structure it shares, is solid.
+    text = replace(text, "					if (mesh.IsDoubleSided() || mesh._flags & MeshComponent::TLAS_FORCE_DOUBLE_SIDED)\n", """					if (mesh._flags & (1u << 30)) for (auto& subset : mesh.subsets)
+					{
+						const MaterialComponent* material = materials.GetComponent(subset.materialID);
+						if (material != nullptr && (material->IsAlphaTestEnabled() || (material->GetFilterMask() & FILTER_TRANSPARENT) || !material->IsCastingShadow()))
+						{
+							instance.flags |= RaytracingAccelerationStructureDesc::TopLevel::Instance::FLAG_FORCE_NON_OPAQUE;
+							break;
+						}
+					}
+
+					if (mesh.IsDoubleSided() || mesh._flags & MeshComponent::TLAS_FORCE_DOUBLE_SIDED)
+""", where)
     return replace(text, "instance.bottom_level = &mesh.BLASes[object.lod];", "instance.bottom_level = &mesh.BLASes[0];", where)
 
 
@@ -314,6 +327,20 @@ def sky_probe(text):
     text = text.replace("format_depthbuffer_envprobe", "Format::D32_FLOAT")
     text = replace(text, "					render_probe(probe, probe_aabb);\n					rendered_anything = true;", "					render_probe(probe, probe_aabb);\n					probe.render_dirty = IsPipelineCreationActive() > 0;\n					rendered_anything = true;", where)
     return replace(text, "			render_probe(probe, probe_aabb);\n		}\n	}\n	else\n	{", "			render_probe(probe, probe_aabb);\n		}\n	}\n	{", where)
+
+
+def probe_shells(text):
+    """Bounced light comes from three grids of probes that travel with the camera (ddgi.grid_min, see view.cpp), not from one over the whole world. See araProbes.hlsli."""
+    where = "wiScene.cpp"
+    text = replace(text, "				const uint32_t probe_count = ddgi.grid_dimensions.x * ddgi.grid_dimensions.y * ddgi.grid_dimensions.z;\n", "				const uint32_t probe_count = ddgi.grid_dimensions.x * ddgi.grid_dimensions.y * ddgi.grid_dimensions.z * 3;\n", where)
+    text = replace(text, "DDGI_MAX_RAYCOUNT", "128", where, 2)
+    text = replace(text, "				tex.height = DDGI_DEPTH_TEXELS * ddgi.grid_dimensions.z;\n", "				tex.height = DDGI_DEPTH_TEXELS * ddgi.grid_dimensions.z * 3;\n", where)
+    a, b = text.index("			float3 grid_min = bounds.getMin();\n			grid_min.x -= 1;"), text.index("		else if (ddgi.ray_buffer.IsValid()) // if ray_buffer is valid, it means DDGI was not from serialization")
+    text = text[:a]+"		}\n"+text[b:]
+    text = replace(text, "		shaderscene.ddgi.probe_count = ddgi.grid_dimensions.x * ddgi.grid_dimensions.y * ddgi.grid_dimensions.z;\n", "		shaderscene.ddgi.probe_count = ddgi.grid_dimensions.x * ddgi.grid_dimensions.y * ddgi.grid_dimensions.z * 3;\n", where)
+    for axis, metres in zip("xyz", ("1.25f", "1.0f", "1.25f")):
+        text = replace(text, f"		shaderscene.ddgi.cell_size.{axis} = shaderscene.ddgi.grid_extents.{axis} / (ddgi.grid_dimensions.{axis} - 1);\n", f"		shaderscene.ddgi.cell_size.{axis} = {metres};\n", where)
+    return text
 
 
 def sky_probe_store(text):
@@ -435,12 +462,329 @@ def far_pictures(text):
     return replace(text, "		cook(function, ShaderStage::PS, RENDERPASS_MAIN, false, true, 0);\n", "		cook(function, ShaderStage::PS, RENDERPASS_MAIN, false, true, 0);\n		cook(function, ShaderStage::PS, RENDERPASS_COUNT, false, false, 0);\n", where)
 
 
-def lamp_maps(text):
-    """A lamp's shadow map has half the size of the sun's, and a narrow beam needs less for the same sharpness. At full size eight lamps cover
-    four times the area of the sun, which costs more than the sun itself and makes the renderer shrink all maps, the sun's too, to fit them."""
-    old = "\t\t\t\t\t\trect.w = int(max_shadow_resolution_2D * amount);\n\t\t\t\t\t\trect.h = int(max_shadow_resolution_2D * amount);\n"
-    new = "\t\t\t\t\t\tconst float open = light.GetType() == LightComponent::SPOT ? std::clamp(light.outerConeAngle * 2 / XM_PIDIV2, 0.25f, 1.0f) : 1;\n\t\t\t\t\t\trect.w = rect.h = std::max(64, int(max_shadow_resolution_2D / 2 * amount * open));\n"
-    return replace(text, old, new, "wiRenderer.cpp")
+def clear_some(text):
+    """Clears parts of the picture that is being drawn, for the shadow maps that are drawn anew among others that stay, see lasting_maps."""
+    return text[:text.rindex("}\n\n#endif // WICKEDENGINE_BUILD_VULKAN")] + """
+	struct CommandQueue // the friend that may look into a command list
+	{
+		static VkCommandBuffer buffer(GraphicsDevice_Vulkan& device, CommandList cmd) { return device.GetCommandList(cmd).GetCommandBuffer(); }
+	};
+}
+namespace ara
+{
+	void clear_parts(wi::graphics::CommandList cmd, const wi::graphics::Rect* parts, uint32_t count)
+	{
+		auto& device = *static_cast<wi::graphics::GraphicsDevice_Vulkan*>(wi::graphics::GetDevice());
+		VkClearAttachment what[2] = {};
+		what[0].aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT; // zero is far away
+		what[1].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		what[1].clearValue.color = { { 1, 1, 1, 0 } };
+		VkClearRect rects[16];
+		for (uint32_t i = 0; i < std::min(count, 16u); ++i)
+			rects[i] = { { { parts[i].left, parts[i].top }, { uint32_t(parts[i].right - parts[i].left), uint32_t(parts[i].bottom - parts[i].top) } }, 0, 1 };
+		if (count > 0)
+			vkCmdClearAttachments(wi::graphics::CommandQueue::buffer(device, cmd), 2, what, std::min(count, 16u), rects);
+	}
+}
+
+#endif // WICKEDENGINE_BUILD_VULKAN
+"""
+
+
+def lasting_maps(text):
+    """Shadow maps last. That of a lamp keeps its place in the atlas and is drawn again only when something moves in its light, now and then to be safe, and less often
+    far away. Of the sun's maps the wide ones, which reach beyond 40 m, take turns. Before, every map was cleared and drawn for every picture."""
+    where = "wiRenderer.cpp"
+    text = replace(text, "namespace wi::renderer\n{\n", """namespace ara
+{
+	extern int viewer;
+	void clear_parts(wi::graphics::CommandList cmd, const wi::graphics::Rect* parts, uint32_t count); // wiGraphicsDevice_Vulkan.cpp
+	struct ShadowMap
+	{
+		wi::rectpacker::Rect place = {}; // in the atlas, with all its sides or steps. Empty when it has none
+		int level = -1; // halved this many times
+		uint64_t wanted = 0, drawn = 0; // the last pictures that asked for it, and that drew it
+		uint64_t sight = 0; // what was in its light then
+		float own[9] = {}; // where the lamp stood, how it was turned, its range and cone
+		uint32_t sides = 0; // those of a lamp that shines all around which have been drawn since
+	};
+	static wi::unordered_map<uint64_t, ShadowMap> shadow_maps; // by light and viewer
+	static wi::rectpacker::State shadow_atlas;
+	static uint64_t atlas_number = 1; // of the texture: a new one is empty
+	static bool atlas_empty = true;
+	static uint64_t mix(uint64_t a, uint64_t b) { a ^= b + 0x9E3779B97F4A7C15ull + (a << 6) + (a >> 2); a *= 0xFF51AFD7ED558CCDull; return a ^ (a >> 33); }
+	static uint64_t mix(uint64_t a, const void* data, size_t bytes) { for (size_t i = 0; i + 4 <= bytes; i += 4) { uint32_t v; std::memcpy(&v, (const char*)data + i, 4); a = mix(a, v); } return a; }
+}
+namespace wi::renderer
+{
+""", where)
+    # Places in the atlas
+    a = text.index("		float iterative_scaling = 1;\n\n		while (iterative_scaling > 0.03f)\n")
+    b = text.index("		wi::profiler::EndRange(range);\n	}\n\n	wi::profiler::EndRange(range); // Frustum Culling\n", a)
+    text = text[:a] + """		const uint64_t frame = device->GetFrameCount();
+		struct Want { uint64_t key; int index, w, h, parts; };
+		static wi::vector<Want> wants;
+		for (float scale = 1; scale > 0.03f; scale *= 0.5f)
+		{
+			wants.clear();
+			if (vis.scene->weather.rain_amount > 0)
+				wants.push_back({ uint64_t(ara::viewer), -1, 128, 128, 1 }); // the shelter from rain
+			for (uint32_t lightIndex : vis.visibleLights)
+			{
+				const LightComponent& light = vis.scene->lights[lightIndex];
+				if (light.IsInactive() || !light.IsCastingShadow() || light.IsStatic())
+					continue;
+				Want want = { uint64_t(vis.scene->lights.GetEntity(lightIndex)) * 8 + ara::viewer, int(lightIndex), 0, 0, 1 };
+				if (light.GetType() == LightComponent::DIRECTIONAL)
+				{
+					want.parts = int(light.cascade_distances.size() + vis.scene->character_dedicated_shadows.size());
+					want.h = light.forced_shadow_resolution >= 0 ? light.forced_shadow_resolution : int(max_shadow_resolution_2D * scale);
+				}
+				else
+				{
+					// A narrow beam needs less for the same sharpness, a panel that shines to all sides below it more, and a far lamp less. The size goes in halves, and stays for a while where two are as good
+					const bool around = light.GetType() == LightComponent::POINT;
+					const float open = light.GetType() == LightComponent::SPOT ? std::clamp(std::tan(std::min(light.outerConeAngle, 1.2f)), 0.25f, 2.0f) : 2;
+					const float full = (light.forced_shadow_resolution >= 0 ? float(light.forced_shadow_resolution) : around ? float(max_shadow_resolution_cube) : max_shadow_resolution_2D * 0.5f * open) * scale;
+					const float halves = std::log2(std::max(1.0f, wi::math::Distance(vis.camera->Eye, light.position) / std::max(0.001f, light.GetRange())));
+					int& level = ara::shadow_maps[want.key].level;
+					if (level < 0 || std::abs(halves - level) > 0.7f)
+						level = int(halves + 0.5f);
+					want.h = std::max(around ? 32 : 64, int(full) >> std::min(level, 8));
+					want.parts = around ? 6 : 1;
+				}
+				want.w = want.h * want.parts;
+				if (want.h > 8)
+					wants.push_back(want);
+			}
+			bool fits = true;
+			for (const Want& want : wants)
+			{
+				auto& map = ara::shadow_maps[want.key];
+				fits &= map.place.w == want.w && map.place.h == want.h;
+				map.wanted = frame;
+			}
+			if (!fits)
+			{
+				bool packed = false;
+				for (int all = 1; all >= 0 && !packed; --all) // together with those that are out of sight just now, if there is room
+				{
+					ara::shadow_atlas.clear();
+					for (const Want& want : wants)
+					{
+						wi::rectpacker::Rect rect = {};
+						rect.id = int(ara::shadow_atlas.rects.size()); rect.w = want.w; rect.h = want.h;
+						ara::shadow_atlas.add_rect(rect);
+					}
+					static wi::vector<ara::ShadowMap*> others;
+					others.clear();
+					for (auto it = ara::shadow_maps.begin(); it != ara::shadow_maps.end();)
+					{
+						if (it->second.wanted + 300 < frame) { it = ara::shadow_maps.erase(it); continue; }
+						if (it->second.wanted != frame && it->second.place.w > 0)
+						{
+							if (all)
+							{
+								wi::rectpacker::Rect rect = {};
+								rect.id = int(wants.size() + others.size()); rect.w = it->second.place.w; rect.h = it->second.place.h;
+								ara::shadow_atlas.add_rect(rect);
+								others.push_back(&it->second);
+							}
+							else it->second.place = {};
+						}
+						++it;
+					}
+					packed = ara::shadow_atlas.pack(8192);
+					if (!packed) { ara::shadow_atlas.width = ara::shadow_atlas.height = 0; continue; }
+					for (const auto& rect : ara::shadow_atlas.rects)
+						(rect.id < (int)wants.size() ? ara::shadow_maps[wants[rect.id].key] : *others[rect.id - wants.size()]).place = rect;
+				}
+				if (!packed)
+					continue;
+			}
+			for (const Want& want : wants)
+			{
+				wi::rectpacker::Rect& rect = want.index < 0 ? vis.rain_blocker_shadow_rect : vis.visibleLightShadowRects[want.index];
+				rect = ara::shadow_maps[want.key].place;
+				rect.w /= want.parts;
+			}
+			if (!wants.empty() && ((int)shadowMapAtlas.desc.width < ara::shadow_atlas.width || (int)shadowMapAtlas.desc.height < ara::shadow_atlas.height))
+			{
+				TextureDesc desc;
+				desc.width = uint32_t(ara::shadow_atlas.width);
+				desc.height = uint32_t(ara::shadow_atlas.height);
+				desc.format = format_depthbuffer_shadowmap;
+				desc.bind_flags = BindFlag::DEPTH_STENCIL | BindFlag::SHADER_RESOURCE;
+				desc.layout = ResourceState::SHADER_RESOURCE;
+				device->CreateTexture(&desc, nullptr, &shadowMapAtlas);
+				device->SetName(&shadowMapAtlas, "shadowMapAtlas");
+				desc.format = format_rendertarget_shadowmap;
+				desc.bind_flags = BindFlag::RENDER_TARGET | BindFlag::SHADER_RESOURCE;
+				desc.clear.color[0] = 1;
+				desc.clear.color[1] = 1;
+				desc.clear.color[2] = 1;
+				desc.clear.color[3] = 0;
+				device->CreateTexture(&desc, nullptr, &shadowMapAtlas_Transparent);
+				device->SetName(&shadowMapAtlas_Transparent, "shadowMapAtlas_Transparent");
+				++ara::atlas_number;
+				ara::atlas_empty = true;
+			}
+			break;
+		}
+""" + text[b:]
+    # The wide maps of the sun
+    text = replace(text, "inline void CreateDirLightShadowCams(const LightComponent& light, CameraComponent camera, SHCAM* shcams, size_t shcam_count, const wi::rectpacker::Rect& shadow_rect, const Sphere* dedicated_shadows = nullptr, size_t dedicated_shadow_count = 0)\n{\n",
+"""struct WideMap { SHCAM look; XMFLOAT3 center; uint64_t seen = 0, drawn = 0, sight = 0; };
+static wi::unordered_map<uint64_t, WideMap> wide_maps;
+inline uint64_t wide_map_key(const LightComponent& light, int cascade) { return (uint64_t(&light) * 8 + ara::viewer) * 8 + cascade; }
+// Whether the step of the sun's shadow is to be drawn for this picture
+inline bool wide_map_due(const LightComponent& light, int cascade) { auto it = wide_maps.find(wide_map_key(light, cascade)); return it == wide_maps.end() || it->second.drawn == device->GetFrameCount(); }
+inline void CreateDirLightShadowCams(const LightComponent& light, CameraComponent camera, SHCAM* shcams, size_t shcam_count, const wi::rectpacker::Rect& shadow_rect, const Sphere* dedicated_shadows = nullptr, size_t dedicated_shadow_count = 0)
+{
+""", where)
+    text = replace(text, "			shcams[cascade].view_projection = XMMatrixMultiply(lightView, lightProjection);\n		}\n", "			shcams[cascade].view_projection = XMMatrixMultiply(lightView, lightProjection);\n		}\n@@", where)
+    a = text.index("@@"); b = text.index("\n	}\n", a)
+    text = text[:a] + text[a+2:b] + """
+		const int step = cascade - int(dedicated_shadow_count);
+		if (step >= 2 && shcam_count > 1)
+		{
+			const uint64_t frame = device->GetFrameCount(), pace = step == 2 ? 2 : 4;
+			WideMap& kept = wide_maps[wide_map_key(light, cascade)];
+			const uint64_t sight = ara::mix(ara::mix(ara::atlas_number, &shadow_rect.w, sizeof(shadow_rect.w) + sizeof(shadow_rect.h) + sizeof(shadow_rect.x) + sizeof(shadow_rect.y)), uint32_t(radius));
+			if (kept.seen != frame)
+			{
+				const bool lasts = kept.seen + 1 == frame && kept.sight == sight && frame % pace != uint64_t(step - 2) && kept.drawn + pace > frame
+					&& XMVectorGetX(XMVector3Length(XMVectorSubtract(center, XMLoadFloat3(&kept.center)))) < radius * 0.06f;
+				kept.seen = frame;
+				if (!lasts)
+				{
+					kept.look = shcams[cascade];
+					kept.sight = sight;
+					kept.drawn = frame;
+					XMStoreFloat3(&kept.center, center);
+				}
+			}
+			shcams[cascade] = kept.look;
+		}""" + text[b:]
+    # Draw what is due
+    text = replace(text, "		device->EventBegin(\"Shadowmap batch\", cmd);\n", "		device->EventBegin(\"Shadowmap batch\", cmd);\n		ara::clear_parts(cmd, scissors, view_count);\n", where)
+    text = replace(text, """			&shadowMapAtlas,
+			RenderPassImage::LoadOp::CLEAR,""", """			&shadowMapAtlas,
+			ara::atlas_empty ? RenderPassImage::LoadOp::CLEAR : RenderPassImage::LoadOp::LOAD,""", where)
+    text = replace(text, """			&shadowMapAtlas_Transparent,
+			RenderPassImage::LoadOp::CLEAR,""", """			&shadowMapAtlas_Transparent,
+			ara::atlas_empty ? RenderPassImage::LoadOp::CLEAR : RenderPassImage::LoadOp::LOAD,""", where)
+    text = replace(text, """	// Light shadows will be heavily batched by view instancing into all available viewports:
+""", """	ara::atlas_empty = false;
+
+	// What is in the light of each lamp, and whether it moves
+	const uint64_t frame = device->GetFrameCount();
+	static wi::vector<uint64_t> known; // of each object: 0 not looked at yet, 1 throws no shadow, 2 moves, else a number that changes when it does
+	known.clear();
+	known.resize(vis.scene->aabb_objects.size());
+	auto look = [&](size_t i) -> uint64_t {
+		const ObjectComponent& object = vis.scene->objects[i];
+		if (!(vis.scene->aabb_objects[i].layerMask & vis.layerMask) || !object.IsRenderable() || !object.IsCastingShadow() || object.mesh_index >= vis.scene->meshes.GetCount()
+			|| wi::math::DistanceSquared(EYE, object.center) > sqr(object.draw_distance + object.radius))
+			return 1;
+		const MeshComponent& mesh = vis.scene->meshes[object.mesh_index];
+		if (mesh.streamoutBuffer.IsValid() || std::memcmp(&vis.scene->matrix_objects[i], &vis.scene->matrix_objects_prev[i], sizeof(XMFLOAT4X4)) != 0)
+			return 2;
+		for (const auto& subset : mesh.subsets)
+			if (subset.materialIndex < vis.scene->materials.GetCount() && vis.scene->materials[subset.materialIndex].IsUsingWind())
+				return 2;
+		uint64_t sum = ara::mix(vis.scene->objects.GetEntity(i), &vis.scene->matrix_objects[i], sizeof(XMFLOAT4X4));
+		sum = ara::mix(ara::mix(sum, object.mesh_index), (uint64_t)mesh.generalBuffer.internal_state.get());
+		return sum < 3 ? 3 : sum;
+	};
+	// Leaves those sides of a lamp that have to be drawn again
+	auto due = [&](uint32_t lightIndex, const LightComponent& light, uint32_t sides) -> uint32_t {
+		auto it = ara::shadow_maps.find(uint64_t(vis.scene->lights.GetEntity(lightIndex)) * 8 + ara::viewer);
+		if (it == ara::shadow_maps.end())
+			return sides;
+		ara::ShadowMap& map = it->second;
+		const Sphere reach = light.GetSphere();
+		const float away = wi::math::Distance(vis.camera->Eye, light.position);
+		const float own[] = { light.position.x, light.position.y, light.position.z, light.rotation.x, light.rotation.y, light.rotation.z, light.rotation.w, light.GetRange(), light.outerConeAngle };
+		uint64_t sight = ara::mix(ara::atlas_number, uint64_t(map.place.x) << 40 | uint64_t(map.place.y) << 20 | uint64_t(map.place.h) << 4 | uint64_t(light.GetType()));
+		bool moves = false;
+		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)
+		{
+			if (!reach.intersects(vis.scene->aabb_objects[i]))
+				continue;
+			if (known[i] == 0)
+				known[i] = look(i);
+			if (known[i] == 2)
+				moves = true;
+			else if (known[i] > 2)
+				sight += known[i];
+		}
+		if (away < 25)
+			for (uint32_t i : vis.visibleHairs)
+				moves |= reach.intersects(vis.scene->hairs[i].aabb);
+		for (uint32_t i : vis.visibleEmitters)
+		{
+			const MaterialComponent* material = vis.scene->materials.GetComponent(vis.scene->emitters.GetEntity(i));
+			moves |= material != nullptr && material->IsCastingShadow() && wi::math::Distance(vis.scene->emitters[i].center, light.position) < light.GetRange() + 10;
+		}
+		moves |= vis.scene->ocean.IsValid() && light.position.y - light.GetRange() < vis.scene->weather.oceanParameters.waterHeight + 1;
+		const uint64_t pace = moves ? std::min(4, 1 + int(away / 18)) : 45 + lightIndex % 30;
+		// Less than a quarter of a dot does not show
+		bool same = map.drawn != 0 && map.sight == sight;
+		for (int i = 0; i < 9; ++i)
+			same &= std::abs(map.own[i] - own[i]) <= (i < 3 ? 0.002f : i < 7 ? std::min(light.outerConeAngle, 0.8f) * 0.25f / std::max(1, map.place.h) : 0);
+		if (!same || map.drawn + pace <= frame)
+		{
+			std::memcpy(map.own, own, sizeof(own));
+			map.sight = sight;
+			map.drawn = frame;
+			map.sides = sides;
+			return sides;
+		}
+		const uint32_t missing = sides & ~map.sides;
+		map.sides |= sides;
+		return missing;
+	};
+
+	// Light shadows will be heavily batched by view instancing into all available viewports:
+""", where)
+    text = replace(text, "			CreateDirLightShadowCams(light, *vis.camera, &shcams[view_count], cascade_count,", "			SHCAM steps[max_camera_count];\n			CreateDirLightShadowCams(light, *vis.camera, steps, cascade_count,", where)
+    text = replace(text, "				SHCAM& shcam = shcams[output_index];\n				Viewport& vp = viewports[output_index];\n				wi::graphics::Rect& scissor = scissors[output_index];\n				cascade_indices", "				SHCAM& shcam = shcams[output_index];\n				shcam = steps[cascade];\n				Viewport& vp = viewports[output_index];\n				wi::graphics::Rect& scissor = scissors[output_index];\n				cascade_indices", where)
+    text = replace(text, """			for (uint32_t cascade = 0; cascade < cascade_count; ++cascade)
+			{
+				const uint32_t output_index = view_count++;
+				light_group.outputs""", """			for (uint32_t cascade = 0; cascade < cascade_count; ++cascade)
+			{
+				if (cascade >= 2 + vis.scene->character_dedicated_shadows.size() && !wide_map_due(light, int(cascade)))
+					continue;
+				const uint32_t output_index = view_count++;
+				light_group.outputs""", where)
+    text = replace(text, """			if (!cam_frustum.Intersects(shcamtest.boundingfrustum))
+				break;
+""", """			if (!cam_frustum.Intersects(shcamtest.boundingfrustum) || due(lightIndex, light, 1) == 0)
+				break;
+""", where)
+    text = replace(text, """				face_mask |= 1u << face;
+			}
+""", """				face_mask |= 1u << face;
+			}
+			if (face_mask != 0)
+				face_mask = due(lightIndex, light, face_mask);
+""", where)
+    return replace(text, "		renderQueue.init();\n		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)\n		{\n			const AABB& aabb = vis.scene->aabb_objects[i];\n			if (aabb.layerMask & vis.layerMask)\n			{\n				const ObjectComponent& object = vis.scene->objects[i];\n				constexpr uint32_t has_moved",
+                   "		{\n			const auto& place = vis.rain_blocker_shadow_rect;\n			const wi::graphics::Rect part = { place.x, place.y, place.x + place.w, place.y + place.h };\n			ara::clear_parts(cmd, &part, 1);\n		}\n		renderQueue.init();\n		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)\n		{\n			const AABB& aabb = vis.scene->aabb_objects[i];\n			if (aabb.layerMask & vis.layerMask)\n			{\n				const ObjectComponent& object = vis.scene->objects[i];\n				constexpr uint32_t has_moved", where)
+
+
+def wide_panels(text):
+    """Shining panels and tubes had shadows only within 45 degrees straight ahead and shone through the walls beside that. Now it is 150 degrees, and lightingHF lets the rest fade."""
+    a, b = text.index("		static float backoffset = 1.0f;\n"), text.index("	}\n	else\n	{\n		shcam.init(light.position, light.rotation, 0.1f,")
+    return text[:a] + "		XMFLOAT3 pos;\n		XMStoreFloat3(&pos, P);\n		shcam.init(pos, light.rotation, 0.05f, light.GetRange(), XM_PI * 150 / 180, XMVectorSet(0.0f, 0.0f, -1.0f, 0.0f), XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f)); // it points to -Z\n" + text[b:]
+
+
+def shown(text):
+    """The shaders can show one property of all surfaces instead of the picture, see shown in stage.py."""
+    text = replace(text, "bool forceUnlit = false;\n", "bool forceUnlit = false;\nint ara_look = 0;\n", "wiRenderer.cpp")
+    return replace(text, "	if (IsForceUnlit())\n", "	frameCB.options |= uint32_t(ara_look) << 24;\n	if (IsForceUnlit())\n", "wiRenderer.cpp")
 
 
 def far_lights(text):
@@ -868,7 +1212,19 @@ def quiet_end(text):
 		}""", "wiJobSystem")
 
 
-patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: solid_bounce(camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::"))), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: seats(own_pass_order(triangle_groups(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text))))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_ghosts(no_rain_particles(text)))))))}
+def each(*steps):
+    """One change after the other."""
+    def patch(text):
+        for step in steps: text = step(text)
+        return text
+    return patch
+
+
+patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": light_ray_mesh,
+           "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some),
+           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce),
+           "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lasting_maps),
+           "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells)}
 
 
 def run(sdk, out):

@@ -112,6 +112,7 @@ public static unsafe class Ui
     }
     internal static void End()
     {
+        Clickable = clickable; clickable = false;
         // World sketches lie under everything else.
         under.Clear();
         var view = Dock ?? new Rect(0, 0, App.Width, App.Height);
@@ -381,7 +382,7 @@ public static unsafe class Ui
             if (cut.Count > 500) cut.Clear(); if (!cut.TryGetValue(key, out var done)) cut[key] = done = [];
             if (!done.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(text, out var shorter))
             {
-                int n = text.Length; if (App.Headless && !App.Editing && !App.Tested && cuts.Count < 40 && cuts.Add(text.ToString())) Log.Warn($"\"{text}\" is {Measure(text, size, font, spacing):0} wide and is cut to {r.W:0}");
+                int n = text.Length; if (App.Headless && !App.Editing && !App.Tested && cuts.Count < 40 && cuts.Add(text.ToString())) Log.Warn($"\"{text}\" is {Measure(text, size, font, spacing):0} wide and is cut to {r.W:0}. Ui.Paragraph breaks it into lines");
                 while (n > 0 && (n < text.Length && char.IsLowSurrogate(text[n]) || Measure(string.Concat(text[..n], "…"), size, font, spacing) > r.W)) --n;
                 if (done.Count > 200) done.Clear(); done[text.ToString()] = shorter = string.Concat(text[..n], "…");
             }
@@ -504,7 +505,7 @@ public static unsafe class Ui
             else if (name.EndsWith(Sought, StringComparison.OrdinalIgnoreCase)) near ??= Px(r.Center); // an id such as "undo-2Undo" or "folder/name"
             else if (Sought.Length > 2 && name.Contains(Sought, StringComparison.OrdinalIgnoreCase)) part ??= Px(r.Center);
         }
-        bool over = Over(r), free = active == 0 || active == id;
+        clickable |= focusable && !onCanvas; bool over = Over(r), free = active == 0 || active == id;
         if (over && free) hotNow = id;
         // Only one control lights up. For someone who uses keys that is not the one the pointer happens to rest on, until it moves.
         bool under = over && free && (hot == id || hot == 0); if (under && byKeys && Input.MouseDelta != default) { byKeys = false; if (focusable && Navigation && !onCanvas) focus = id; }
@@ -524,6 +525,8 @@ public static unsafe class Ui
         return new() { Hover = hover, Held = active == id, Pressed = pressed, Clicked = clicked, Double = twice, RightClicked = under && Input.Pressed(Key.Mouse2), Focused = focused, Warm = warm };
     }
     public static bool Dragging(uint id) => active == id && (Mouse - pressAt).Length() > 4;
+    /// <summary>There was something to click on the screen when it was last drawn.</summary>
+    internal static bool Clickable { get; private set; } static bool clickable;
     internal static Vector2 PressedAt => pressAt;
     internal static uint Active => active;
     /// <summary>Pointer shape: 0 arrow, 1 text, 2 hand, 3 resize sideways, 4 resize up and down, 5 move, 6 crosshair.</summary>

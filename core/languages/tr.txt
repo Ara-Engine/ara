@@ -77,3 +77,6 @@ W = B
 NW = KB
 {0:0} m = {0:0} m
 {0:0.0} km = {0:0.0} km
+Open door = Kapıyı aç
+Close door = Kapıyı kapat
+Use = Kullan

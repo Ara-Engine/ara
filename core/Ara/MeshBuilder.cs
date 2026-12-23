@@ -278,48 +278,95 @@ public sealed unsafe class MeshBuilder
         foreach (var (a, b, c) in faces) if (volume < 0) Triangle(a, b, c); else Triangle(a, c, b);
         return this;
     }
-    /// <summary>Pull a flat outline in XY, counter-clockwise, along +Z. Corners sharper than 40 degrees stay sharp.</summary>
-    public MeshBuilder Extrude(IReadOnlyList<Vector2> outline, float depth)
+    /// <summary>Pull a flat outline in XY, counter-clockwise, along +Z. Corners sharper than 40 degrees stay sharp. Holes go right through: the windows of a wall, the middle of a ring.</summary>
+    public MeshBuilder Extrude(IReadOnlyList<Vector2> outline, float depth, params IReadOnlyList<Vector2>[] holes)
     {
-        int n = outline.Count;
-        var fill = Triangulate(outline);
+        var fill = Triangulate(outline, holes);
         for (int side = 0; side < 2; ++side)
         {
             float z = side == 0 ? 0 : depth;
             var normal = new Vector3(0, 0, side == 0 ? -1 : 1);
             int first = Positions.Count;
-            foreach (var p in outline) Vertex(new(p, z), normal, new(p.X, -p.Y));
+            foreach (var p in outline.Concat(holes.SelectMany(h => h))) Vertex(new(p, z), normal, new(p.X, -p.Y));
             for (int i = 0; i < fill.Count; i += 3) if (side == 1) Triangle(first + fill[i], first + fill[i + 2], first + fill[i + 1]); else Triangle(first + fill[i], first + fill[i + 1], first + fill[i + 2]);
         }
-        Vector2 Normal(int i) { var d = outline[(i + 1) % n] - outline[(i % n + n) % n]; return Vector2.Normalize(new(d.Y, -d.X)); }
-        float along = 0;
-        for (int i = 0; i < n; ++i)
-        {
-            Vector2 a = outline[i], b = outline[(i + 1) % n], m = Normal(i), before = Normal(i - 1 + n), after = Normal(i + 1);
-            Vector2 na = Vector2.Dot(m, before) > .77f ? Vector2.Normalize(m + before) : m, nb = Vector2.Dot(m, after) > .77f ? Vector2.Normalize(m + after) : m;
-            float l = Vector2.Distance(a, b);
-            int p = Vertex(new(a, 0), new(na, 0), new(along, 0)), q = Vertex(new(b, 0), new(nb, 0), new(along + l, 0)), r = Vertex(new(b, depth), new(nb, 0), new(along + l, depth)), s = Vertex(new(a, depth), new(na, 0), new(along, depth));
-            Triangle(p, r, q).Triangle(p, s, r);
-            along += l;
-        }
+        Rim(outline);
+        foreach (var h in holes) Rim(Area(h) > 0 ? [.. h.Reverse()] : h);
         return this;
+
+        void Rim(IReadOnlyList<Vector2> edge)
+        {
+            int n = edge.Count; float along = 0;
+            Vector2 Normal(int i) { var d = edge[(i + 1) % n] - edge[i % n]; return Vector2.Normalize(new(d.Y, -d.X)); }
+            for (int i = 0; i < n; ++i)
+            {
+                Vector2 a = edge[i], b = edge[(i + 1) % n], m = Normal(i), before = Normal(i - 1 + n), after = Normal(i + 1);
+                Vector2 na = Vector2.Dot(m, before) > .77f ? Vector2.Normalize(m + before) : m, nb = Vector2.Dot(m, after) > .77f ? Vector2.Normalize(m + after) : m;
+                float l = Vector2.Distance(a, b);
+                int p = Vertex(new(a, 0), new(na, 0), new(along, 0)), q = Vertex(new(b, 0), new(nb, 0), new(along + l, 0)), r = Vertex(new(b, depth), new(nb, 0), new(along + l, depth)), s = Vertex(new(a, depth), new(na, 0), new(along, depth));
+                Triangle(p, r, q).Triangle(p, s, r);
+                along += l;
+            }
+        }
     }
-    /// <summary>Ear clipping for a counter-clockwise outline without holes.</summary>
-    public static List<int> Triangulate(IReadOnlyList<Vector2> outline)
+    /// <summary>Solid letters for signs, shop fronts, monuments and titles, in any language. They are read from the front (+Z), stand on Y 0 around the middle, with their backs at Z 0.
+    /// height is that of a capital letter in metres. Returns how wide the line came out.</summary>
+    public float Letters(string text, float height, float depth = .1f, Font? font = null)
     {
+        const float px = 64;
+        var f = font ?? Font.Bold; var line = Writing.Of(text, f, px);
+        var capital = f.Shape('H'); float size = height / (capital.Count > 0 ? capital.Max(r => r.Max(p => p.Y)) : .7f), wide = line.Width / px * size, pen = 0;
+        foreach (var l in line.Letters)
+        {
+            var from = new Vector2((pen + l.x) / px * size - wide / 2, -l.y / px * size); pen += l.advance;
+            // It turns to the front with its left side on +X, so outlines run the other way round
+            var rings = Font.Shape(l.font, unchecked((uint)l.glyph) | 0x80000000u).Select(r => { List<Vector2> to = [.. r.Select(p => from + p * size).Select(p => new Vector2(-p.X, p.Y))]; if (Area(to) < 0) to.Reverse(); return to; }).Where(r => r.Count > 2 && Area(r) > 1e-9f).ToList();
+            // A ring inside of an odd number of others is a hole in the smallest of them
+            var around = rings.Select(r => rings.Where(o => o != r && Inside(o, r[0])).ToList()).ToList();
+            for (int i = 0; i < rings.Count; ++i) if (around[i].Count % 2 == 0)
+                Extrude(rings[i], depth, [.. rings.Where((_, k) => around[k].Count % 2 == 1 && around[k].MinBy(Area) == rings[i])]);
+        }
+        return wide;
+    }
+    /// <summary>Square metres, less than 0 when the points run clockwise.</summary>
+    static float Area(IReadOnlyList<Vector2> ring) { float a = 0; for (int i = 0; i < ring.Count; ++i) a += Cross(default, ring[i], ring[(i + 1) % ring.Count]); return a / 2; }
+    static bool Inside(IReadOnlyList<Vector2> ring, Vector2 p)
+    {
+        bool inside = false;
+        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++) if (ring[i].Y > p.Y != ring[j].Y > p.Y && p.X < (ring[j].X - ring[i].X) * (p.Y - ring[i].Y) / (ring[j].Y - ring[i].Y) + ring[i].X) inside = !inside;
+        return inside;
+    }
+    static float Cross(Vector2 a, Vector2 b, Vector2 c) => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+    /// <summary>Fill a counter-clockwise outline with triangles, and leave the holes open. The numbers count through the outline and then through the holes, one after the other.</summary>
+    public static List<int> Triangulate(IReadOnlyList<Vector2> outline, params IReadOnlyList<Vector2>[] holes)
+    {
+        Vector2[] at = [.. outline, .. holes.SelectMany(h => h)];
         var left = Enumerable.Range(0, outline.Count).ToList();
+        // Cut from every hole to the edge around it, the rightmost first, so that one line runs around everything
+        var open = new List<List<int>>(); int start = outline.Count;
+        foreach (var h in holes) { var ring = Enumerable.Range(start, h.Count).ToList(); if (Area(h) > 0) ring.Reverse(); open.Add(ring); start += h.Count; }
+        open.Sort((a, b) => b.Max(i => at[i].X).CompareTo(a.Max(i => at[i].X)));
+        while (open.Count > 0)
+        {
+            var hole = open[0]; int from = hole.IndexOf(hole.MaxBy(i => at[i].X)); var p = at[hole[from]];
+            bool Crosses(List<int> ring, Vector2 q) { for (int i = 0; i < ring.Count; ++i) { Vector2 a = at[ring[i]], b = at[ring[(i + 1) % ring.Count]]; if (a != p && b != p && a != q && b != q && Cross(p, q, a) > 0 != Cross(p, q, b) > 0 && Cross(a, b, p) > 0 != Cross(a, b, q) > 0) return true; } return false; }
+            // The corner must be open towards the hole, which matters where an earlier cut passes it twice
+            bool Faces(int i) { Vector2 a = at[left[(i + left.Count - 1) % left.Count]], b = at[left[i]], c = at[left[(i + 1) % left.Count]]; return Cross(a, b, c) > 0 ? Cross(a, b, p) >= 0 && Cross(b, c, p) >= 0 : Cross(a, b, p) >= 0 || Cross(b, c, p) >= 0; }
+            int to = Enumerable.Range(0, left.Count).OrderBy(i => Vector2.DistanceSquared(at[left[i]], p)).Cast<int?>().FirstOrDefault(i => Faces(i!.Value) && !Crosses(left, at[left[i.Value]]) && !open.Exists(o => Crosses(o, at[left[i.Value]]))) ?? 0;
+            left.InsertRange(to + 1, [.. hole[from..], .. hole[..(from + 1)], left[to]]);
+            open.RemoveAt(0);
+        }
         var result = new List<int>();
-        static float Cross(Vector2 a, Vector2 b, Vector2 c) => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
-        int guard = outline.Count * outline.Count;
+        int guard = left.Count * left.Count;
         while (left.Count > 3 && guard-- > 0)
             for (int i = 0; i < left.Count; ++i)
             {
-                int a = left[(i + left.Count - 1) % left.Count], b = left[i], c = left[(i + 1) % left.Count];
-                if (Cross(outline[a], outline[b], outline[c]) <= 0) continue;
+                int ia = left[(i + left.Count - 1) % left.Count], ib = left[i], ic = left[(i + 1) % left.Count]; Vector2 a = at[ia], b = at[ib], c = at[ic];
+                if (Cross(a, b, c) <= 0) continue;
                 bool clear = true;
-                foreach (int p in left) if (p != a && p != b && p != c && Cross(outline[a], outline[b], outline[p]) >= 0 && Cross(outline[b], outline[c], outline[p]) >= 0 && Cross(outline[c], outline[a], outline[p]) >= 0) { clear = false; break; }
+                foreach (int k in left) { var p = at[k]; if (p != a && p != b && p != c && Cross(a, b, p) >= 0 && Cross(b, c, p) >= 0 && Cross(c, a, p) >= 0) { clear = false; break; } }
                 if (!clear) continue;
-                result.AddRange([a, b, c]); left.RemoveAt(i); break;
+                result.AddRange([ia, ib, ic]); left.RemoveAt(i); break;
             }
         if (left.Count == 3) result.AddRange(left);
         return result;

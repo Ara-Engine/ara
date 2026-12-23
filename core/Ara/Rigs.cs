@@ -18,7 +18,7 @@ public sealed class FirstPerson : Component
     [Hide] public Camera Camera => field ??= Eyes();
     [Hide] public Character Body => Node.Need<Character>();
     /// <summary>Where it looks. Others in a network game know it too, to turn the figure they see.</summary>
-    [Hide, Synced] public float Yaw { get; set; }
+    [Hide, Synced] public float Yaw { get; set { field = value; turned = true; } } bool turned;
     /// <summary>Degrees, positive looks down.</summary>
     [Hide, Synced] public float Pitch { get; set; }
     [Hide, Synced] public bool Crouching { get; private set; }
@@ -34,7 +34,7 @@ public sealed class FirstPerson : Component
     Camera Eyes() { var n = Node.Spawn("Eyes", new(0, EyeHeight, 0)); n.Helper = true; return n.Add<Camera>(c => { c.Fov = Fov; c.Near = .05f; c.Priority = 1; }); }
     public override void Start()
     {
-        Yaw = Node.Angles.Y; eye = EyeHeight; Camera.Fov = Fov;
+        if (!turned) Yaw = Node.Angles.Y; eye = EyeHeight; Camera.Fov = Fov;
         Body.Landed += speed => dip = MathF.Min(.35f, speed * .025f);
         App.MouseLook = true;
         if (Sounds && Get<Steps>() == null) Node.Add<Steps>();
@@ -63,7 +63,9 @@ public sealed class FirstPerson : Component
             stride += Body.Velocity.Flat().Length() * Time.Step / (Running ? 2.6f : 1.6f);
             if ((int)stride != steps) { steps = (int)stride; Stepped?.Invoke(Body.Velocity.Flat().Length()); }
         }
+        if (Control) Usable.Offer(Node, Camera.Node.Position, Look);
     }
+    public override void Draw() => Usable.Prompt(Control);
     public override void Frame()
     {
         float dt = Time.Delta;
@@ -104,13 +106,13 @@ public sealed class ThirdPerson : Component
     [Hide] public Component? Watch { get; set; }
     [Hide] public Camera Camera => field ??= Eye();
     [Hide] public Character Body => Node.Need<Character>();
-    [Hide] public float Yaw { get; set; }
+    [Hide] public float Yaw { get; set { field = value; turned = true; } } bool turned;
     [Hide] public float Pitch { get; set; } = 14;
     float heading, distance, watching, room; Vector3 focus;
     Camera Eye() { var n = World.Spawn("Camera"); n.Helper = true; return n.Add<Camera>(c => { c.Fov = Fov; c.Priority = 1; }); }
     public override void Start()
     {
-        Camera.Node.Seat = Node.Seat; Yaw = heading = Node.Angles.Y; distance = Distance; focus = Position + Vector3.UnitY * Height; Camera.Fov = Fov;
+        Camera.Node.Seat = Node.Seat; heading = Node.Angles.Y; if (!turned) Yaw = heading; distance = Distance; focus = Position + Vector3.UnitY * Height; Camera.Fov = Fov;
         App.MouseLook = true;
     }
     public override void Stop() { if (Camera.Alive) Camera.Node.Destroy(); }
@@ -127,7 +129,9 @@ public sealed class ThirdPerson : Component
         float want = Strafe ? Watch is { Alive: true } w && w.Position - Position is var to ? MathF.Atan2(to.X, to.Z) / Maths.Degrees : Yaw : Body.Wish.Flat().LengthSquared() > .01f ? MathF.Atan2(Body.Wish.X, Body.Wish.Z) / Maths.Degrees : heading;
         heading += Maths.AngleDelta(heading * Maths.Degrees, want * Maths.Degrees) / Maths.Degrees * (1 - MathF.Exp(-14 * Time.Step));
         Node.Rotation = Maths.Yaw(heading);
+        if (Control) Usable.Offer(Node, Position + Vector3.UnitY * 1.3f, Node.Forward, wide: true);
     }
+    public override void Draw() => Usable.Prompt(Control);
     public override void LateFrame()
     {
         if (Control) { var look = Input.Look; Yaw += look.X; Pitch = Math.Clamp(Pitch + look.Y, -60, 80); }

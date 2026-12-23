@@ -3,7 +3,7 @@ namespace Ara.Editor;
 /// <summary>The 3D view: flying around, picking, dropping things, guides and the toolbar over it.</summary>
 static unsafe class Stage
 {
-    public static Vector3 At = new(7, 5, -9); public static float Yaw = -38, Pitch = 22, Fov = 60, Speed = 8, Away = 12;
+    public static Vector3 At = new(7, 5, -9); public static float Yaw = -38, Pitch = 22, Fov = 60, Speed = 8, Away = 12; static int alone;
     public static float Flat;          // visible height in metres without perspective, 0 for a normal view
     static Quaternion Turn => Maths.Angles(Pitch, Yaw);
     static Vector3 Ahead => Vector3.Transform(Vector3.UnitZ, Turn);
@@ -324,7 +324,8 @@ static unsafe class Stage
         if (Skin.Tool(right.CutLeft(28, 2), "eye", "What to show")) Skin.Menu([
             new("Grid", On: s.Grid, Do: () => s.Grid = !s.Grid), new("Icons", On: s.Icons, Do: () => s.Icons = !s.Icons),
             new("Collision shapes", On: s.Colliders, Do: () => s.Colliders = !s.Colliders), new("Triangles", On: s.Wires, Do: () => { s.Wires = !s.Wires; Native.ara_wireframe(s.Wires ? 1 : 0); }),
-            Skin.Item.Break, new("Weather effects", On: !Studio.PlainWeather, Do: () => Studio.PlainWeather = !Studio.PlainWeather)]);
+            Skin.Item.Break, new("Weather effects", On: !Studio.PlainWeather, Do: () => Studio.PlainWeather = !Studio.PlainWeather), Skin.Item.Break,
+            .. App.Alone.Select((name, i) => new Skin.Item(i == 0 ? "The picture" : "Only " + name, On: alone == i, Do: () => Native.ara_look(alone = i)))]);
         if (Skin.Tool(right.CutLeft(28, 2), "video", "Camera of this view")) Skin.Menu([
             new("Perspective", Keys: "Num 5", On: Flat == 0, Do: () => Flat = 0), new("From above", Keys: "Num 7", Do: () => Face(Vector3.UnitY)), new("From the front", Keys: "Num 1", Do: () => Face(-Vector3.UnitZ)), new("From the right", Keys: "Num 3", Do: () => Face(Vector3.UnitX)),
             Skin.Item.Break, new("Show the selection", "focus", "F", () => Frame(Studio.Selected)), new("Move the game camera here", "camera", "Ctrl Shift F", CameraHere),

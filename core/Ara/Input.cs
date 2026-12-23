@@ -84,9 +84,10 @@ public static unsafe class Input
     {
         ["Forward"] = new() { keys = [Key.W, Key.Up] }, ["Back"] = new() { keys = [Key.S, Key.Down] }, ["Left"] = new() { keys = [Key.A, Key.Left] }, ["Right"] = new() { keys = [Key.D, Key.Right] },
         ["Jump"] = new() { keys = [Key.Space, Key.RightCtrl], pads = [Pad.A] }, ["Run"] = new() { keys = [Key.LeftShift], pads = [Pad.LeftStick] }, ["Crouch"] = new() { keys = [Key.LeftCtrl, Key.C], pads = [Pad.B] },
+        ["Use"] = new() { keys = [Key.E], pads = [Pad.X] },
         ["Handbrake"] = new() { keys = [Key.Space, Key.RightCtrl], pads = [Pad.A] }, ["Gear up"] = new() { keys = [Key.E, Key.PageUp], pads = [Pad.RightShoulder] }, ["Gear down"] = new() { keys = [Key.Q, Key.PageDown], pads = [Pad.LeftShoulder] }
     };
-    /// <summary>Give a control its keys. The ones for moving, "Forward", "Back", "Left", "Right", "Jump", "Run" and "Crouch", exist already.
+    /// <summary>Give a control its keys. The ones for moving, "Forward", "Back", "Left", "Right", "Jump", "Run", "Crouch" and "Use", exist already.
     /// Players can move every control to another key in the settings. Where two people share a keyboard, the first key is for the one and the second for the other.</summary>
     public static void Bind(string action, params Key[] keys) { var b = actions.TryGetValue(action, out var o) ? o : actions[action] = new(); b.keys = keys; b.used = true; }
     public static void Bind(string action, params Pad[] buttons) => (actions.TryGetValue(action, out var b) ? b : actions[action] = new()).pads = buttons;
@@ -244,6 +245,7 @@ static class Scripted
                 var there = string.Join(", ", Ui.Offered); Ui.Seek(null); e.step = 9;
                 throw new InvalidOperationException($"The script finds nothing to click called '{e.text}' at {e.from} s. {(there == "" ? "There is no button on the screen" : $"There is: {there}")}.");
             }
+            if (App.Captured) { Ui.Seek(null); e.step = 9; throw new InvalidOperationException($"Nobody can click '{e.text}' at {e.from} s, because the mouse turns the view. Set App.MouseLook = false while there is something to click, or Control = false on the player's rig."); }
             e.value = at; Ui.Seek(null);
         }
         r.delta += e.value - r.mouse; r.mouse = e.value;
@@ -276,7 +278,7 @@ static class Scripted
                 case "WHEEL": if (first) r.wheel.Y += e.value.X; break;
                 case "CLICK" or "DOUBLE": int end = e.name.Length == 5 ? 4 : 6; if (!clicking && e.step < end) { Click(ref e, ref r, down, frameTaps, tickTaps, now); entries[i] = e; clicking = e.step < end; } break;
                 case "TYPE": if (first) r.typed += e.text; break;
-                case var n when n.StartsWith("PAD") && Enum.TryParse<Pad>(n[3..], true, out var b): pad.buttons |= 1u << (int)b; break;
+                case var n when n.StartsWith("PAD") && Enum.TryParse<Pad>(n[3..], true, out var b): if (b == Pad.LeftTrigger) pad.triggers.X = 1; else if (b == Pad.RightTrigger) pad.triggers.Y = 1; else pad.buttons |= 1u << (int)b; break;
                 default:
                     var k = Enum.Parse<Key>(e.name, true);
                     down[(int)k] = true;

@@ -350,7 +350,7 @@ struct AraPicture {
     int ao;                 // 0 off, 1 SSAO, 2 HBAO, 3 MSAO, 4 ray traced
     float ao_strength,ao_range;
     int reflections;        // 0 probes, 1 screen, 2 ray traced
-    int bounce;             // 0 sky and probes, 1 screen, 2 ray traced screen, 3 surfels, 4 DDGI
+    int bounce;             // 0 sky and probes, 1 screen, 2 ray traced screen, 3 surfels, 4 DDGI, 5 DDGI with half the work
     int shadows;            // 0 off, 1 maps, 2 ray traced
     int shadow_size,contact_shadows;
     int tonemap;            // 0 film, 1 ACES, 2 Uchimura, 3 none
@@ -383,6 +383,7 @@ struct AraQuad {
     float pad0,pad1;
 };
 ARA void ara_highlight(const uint64_t* objects,int count); // objects that a quad of kind 6 outlines, until the next call
+ARA void ara_look(int what); // 0 the picture, or of all surfaces only: 1 colours, 2 normals, 3 roughness, 4 metal, 5 light
 ARA void ara_wireframe(int on);
 ARA void ara_grade(const uint32_t* cube,int side); // what becomes of each colour at the end, 10 bits each, red moves fastest. Null for as it is
 ARA int ara_image(const char* path,uint8_t* rgba,int* width,int* height); // decode a file, or only ask for its size with null
@@ -394,6 +395,7 @@ ARA uint32_t ara_font_load(const char* path);
 struct AraGlyph {float x,y,w,h,advance; vec4 uv; uint32_t texture;}; // offsets from the pen on the baseline
 ARA int ara_glyph(uint32_t font,float size,uint32_t codepoint,int phase,AraGlyph* out); // phase: quarters of a pixel right of a whole one. With the highest bit set the codepoint is the number of a glyph in the font, from ara_shape
 ARA int ara_font_has(uint32_t font,uint32_t codepoint);
+ARA int ara_letter_shape(uint32_t font,uint32_t codepoint,vec3* out,int capacity); // its rings of points, z says which ring, in heights of the font. Codepoint as in ara_glyph. Returns how many
 ARA void ara_font_metrics(uint32_t font,float size,float* ascent,float* descent,float* line);
 ARA float ara_kerning(uint32_t font,float size,uint32_t left,uint32_t right);
 struct AraLetter {uint32_t font; int glyph; float x,y,advance; int start,right;}; // offsets from the pen, the first character it stands for, 1 when it runs right to left

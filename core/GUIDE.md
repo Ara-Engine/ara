@@ -84,7 +84,7 @@ It ends with the component and stands still while that is off. `World.Begin` doe
 
 **A library of free models**, about 520 scanned things, 128 people and 17 animals, is one command away: `ara find old chair` lists what fits with its size and weight, `ara find old chair a.png` shows what it looks like, and `ara get MODEL` adds one to the game with its licence noted. The Library tab of the editor is the same with the mouse: click a picture and it stands in the scene.
 
-**Materials.** `Surfaces` has ready ones that stay sharp up close: `Concrete Brick Wood Shingles Thatch Metal Paint Asphalt Cobbles Tiles Facade Panels Rock Ground Scanned CarPaint Lava Ice Fabric…`. `Scan` has 34 photographed grounds, rocks and walls. Or `new Material(color, roughness, metalness)` with your own maps.
+**Materials.** `Surfaces` has ready ones that stay sharp up close: `Concrete Brick Wood Shingles Thatch Plaster Wallpaper Marble Metal Paint Asphalt Cobbles Tiles Facade Panels Rock Ground Scanned CarPaint Lava Ice Fabric…`. `Scan` has 34 photographed grounds, rocks and walls. Or `new Material(color, roughness, metalness)` with your own maps.
 
 **Scenes.** Everything you can build in code you can also place in the editor and save as a `.scene` file: `World.Load("Level1.scene")`. `World.Place("Prefabs/Crate.scene", at)` adds a scene as one node. A placed scene follows its file, also while the editor is open and another program writes it, and it keeps what you change in it: move its lid, give its lamp another colour, take a part away. The editor shows such values in blue, lists them, and puts them into the file for all copies or takes them back.
 
@@ -98,6 +98,34 @@ Scene files are easy to write by hand. Values left out are the usual ones, and `
     { "name": "Blue lantern", "at": [4, 1.3, 0], "prefab": "Lantern.scene",
       "changes": { "children": { "Lamp": { "parts": { "Light": { "Color": "#5a9cff" } } }, "Old hook": null } } } ] }
 ```
+
+## Houses and rooms
+
+`World.Building` builds a house from its floor plan: walls with thickness, floors, ceilings, skirting, door and window frames, glass, doors that work, lamps, and what people and shots bump into.
+
+```csharp
+var shop = World.Building(at, b =>
+{
+    b.Height = 3; b.Cornice = .08f; b.Rail = 1; b.Wall = Surfaces.Wallpaper("#7f8f7c", "#5d6f5e"); b.Lower = Surfaces.Wood(plank: .12f, length: -2, color: "#8a6a50");
+    b.Outside = Surfaces.Brick("#8d4a38");
+    b.Room("shop", 0, 0, 8, 6);                                              // the south-west corner, metres to the east and to the north
+    b.Room("office", 8, 0, 4, 6, wall: Surfaces.Plaster("#d8d2c2"), floor: Surfaces.Tiles(.3f, second: "#33302c"));
+    b.Door("shop", Side.South, 1.8f, 2.3f, kind: DoorKind.Double); b.Door("shop", "office").Locked = true;
+    b.Window("shop", Side.South, 1.8f, at: 1.6f); b.Window("office", Side.East);
+    b.Light("shop", 2, 1); b.Light("office", kind: FixtureKind.Tube, color: "#eef4ff");
+});
+var desk = World.Model("Models/desk.glb", shop.Place("office", ahead: .6f));   // a place in a room: -1 to 1 from wall to wall
+shop.Openings[1].Door.Key = who => who.Tags.Contains("office key");
+shop.Switch(false, "office"); shop.Where(player.Position);                   // lamps off; the name of the room somebody is in
+```
+
+- Rooms that touch share the wall between them. `Gap` leaves a way through without a door, or takes the wall away, which makes a room with a corner. `y` puts a room higher, `Open` leaves out its ceiling. What does not fit says so with the numbers.
+- A `Door` opens with E or X, away from whoever pushes it, and for walkers by itself; a `Locked` one makes them take another way. `Key`, `Tried`, `Automatic`, `Shuts` and `Open` are there for the rest, and a door works without a building too. The kinds are `Hinged Double Sliding Lift`.
+- A `Fixture` is a lamp with its light: `Panel Tube Pendant Spot Bulb`. `Bright` 1 lights a room as people light theirs, .3 is gloomy, `Flicker` is a bad contact, `On` the switch.
+- A light of your own needs about 5.5 × its distance to the floor squared as `Power` to light that floor: 22 at 2 m, 50 at 3 m, 550 at 10 m. A lamp with `Shadows` stays in its room.
+- Daylight comes in through windows and doors and from wall to wall by itself. Walls let nothing through from .1 m on.
+
+**Signs.** `MeshBuilder.Letters("ANTIQUES", height: .5f, depth: .06f)` makes solid letters in any language, read from +Z. `Extrude(outline, depth, holes)` cuts a plate with holes in it.
 
 ## Digging and building
 
@@ -182,6 +210,8 @@ What follows a fixed way, such as a train, a patrol or a wave of attackers, need
 `Animator.Play` changes the movement, `Overlay` adds one on top, `Reach` puts a hand on something, `LookAt` turns the head, `Place` puts a hand somewhere and turns it. `Grip` holds an item with both hands: give it the `Item` and, for each hand, a `Hold` that says where the handle is, how it runs and how thick it is. Arms, wrists and fingers follow the item. `Nav.Path` and `Nav.Cover` answer where one can walk and hide. In the air, `Flyer.Steer` turns a ship towards a point and `Maths.Lead` says where to aim at something that moves.
 
 **Input.** `Input.Bind("Reload", Pad.X, Key.R)` names a control; then `Input.Pressed("Reload")`. Players can change every named control in the settings. `Input.Move` and `Input.Look` work for keyboard, mouse and gamepad.
+
+**Things to use.** `node.Add<Usable>(u => { u.Text = "Read the letter"; u.Used += who => ...; })` shows its text beside the key when a player looks at it from near by, and E or X raises `Used`. `Reach` is how near, `Hold` the seconds to hold the key, `Ready` when it can be used at all. It works with both player rigs; a rig of your own calls `Usable.Offer`. Doors have one already.
 
 **The pointer.** `Ui.Mouse` is in interface units like everything in `Ui`. In a game seen from above, `land.Pick(Ui.Mouse, out var spot)` finds the point of the ground under it, `Physics.Ray(Camera.Ray(Ui.Mouse), …)` the thing, a `Ring` marks a place or a range on the ground, and `Hud.Life` draws the bar over somebody's head. `MapCamera` listens near the ground it looks at, not up in the sky, so sounds keep their loudness; other cameras can set `Camera.Ears`.
 
@@ -484,7 +514,7 @@ Is part of the pattern slow and the same for every frame, like a sky or a planet
 
 Fine bumps should fade out with distance or they sparkle. `Bumps(metres, slope)` says how much of a pattern of that size is still worth drawing, and turns the rest into roughness.
 
-The files in `core/shaders/surfaces` are the examples to copy from, and `core/shaders/araSurface.hlsli` lists what is available.
+A surface of yours with the name of one of the engine's takes its place in your game. The files in `core/shaders/surfaces` are the examples to copy from, and `core/shaders/araSurface.hlsli` lists what is available.
 
 ## Places that look different
 
@@ -606,7 +636,7 @@ ara check . a.png                                                   # finds mist
 ara test .                                                          # runs the [Test] methods. ara test . Door,Lamp only those
 ```
 
-A moment that takes minutes to play to, such as an ending, deserves a method that brings the game there: `static void Dawn() { ... }`, then `--do Night.Dawn`.
+A moment that takes minutes to play to, such as an ending, deserves a method that brings the game there: `static void Dawn() { ... }`, then `--do Night.Dawn`. Values go in brackets, `--do "Night.At(3, storm)"`, and a method of a component in the world works too.
 
 **The console.** The key left of 1 opens it in every game: the log with its levels and a search, and commands with completion and history. One attribute adds your own, on static members or on those of a component:
 
@@ -659,9 +689,11 @@ The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` w
 - A static thing with a `Body` does not move. Use `BodyKind.Kinematic` for doors and lifts, and move it in `Tick`.
 - A lamp closer than about a metre to somebody, such as a lantern on a belt, needs `Shadows = true`, or it shines through them. The mesh of a lantern around its lamp needs `Shadows = false`, or its cap and posts cut the light into pieces. `Radius` is the size of the lamp itself: a large one reaches around bumps and makes wide, soft highlights, which is what a lamp in a cave wants.
 - `Surface` colours in shaders are linear. Colours in C# are sRGB.
-- Only one `Light` of kind `Sun` drives the sky.
+- Only one `Light` of kind `Sun` drives the sky, and `World.Sun` asked again moves it. Below the horizon it gives no light.
+- Every lamp shines ahead, along +Z of its node, also a panel (`LightKind.Area`). `Maths.Angles(90, 0)` points it at the floor. The larger the `Panel` or `Radius`, the softer its shadows get with distance.
+- `--eye` looks from somewhere else, but what hangs on the player's camera, such as a torch, stays with the player.
 - A scale of -1 mirrors a thing: `LocalScale = new(-1, 1, 1)` makes a left wheel of a right one. Text on it is mirrored too.
 - In shaders `line` is a reserved word, and `?:` on vectors is written `select(condition, a, b)`.
 - A class of yours with the name of an engine class wins inside your game. That is handy when you mean it, and puzzling when a `Tower` or a `Match` of yours and one of the engine's meet later: rename yours.
-- Something looks wrong? `--buffer ao`, `gi`, `shadow`, `reflections`, `velocity`, `depth` or `hdr` saves a part of the picture alone, `--flaws` reports pixels that are not a number, and `--validate` prints what Vulkan's checking layer complains about (for changes to the renderer or a shader).
+- Something looks wrong? `--buffer colours` (or `normals`, `roughness`, `metal`, `light`) saves the same picture once more with only that, which tells whether a material or the light is to blame. `ao`, `gi`, `shadow`, `reflections`, `velocity`, `depth` and `hdr` are parts of the renderer. The eye menu of the editor has the first five. `--flaws` reports pixels that are not a number, and `--validate` prints what Vulkan's checking layer complains about (for changes to the renderer or a shader).
 - The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `works` is a factory of integers with its picture beside it, thousands of moving things, undo and saving; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network; `burrow` is about digging, with caves, light, warmth and a worm in the dark; `lantern` is 2D, with lamps, a boss and art made by its own scripts; `ember` has sword fights, a companion, enemies with minds and a boss in two halves. Copy from them freely.

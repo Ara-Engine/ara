@@ -21,15 +21,18 @@ void Surface(inout AraSurface s)
 	float2 g = at * float2(0.55, 8.5) + id * 37;
 	float warp = Fbm(g * float2(1, 0.35), 3) * 2.2, rings = frac(g.y * 0.9 + warp * 2.4 + id * 9);
 	float late = smoothstep(0.35, 0.95, rings) * (1 - smoothstep(0.95, 1, rings));
+	// Close by, the single years: fine lines that close into long pointed arches where the saw cut a ring twice
+	float year = frac(at.y * 42 + Fbm(float2(at.x * 0.55, at.y * 4.5) + id * 53, 3) * 13);
+	float years = (smoothstep(0.25, 0.9, year) * (1 - smoothstep(0.9, 1, year)) - 0.33) * Detail(0.02);
 	float fibre = Fbm(at * float2(9, 260) + id * 11, 2) * Detail(0.01) + 0.5 * (1 - Detail(0.01));
 	float2 k = at * float2(1.1, 6) + id * 71;
 	float3 knot = Cells(k * 0.45);
 	float eye = (1 - smoothstep(0.03, 0.12, knot.x)) * step(0.82, knot.z);
 	float3 light = float3(0.46, 0.27, 0.13), dark = float3(0.21, 0.10, 0.045);
-	float3 color = lerp(light, dark, late * 0.55 + (fibre - 0.5) * 0.35 + eye * 0.8) * lerp(0.68, 1.18, id);
+	float3 color = lerp(light, dark, late * 0.32 + years * 0.4 + 0.1 + (fibre - 0.5) * 0.35 + eye * 0.8) * lerp(0.68, 1.18, id);
 	color = lerp(color, dot(color, 0.33) * float3(1.0, 0.97, 0.93) * 1.1, old * 0.8);
 	s.color *= color * (1 - gap * 0.88);
-	s.roughness = lerp(0.62 + late * 0.12 + (fibre - 0.5) * 0.2 + old * 0.2, 0.2 + fibre * 0.08, varnish);
+	s.roughness = lerp(0.62 + late * 0.12 + (fibre - 0.5) * 0.2 + old * 0.2, 0.2 + fibre * 0.08 + years * 0.06, varnish);
 	s.occlusion *= 1 - gap * 0.7;
 	slope.y += (fibre - 0.5) * lerp(0.35, 0.03, varnish) + late * 0.05;
 	s.normal = ToWorld(Bump(s.local_up, f, Param(0).y < 0 ? slope.yx : slope));

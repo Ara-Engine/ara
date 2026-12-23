@@ -44,7 +44,7 @@ float4 AraVolume(VertextoPixel input, ShaderMaterial material, float3 P, min16ui
 		surface.extinction = 0;
 		surface.update();
 		Lighting lighting;
-		lighting.create(0, 0, 0, 0);
+		lighting.create(0, 0, GetAmbient(V), 0); // which stays where no probes are
 		TiledLighting(surface, lighting, GetFlatTileIndex(pixel, camera), camera);
 		half3 sky = 0; ara_open = AraOpen(P, 0);
 		[branch] if (GetScene().ddgi.probe_buffer >= 0)

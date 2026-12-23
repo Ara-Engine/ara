@@ -9,7 +9,7 @@ static class Overrides
 {
     sealed record One(string Text, string Node, string Kind, string Field, string Value)
     {
-        public bool Met; public bool Bad;
+        public bool Met => On.Count > 0; public bool Bad; public readonly HashSet<string> On = [];
         public bool Fits(Component c) => !Bad && c.GetType().Name.Equals(Kind, StringComparison.OrdinalIgnoreCase) && (Node == "" || c.Node.Name.Equals(Node, StringComparison.OrdinalIgnoreCase));
     }
     static readonly List<One> all = [];
@@ -32,11 +32,12 @@ static class Overrides
         if (all.Count > 0) foreach (var c in World.Everything().SelectMany(n => n.Components).ToList()) Apply(c);
     }
     /// <summary>Before a component starts, so that it starts with the value, and after, in case its start set another.</summary>
-    public static void Apply(Component c) { for (int i = 0; i < all.Count; ++i) if (all[i].Fits(c)) { all[i].Met = true; Set(all[i], c); } }
+    public static void Apply(Component c) { for (int i = 0; i < all.Count; ++i) if (all[i].Fits(c)) { all[i].On.Add(c.Node.Name); Set(all[i], c); } }
     /// <summary>At the end: a value that found nobody is a mistake, and the picture does not show what was asked for.</summary>
     public static void Close()
     {
         foreach (var one in all) if (!one.Met) Log.Error($"--set {one.Text}: nothing in this world had a {one.Kind}{(one.Node == "" ? "" : $" on a node called {one.Node}")}, until the end");
+            else if (one.On.Count > 1 && one.Node == "") Log.Info($"--set {one.Text} changed every {one.Kind}: {string.Join(", ", one.On.Take(8))}{(one.On.Count > 8 ? $" and {one.On.Count - 8} more" : "")}. Only one of them: {one.On.First()}.{one.Kind}.{one.Field}={one.Value}");
         all.Clear();
     }
 

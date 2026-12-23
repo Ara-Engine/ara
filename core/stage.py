@@ -141,22 +141,140 @@ def emission_once(text):
     return replace(text, "lighting.indirect.specular += surface.emissiveColor;", "", "ray tracing")
 
 
-def probes(text):
-    # Rays depend on the probe and frame alone, so the same run lights the same way.
-    return replace(text, "rng.init(DTid.xx, GetFrame().frame_count);", "rng.init(uint2(probeIndex, rayIndex), push.frameIndex);", "ddgi")
+def probe_shells(text):
+    """Three grids of probes around the camera in place of one over the whole world, see araProbes.hlsli."""
+    text = replace(text, "DDGI_MAX_RAYCOUNT = 512;", "DDGI_MAX_RAYCOUNT = 128;", "ddgi")  # see also probe_shells in renderer.py
+    # The long average moves by about a hundredth at a time. Small floats of six bits would round that away, and light would stay for seconds after its lamp is off.
+    a, b = text.index("		data.x = Pack_R11G11B10_FLOAT(varianceData.mean);"), text.index("		return varianceData;")
+    text = text[:a]+"""		data.xy = pack_half4(half4(varianceData.mean, varianceData.variance.x));
+		data.z = Pack_R11G11B10_FLOAT(varianceData.shortMean);
+		data.w = pack_half2(half2(varianceData.vbbr, varianceData.inconsistency));
+	}
+	inline DDGIVarianceData load()
+	{
+		DDGIVarianceData varianceData;
+		const half4 long_run = unpack_half4(data.xy);
+		varianceData.mean = long_run.rgb;
+		varianceData.variance = long_run.a;
+		varianceData.shortMean = Unpack_R11G11B10_FLOAT(data.z);
+		const half2 other = unpack_half2(data.w);
+		varianceData.vbbr = other.x;
+		varianceData.inconsistency = other.y;
+"""+text[b:]
+    a, b = text.index("inline float3 ddgi_cellsize()"), text.index("static const uint4 DDGI_DEPTH_BORDER_OFFSETS[68]")
+    return text[:a]+'#include "araProbes.hlsli"\n\n'+text[b:]
+
+
+def lamp_chosen(text):
+    """The rays of the bounced light ask a lamp that reaches the place, see araLamps.hlsli."""
+    a, b = text.index("#if 1\n	// Light sampling - direct static:"), text.index("#endif\n", text.index("radiance += light_count * max(0, shadow"))  # no lamp here has its light baked
+    text = text[:a]+text[b+len("#endif\n"):]
+    text = replace(text, "const uint light_index = lights().first_item() + rng.next_uint(light_count);", "float light_share;\n				const uint light_index = ara_lamp(surface.P, surface.N, rng, light_share);", "bounce")
+    text = replace(text, "if (NdotL > 0 && dist > 0)", "if (light_share > 0 && NdotL > 0 && dist > 0)", "bounce")
+    text = replace(text, "hit_result += light_count * max(0,", "hit_result += light_share * max(0,", "bounce")
+    text = replace(text, "				const uint light_count = lights().item_count();\n", "", "bounce")
+    i, fall = text.index("case ENTITY_TYPE_RECTLIGHT:"), "attenuation_pointlight(dist2, range, light.GetRange2Rcp())"
+    text = text[:i]+text[i:].replace(fall, f"({fall} * saturate(dot(-L, forward)))", 1)  # a panel shines ahead, not to its sides
+    return replace(text, "PUSHCONSTANT(push,", '#include "araLamps.hlsli"\n\nPUSHCONSTANT(push,', "bounce")
+
+
+def light_through_glass(text):
+    """Window panes and the like must not keep the light outside when it bounces. The rays took everything for solid."""
+    text = replace(text, "0xFF,							// uint InstanceInclusionMask", "push.instanceInclusionMask,		// uint InstanceInclusionMask", "bounce", 2)
+    head, tail = text.split("			RAY_FLAG_FORCE_OPAQUE,", 1)
+    return head + "			0," + replace(tail, "		while (q.Proceed());\n		if (q.CommittedStatus()", "		while (q.Proceed())\n			if (!AraLetsThrough(q.CandidateInstanceID(), q.CandidateGeometryIndex()))\n				q.CommitNonOpaqueTriangleHit();\n		if (q.CommittedStatus()", "bounce")
+
+
+def probe_rays(text):
+    # Rays depend on the probe and frame alone, so the same run lights the same way. Each probe turns them its own way, or all of a room would err alike at once.
+    text = replace(text, "rng.init(DTid.xx, GetFrame().frame_count);", "rng.init(uint2(probeIndex, 0xA7A), push.frameIndex);\n	const float3x3 turned = ara_turned(rng.next_float(), rng.next_float(), rng.next_float());\n	rng.init(uint2(probeIndex, rayIndex), push.frameIndex);", "ddgi")
+    text = replace(text, "const float3x3 random_orientation = (float3x3)g_xTransform;", "const float3x3 random_orientation = turned;", "ddgi")
+    text = lamp_chosen(light_through_glass(text))
+    # The back of something solid is told from its front by a negative number.
+    return replace(text, "				hit_depth *= 0.9; // push inwards to help avoid shadow leaks from inwards to outside\n", "				hit_depth = surface.material.IsDoubleSided() ? hit_depth * 0.9 : -2 - hit_depth;\n", "ddgi")
+
+
+def probe_pace(text):
+    """Half of the probes in the innermost grid and an eighth of the others have their turn in a frame, see ara_turns. One that is new or looks for its place gets all the rays there are, at once."""
+    text = replace(text, "	const float3 probePos = ddgi_probe_position(probeCoord);\n", """	const float3 probePos = ddgi_probe_position(probeCoord);
+	StructuredBuffer<DDGIProbe> probe_buffer = bindless_structured_ddgi_probes[descriptor_index(GetScene().ddgi.probe_buffer)];
+	const uint age = push.frameIndex == 0 ? 0 : ara_age(probe_buffer[probeIndex], probeCoord);
+	if (age >= 32 && ((probeIndex + push.frameIndex) & (ara_turns(push.rayCount) - 1)))
+	{
+		if (groupIndex == 0)
+			raycountBuffer[probeIndex] = 0;
+		return;
+	}
+""", "ddgi")
+    text = replace(text, "clamp(rayCount, DDGI_RAY_BUCKET_COUNT, DDGI_MAX_RAYCOUNT);", "clamp(rayCount, ara_shell == 0 ? 16 : 8, DDGI_MAX_RAYCOUNT);", "ddgi")
+    return replace(text, "		if(push.frameIndex == 0)\n", "		if (age < 16 || ara_full_look(age))\n", "ddgi")
 
 
 def probes_settle(text):
-    # A plain average over the first half second, so the light is right soon after a level starts. Then the slow blending takes over.
-    text = replace(text, "result = lerp(prev_result, result, 0.02);", "result = lerp(prev_result, result, max(0.02, rcp(push.frameIndex + 1.0)));", "ddgi")
-    return replace(text, "		MultiscaleMeanEstimator(result, varianceData, push.blendSpeed);\n", """		if (push.frameIndex > 0 && push.frameIndex < 32)
-		{
-			varianceData.mean = lerp(varianceData.mean, result, rcp(push.frameIndex + 1.0));
-			varianceData.shortMean = varianceData.mean;
-		}
-		else
-			MultiscaleMeanEstimator(result, varianceData, push.blendSpeed);
+    """Every probe counts its own updates, for they come into being whenever the camera moves."""
+    text = replace(text, "	const float maxDistance = ddgi_max_distance();\n", """	const float maxDistance = ddgi_max_distance();
+	const DDGIProbe before = ddgiProbeBuffer[probeIndex];
+	const uint age = push.frameIndex == 0 ? 0 : ara_age(before, probeCoord);
+	const float3 offset_before = age == 0 ? 0 : (float3)unpack_half3(before.offset) * ddgi_cellsize() * 0.5;
+	uint backs = 0;
+	float near_front = 1000000, near_back = 1000000, far_front = 0;
+	float3 near_front_way = 0, near_back_way = 0, far_front_way = 0;
 """, "ddgi")
+    text = replace(text, """	[branch]
+	if (groupIndex == 0 && push.frameIndex == 0)
+	{
+		ddgiProbeBuffer[probeIndex].offset = 0;
+	}
+	const float3 probe_limit = ddgi_cellsize() * 0.5;
+	float3 probeOffsetNew = 0;
+	const float probeOffsetDistance = maxDistance * DDGI_KEEP_DISTANCE;
+""", "", "ddgi")
+    text = replace(text, "	uint offset = 0;\n", "	const uint all_rays = remaining_rays;\n	uint offset = 0;\n	if (all_rays == 0)\n		return;\n", "ddgi")
+    text = replace(text, "				depth = clamp(ray.depth - 0.01, 0, maxDistance);\n			}\n", """				depth = clamp(ray.depth - 0.01, 0, maxDistance);
+				if (ray.depth < near_front) { near_front = ray.depth; near_front_way = ray.direction; }
+				if (ray.depth > far_front) { far_front = ray.depth; far_front_way = ray.direction; }
+			}
+			else if (ray.depth < -1.5)
+			{
+				depth = clamp((-2 - ray.depth) * 0.9, 0, maxDistance);
+				++backs;
+				if (-2 - ray.depth < near_back) { near_back = -2 - ray.depth; near_back_way = ray.direction; }
+			}
+""", "ddgi")
+    text = replace(text, "				depth = maxDistance;\n			}\n\n			if (depth < probeOffsetDistance)\n			{\n				probeOffsetNew -= ray.direction * (probeOffsetDistance - depth);\n			}\n", "				depth = maxDistance;\n				far_front = 1000000; far_front_way = ray.direction;\n			}\n", "ddgi")
+    # A plain average over the first updates, so the light is right soon after a level starts. Then the slow blending takes over.
+    text = replace(text, "	if (push.frameIndex > 0)\n	{\n		result = lerp(prev_result, result, 0.02);", "	if (age > 0)\n	{\n		result = lerp(prev_result, result, max(0.02, rcp(age + 1.0)));", "ddgi")
+    a, b = text.index("		[branch]\n		if(GetScene().voxelgrid.IsValid())"), text.index("#else\n\n	if (GTid.x < DDGI_COLOR_RESOLUTION")
+    text = text[:a]+"""		// A probe inside of something solid moves out through the nearest back of a surface, one close to a wall moves away from it, and one that has the room goes home.
+		// None leaves its own cell.
+		bool buried = ara_buried(before);
+		float3 moved = offset_before;
+		if (ara_full_look(age) || age == 0)
+		{
+			const float keep = ddgi_cellsize().y * 0.2;
+			buried = backs * 4 > all_rays;
+			if (buried)
+				moved += near_back_way * (near_back + keep * 0.5);
+			else if (near_front < keep)
+				moved += dot(near_front_way, far_front_way) <= 0 ? far_front_way * min(far_front * 0.5, keep - near_front) : -near_front_way * (keep - near_front);
+			else if (length(offset_before) > 0.001)
+				moved -= normalize(offset_before) * min(near_front - keep, length(offset_before));
+			if (any(abs(moved) > ddgi_cellsize() * 0.45))
+				moved = offset_before;
+		}
+		ddgiProbeBuffer[probeIndex].offset = ara_remember(moved / (ddgi_cellsize() * 0.5), probeCoord, age == 511 ? 448 : age + 1, buried);
+	}
+"""+text[b:]
+    text = replace(text, "		if (push.frameIndex == 0)\n		{\n			varianceData = (DDGIVarianceData)0;", "		if (age == 0)\n		{\n			varianceData = (DDGIVarianceData)0;", "ddgi")
+    return replace(text, "		MultiscaleMeanEstimator(result, varianceData, push.blendSpeed);\n", "		ara_settle(result, varianceData, age, push.blendSpeed, ara_turns(push.rayCount));\n", "ddgi")
+
+
+def probe_edge(text):
+    """Beyond the probes there is the light of the sky, as everywhere without them. Within them reflections show only as much of the sky as really arrives."""
+    where, ask = "rtreflectionCS", "ddgi_sample_irradiance(surface.P, surface.N, surface.dominant_lightdir, surface.dominant_lightcolor);"
+    mirror = "			lighting.indirect.specular += max(0, EnvironmentReflection_Global(surface));\n"
+    text = replace(text, mirror, "			half3 ara_bounce = 0;\n			[branch] if (GetScene().ddgi.probe_buffer >= 0)\n			{\n				ara_bounce = "+ask+"\n				ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R));\n			}\n"+mirror, where)
+    return replace(text, "lighting.indirect.diffuse = "+ask, "lighting.indirect.diffuse = ara_bounce + lighting.indirect.diffuse * ara_beyond;", where)
 
 
 def occlusion_rays(text):
@@ -261,6 +379,37 @@ inline void light_directional(""", "lightingHF")
     text = replace(text, "surface.P, L, texture_transmittancelut);\n	}\n\n	lighting.direct.diffuse = mad(light_color, BRDF_GetDiffuse(surface, surface_to_light), lighting.direct.diffuse);\n	lighting.direct.specular = mad(light_color, ",
         "surface.P, L, texture_transmittancelut);\n	}\n\n	lighting.direct.diffuse = mad(light_color, BRDF_GetDiffuse(surface, surface_to_light), lighting.direct.diffuse);\n	lighting.direct.specular = mad(light_color * (1 - GetWeather().rain_length), ", "lightingHF")
     return replace(text, "load_entitymatrix(light.GetMatrixIndex() + fallback_cascade), float4(surface.P, 1)", "load_entitymatrix(light.GetMatrixIndex() + fallback_cascade), float4(AraShadowPoint(light, surface, fallback_cascade, surface_to_light.NdotL), 1)", "lightingHF")
+
+
+def panel_shadow(text):
+    """See wide_panels in renderer.py: nothing of the light goes where the shadow map of a panel does not look."""
+    i = text.index("inline void light_rect(")
+    return text[:i]+replace(text[i:], "				light_color *= shadow_2D(light, shadow_pos.z, shadow_uv.xy, 0, surface.pixel);\n			}\n", "				light_color *= shadow_2D(light, shadow_pos.z, shadow_uv.xy, 0, surface.pixel) * (1 - smoothstep(0.35, 1, length(shadow_pos.xy)));\n			}\n			else light_color = 0;\n", "lightingHF")
+
+
+def soft_lamps(text):
+    """See araSoft.hlsli."""
+    ask = "shadow_2D(light, shadow_pos.z, shadow_uv.xy, 0, surface.pixel)"
+    for name, size in (("light_spot", "light.GetRadius() * 2"), ("light_rect", "float2(light_length, light_height)")):
+        i = text.index(f"inline void {name}("); j = text.index(ask, i)
+        text = text[:j]+f"AraSoftShadow(light, surface, {size}, ara_map, shadow_pos.xyz, shadow_uv, shadow_pos.w)"+text[j+len(ask):]
+    return replace(text, "inline void light_spot(", '#include "araSoft.hlsli"\ninline void light_spot(', "lightingHF")
+
+
+def panel_power(text):
+    """A panel lights what is in front of it as strongly as a lamp of the same power would. The renderer counted its size and its distance twice, which left next to nothing but its reflection.
+    The solid angle comes from van Oosterom and Strackee, which stays exact for lamps that are small or far."""
+    i = text.index("inline void light_rect("); head, text = text[:i], text[i:]
+    a, b = text.index("	// Solid angle based on the Frostbite"), text.index("	surface_to_light.NdotL = solid_angle * 0.2 * (")
+    text = text[:a]+"""	// The light of a panel by its solid angle, see Moving Frostbite to Physically Based Rendering by Sebastien Lagarde and Charles de Rousiers
+	const float3 r0 = p0 - surface.P, r1 = p1 - surface.P, r2 = p2 - surface.P, r3 = p3 - surface.P;
+	const float3 v0 = normalize(r0), v1 = normalize(r1), v2 = normalize(r2), v3 = normalize(r3);
+	const float ara_front = dot(surface.P - light.position, forward) * light_area;
+	const float solid_angle = 2 * (atan2(ara_front / (length(r0) * length(r1) * length(r2)), 1 + dot(v0, v1) + dot(v1, v2) + dot(v2, v0)) + atan2(ara_front / (length(r0) * length(r2) * length(r3)), 1 + dot(v0, v2) + dot(v2, v3) + dot(v3, v0)));
+
+"""+text[b:]
+    text = replace(text, "	light_color = AraReach(light_color, attenuation_pointlight(dist2, range, light.GetRange2Rcp()));", "	const float ara_fall = attenuation_pointlight(dist2, range, light.GetRange2Rcp()); const half3 ara_full = AraReach(light_color, ara_fall * dist2 / light_area);\n	light_color = AraReach(light_color, ara_fall * saturate(dot(-L, forward)));", "lightingHF")
+    return head+replace(text, "half3 light_color_diffuse = light_color * light_area * PI; // I increase the light color by the surface area, because I want larger lights to illuminate more.", "half3 light_color_diffuse = ara_full;", "lightingHF")
 
 
 def sky_light(text):
@@ -490,6 +639,7 @@ def contact_reach(text):
     text = replace(text, "ray_depth_delta > 0.02 &&", "ray_depth_delta > max(max(0.02, ara_step), ray_depth_real * 0.0015) &&", "screenspaceshadow")
     # What faces away from a light counted as in full shadow. How much a bump, a leaf or something beside a large lamp gets is not decided here, and it had hard black patches.
     text = replace(text, "					shadow_mask[mask_bucket] |= mask << mask_shift;\n				}\n", "					shadow_mask[mask_bucket] |= mask << mask_shift;\n				}\n				else\n				{\n					shadow_mask[shadow_index / 4] |= 255u << ((shadow_index % 4) * 8);\n				}\n", "screenspaceshadow")
+    text = replace(text, "static const float thickness = 0.5;", "static const float thickness = 0.2;", "screenspaceshadow")
     return replace(text, "float shadow = 1 - occlusion;", "float shadow = 1 - occlusion * ara_near;", "screenspaceshadow")
 
 
@@ -508,6 +658,11 @@ inline uint AraRayPart(uint instance, uint part)
 	ShaderMeshInstance inst = load_instance(instance);
 	uint per = max(1, inst.geometryCount), levels = max(1, inst.baseGeometryCount / per), level = min(levels > 6 ? 3 : 2, levels - 1);
 	return inst.baseGeometryOffset + level * per + part - inst.geometryOffset;
+}
+inline bool AraLetsThrough(uint instance, uint part)
+{
+	ShaderMaterial material = load_material(load_geometry(load_instance(instance).geometryOffset + part).materialIndex);
+	return material.IsTransparent() || !material.IsCastingShadow();
 }
 #endif
 """
@@ -594,7 +749,7 @@ def open_sky(text):
     text = replace(text, "surface.P, L, texture_transmittancelut);\n	}\n\n	lighting.direct.diffuse = mad(light_color, ", "surface.P, L, texture_transmittancelut);\n	}\n	light_color *= ara_sun;\n\n	lighting.direct.diffuse = mad(light_color, ", "lightingHF")
     text = replace(text, "#endif // NO_FLAT_AMBIENT\n\n	return ambient;\n", "#endif // NO_FLAT_AMBIENT\n\n	return ambient * ara_open;\n", "lightingHF")
     a, b = text.index("inline half3 EnvironmentReflection_Global("), text.index("half4 EnvironmentReflection_Local(")
-    return text[:a]+replace(text[a:b], "MIP).rgb", "MIP).rgb * ara_open", "lightingHF", text[a:b].count("MIP).rgb"))+text[b:]
+    return text[:a]+replace(text[a:b], "MIP).rgb", "MIP).rgb * (ara_open * ara_sees)", "lightingHF", text[a:b].count("MIP).rgb"))+text[b:]
 
 
 def open_place(where, line, place="surface.P, surface.N"):
@@ -608,11 +763,37 @@ def open_probes(text):
 
 
 def open_bounce(text):
-    text = replace(text, "surface.dominant_lightdir, surface.dominant_lightcolor);\n", "surface.dominant_lightdir, surface.dominant_lightcolor) * lerp(0.6, 1, ara_open);\n", "shadingHF")
+    ask = "ddgi_sample_irradiance(surface.P, surface.N, surface.dominant_lightdir, surface.dominant_lightcolor)"
+    # The probes come before the reflections, which want to know how much of the sky they may show.
+    text = replace(text, "#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "	half3 ara_bounce = 0;\n	[branch] if (GetScene().ddgi.probe_buffer >= 0)\n	{\n		ara_bounce = "+ask+";\n		ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R));\n	}\n#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "shadingHF")
+    text = replace(text, "		half3 irradiance = "+ask+";\n", "		half3 irradiance = ara_bounce * lerp(0.6, 1, ara_open);\n", "shadingHF")
     # Where no sky is to be seen metal would have nothing to mirror. It shows the light that the walls throw back.
     text = replace(text, "		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "		lighting.indirect.specular += irradiance * GetGIBoost() * (1 - ara_open) * surface.F;\n		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "shadingHF")
-    # In a wide land the probes stand far apart, some of them inside of hills, and whole walls would be black. Where the map tells how much of the sky a place sees it gets at least that.
-    return replace(text, "			lighting.indirect.diffuse = irradiance;\n", "			lighting.indirect.diffuse = ara_mapped ? max(irradiance, lighting.indirect.diffuse) : irradiance;\n", "shadingHF")
+    # Beyond the probes there is the light of the sky. Where the map tells how much of it a place sees it gets at least that.
+    return replace(text, "			lighting.indirect.diffuse = irradiance;\n", "			irradiance += lighting.indirect.diffuse * ara_beyond;\n			lighting.indirect.diffuse = ara_mapped ? max(irradiance, lighting.indirect.diffuse) : irradiance;\n", "shadingHF")
+
+
+def shown(name):
+    """One property of the surfaces instead of the picture: colours, normals, roughness, metal. See ara_look in view.cpp and shown in renderer.py."""
+    old, new = {
+        "lightingHF": ("inline void ApplyLighting(in Surface surface, in Lighting lighting, inout half4 color)\n{\n", """#ifndef ENVMAPRENDERING
+	const uint ara_look = GetFrame().options >> 24;
+	[branch] if (ara_look && ara_look < 5)
+	{
+		const half4 colours = surface.baseColor;
+		color.rgb = ara_look == 1 ? colours.rgb : ara_look == 2 ? (half3)(surface.N * 0.5 + 0.5) : ara_look == 3 ? (half3)surface.roughness : (half3)saturate(1 - dot(surface.albedo, 1) / max(0.001, dot(colours.rgb, 1)));
+		return;
+	}
+	if (ara_look == 5) surface.albedo = 0.5;
+#endif // ENVMAPRENDERING
+"""),
+        "fogHF": ("inline half GetFogAmount(float distance, float3 O, float3 V)\n{\n", "	if (GetFrame().options >> 24) return 0;\n"),
+        "tonemap": ("	result = saturateMediump(result);\n", None),
+    }[name]
+    if new is None:
+        text = lambda t: replace(replace(t, "	result.rgb *= exposure;\n", "	const half3 ara_raw = result.rgb;\n	result.rgb *= exposure;\n", name), old, "	{ const uint ara_look = GetFrame().options >> 24; if (ara_look && ara_look < 5) result.rgb = ara_look == 1 ? ApplySRGBCurve_Fast(saturate(ara_raw)) : saturate(ara_raw); }\n" + old, name)
+        return text
+    return lambda t: replace(t, old, old + new, name)
 
 
 def open_fog(text):
@@ -625,17 +806,18 @@ def open_fog(text):
 
 patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_first("objectHF", "	TiledLighting(surface, lighting, flat_tile_index, camera);\n", "ScreenCoord")(object_shader(t)),
            "visibility_shadeCS.hlsl": traced_first("visibility_shadeCS", "	TiledLighting(surface, lighting, entity_flat_tile_index, camera);\n", "surface.screenUV"), "surfaceHF.hlsli": ray_surface, "skyHF.hlsli": sky,
-           "rtdiffuseCS.hlsl": emission_once, "ddgi_raytraceCS.hlsl": lambda t: open_probes(probes(t)), "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
+           "rtdiffuseCS.hlsl": emission_once, "ShaderInterop_DDGI.h": probe_shells, "ddgi_rayallocationCS.hlsl": probe_pace, "ddgi_raytraceCS.hlsl": lambda t: open_probes(probe_rays(t)), "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
            "emittedparticle_emitCS.hlsl": emit, "emittedparticle_simulateCS.hlsl": simulate, "emittedparticleHF.hlsli": haze_input, "emittedparticleVS_shadow.hlsl": ball_shadow, "emittedparticlePS_shadow.hlsl": ball_depth,
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
-           "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: film(dithering(t)), "volumetricCloud_reprojectCS.hlsl": clouds,
-           "fogHF.hlsli": lambda t: open_fog(fog(t)), "lightingHF.hlsli": lambda t: open_sky(lamp_size(mirrored_once(far_lights(glow_in_gas(sky_light(sun_shadow(t))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: open_bounce(figure_shade(t)), "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: sky_detail(emission_once(t))}
+           "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: shown("tonemap")(film(dithering(t))), "volumetricCloud_reprojectCS.hlsl": clouds,
+           "fogHF.hlsli": lambda t: shown("fogHF")(open_fog(fog(t))), "lightingHF.hlsli": lambda t: shown("lightingHF")(soft_lamps(open_sky(lamp_size(mirrored_once(panel_power(far_lights(glow_in_gas(sky_light(panel_shadow(sun_shadow(t))))))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: open_bounce(figure_shade(t)), "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: probe_edge(sky_detail(emission_once(t)))}
 for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "rtdiffuseCS", "raytraceCS", "raytraceCS_rtapi",
              "renderlightmapPS", "renderlightmapPS_rtapi"):
     patches[name+".hlsl"] = (lambda first: lambda text: every_surface(first(text) if first else text))(patches.get(name+".hlsl"))
 
 
+patches["surfel_raytraceCS.hlsl"] = (lambda first: lambda text: lamp_chosen(light_through_glass(first(text))))(patches["surfel_raytraceCS.hlsl"])
 for name in ("ddgi_raytraceCS", "raytraceCS", "rtaoCS", "rtdiffuseCS", "rtreflectionCS", "screenspaceshadowCS", "surfel_raytraceCS", "renderlightmapPS"):
     patches[name+".hlsl"] = (lambda first: lambda text: ray_parts(first(text) if first else text))(patches.get(name+".hlsl"))
 

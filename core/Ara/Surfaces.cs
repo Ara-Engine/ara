@@ -26,6 +26,12 @@ public static class Surfaces
     public static Material Concrete(float panels = 0, float wear = 0, Color? color = null) => Make("Concrete", color).With(0, V(panels, wear));
     public static Material Brick(Color? color = null, float wear = 0, Color? mortar = null, float length = 0, float height = 0) => Make("Brick", color).With(0, V(length, height, wear)).With(1, C(mortar));
     public static Material Cobbles(float size = 0, float round = 0, Color? color = null, Color? joint = null) => Make("Cobbles", color).With(0, V(size, round)).With(1, C(joint));
+    /// <summary>A painted wall or ceiling indoors. rough is the texture that the roller left, wear brings cracks and stains and from .4 on lets the paint come off, gloss is for kitchens and hospitals.</summary>
+    public static Material Plaster(Color? color = null, float rough = 0, float wear = 0, float gloss = 0) => Make("Plaster", color ?? "#d9d3c7", .9f).With(0, V(rough, wear, gloss));
+    /// <summary>Printed paper on a wall, in stripes this wide in metres with an ornament on every other one. ornament .001 leaves the stripes.</summary>
+    public static Material Wallpaper(Color? color = null, Color? print = null, float stripe = 0, float ornament = 0, float wear = 0, float shine = 0) => Make("Wallpaper", color ?? "#8d9a84", .8f).With(0, V(stripe, ornament, wear, shine)).With(1, C(print, print == null ? 0 : 1));
+    /// <summary>Polished stone with veins. slab is the size of the plates in metres, negative for one piece as in columns and tops. A second colour lays a checkerboard.</summary>
+    public static Material Marble(Color? color = null, float slab = 0, float veins = 0, float polish = 0, float wear = 0, Color? vein = null, Color? second = null) => Make("Marble", color ?? "#d8d4cc", .2f).With(0, V(slab, veins, polish, wear)).With(1, C(vein)).With(2, C(second, second == null ? 0 : 1));
     /// <summary>Give a second colour for a checkerboard.</summary>
     public static Material Tiles(float size = 0, float gloss = 0, Color? color = null, Color? second = null, Color? joint = null, float joints = 0, float variation = 0) => Make("Tiles", color).With(0, V(size, joints, variation, gloss)).With(1, C(second, second == null ? 0 : 1)).With(2, C(joint));
     /// <summary>A whole building front on one box: windows, floors and rooms behind the glass. lit is the share of rooms with light.</summary>
@@ -36,9 +42,9 @@ public static class Surfaces
     public static Material Shingles(float width = 0, float row = 0, float weather = 0, float round = 0, Color? color = null) => Make("Shingles", color).With(0, V(width, row, weather, round));
     /// <summary>Straw on a roof, in courses this high. .001 is a haystack.</summary>
     public static Material Thatch(float course = 0, Color? color = null) => Make("Thatch", color, .95f).With(0, V(course));
-    /// <summary>Bare metal. A coat of 1 gives the dull grey of zinc-dipped steel: barriers, roofs, lamp posts.</summary>
+    /// <summary>Bare metal, a little rusty unless rust is .001. A coat of 1 gives the dull grey of zinc-dipped steel: barriers, roofs, lamp posts.</summary>
     public static Material Metal(float rust = 0, float brushed = 0, float polish = 0, Color? color = null, float coat = 0) => Make("Metal", color ?? "#b8bcc0", .4f, 1).With(0, V(rust, brushed, polish, coat));
-    /// <summary>Painted steel that has been used.</summary>
+    /// <summary>Painted steel that has been used, with scratches, dirt and rust. For something new wear and dirt are .001. Walls of a house are Plaster.</summary>
     public static Material Paint(Color color, float wear = 0, float gloss = 0, float dirt = 0) => Make("Paint", color, .4f).With(0, V(wear, gloss, dirt));
     /// <summary>Hull plates with seams, bolts, vents and strip lights, for ships, stations and factories.</summary>
     public static Material Panels(float size = 0, float wear = 0, float lit = 0, Color? color = null, Color? light = null, float brightness = 0, Color? accent = null, float share = 0) => Make("Panels", color, .5f).With(0, V(size, wear, lit)).With(1, C(light, brightness)).With(2, C(accent, share));

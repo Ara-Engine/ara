@@ -77,3 +77,6 @@ W = T
 NW = TB
 {0:0} m = {0:0} m
 {0:0.0} km = {0:0.0} km
+Open door = Mở cửa
+Close door = Đóng cửa
+Use = Dùng

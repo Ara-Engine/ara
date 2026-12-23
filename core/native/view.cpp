@@ -592,6 +592,34 @@ static void rain_pass(float dt,bool jumped) {
     passes[0].params1={rain.amount,float(std::fmod(elapsed_time,600.)),color,0};
 }
 
+// How much the lamps around the viewer changed since the last picture, 0..1. Bounced light follows at once then, and keeps still otherwise, see ara_settle in araProbes.hlsli.
+static float lamps_changed(float dt) {
+    struct Lamp {float power;XMFLOAT3 at,way;bool sun;};
+    static wi::unordered_map<Entity,Lamp> before;
+    static float hurry=0; // above 1 it lasts for a while
+    wi::unordered_map<Entity,Lamp> now;
+    float all[2]={},other[2]={};
+    auto gap=[](const XMFLOAT3& a,const XMFLOAT3& b) {return XMVectorGetX(XMVector3Length(XMLoadFloat3(&a)-XMLoadFloat3(&b)));};
+    for (size_t i=0;i<scene->lights.GetCount();++i) {
+        const auto& l=scene->lights[i];
+        const bool sun=l.type==LightComponent::DIRECTIONAL;
+        const float far=sun ? 0 : gap(l.position,camera.Eye)/8;
+        const Lamp lamp={l.intensity*std::max({l.color.x,l.color.y,l.color.z})/(1+far*far),l.position,l.direction,sun};
+        const auto it=before.find(scene->lights.GetEntity(i));
+        const float was=it==before.end() ? 0 : it->second.power;
+        all[sun]+=std::max(lamp.power,was);
+        other[sun]+=std::abs(lamp.power-was);
+        if (was>0) other[sun]+=std::min(lamp.power,was)*std::min(1.f,(sun ? 0 : gap(lamp.at,it->second.at)/2)+gap(lamp.way,it->second.way));
+        now[scene->lights.GetEntity(i)]=lamp;
+    }
+    for (const auto& [id,lamp]:before) if (!now.count(id)) {all[lamp.sun]+=lamp.power;other[lamp.sun]+=lamp.power;}
+    before=std::move(now);
+    float most=0;
+    for (int k=0;k<2;++k) if (all[k]>0) most=std::max(most,other[k]/all[k]);
+    hurry=std::max(hurry*std::exp(-2.5f*dt),std::clamp(4*(1.5f*most-.03f),0.f,4.f));
+    return std::min(hurry,1.f);
+}
+
 // Everything one view needs before it is drawn. True while its light has to follow at once.
 static bool look_ahead(float dt) {
     place_camera();
@@ -649,6 +677,8 @@ ARA void ara_render(float dt) {
     bool flat=flat_on();
     if (!flat) {
         for (auto& r:ribbons_drawn) wi::renderer::DrawTrail(r.get());
+        wi::renderer::SetDDGIBlendSpeed(lamps_changed(dt));
+        scene->ddgi.grid_min=camera.Eye; // the probes of the bounced light lie around it, see araProbes.hlsli
         view->Update(std::max(dt,1e-6f)); // the renderer takes no notice of new objects when no time passes at all
         view->PostUpdate();
         stats.update_ms=since();
@@ -812,6 +842,8 @@ ARA void ara_highlight(const uint64_t* objects,int count) {
     highlighted.assign(objects,objects+count);
     for (auto id:highlighted) if (auto* o=scene->objects.GetComponent(id)) o->SetUserStencilRef(highlight_stencil);
 }
+namespace wi::renderer {extern int ara_look;}
+ARA void ara_look(int what) {wi::renderer::ara_look=std::clamp(what,0,5);}
 ARA void ara_wireframe(int on) {wi::renderer::SetWireframeMode(on?wi::renderer::WIREFRAME_OVERLAY:wi::renderer::WIREFRAME_DISABLED);}
 
 // The renderer writes JPEG at quality 100, which is five times as much for an agent to receive as what the eye can tell apart.
@@ -976,6 +1008,13 @@ ARA void ara_scatter(uint64_t mesh,int count,const mat4* world,const AraObject* 
     }
 }
 
+// The renderer's panels shine along -Z, unlike its other lights. This turns one into the other and back.
+static void turn_panel(XMFLOAT4X4& w) {
+    XMFLOAT4X4 m=w;
+    w._11=-m._11;w._12=-m._12;w._13=-m._13;
+    w._21=m._31;w._22=m._32;w._23=m._33;
+    w._31=m._21;w._32=m._22;w._33=m._23;
+}
 ARA void ara_transforms(int count,const uint64_t* ids,const mat4* world) {
     for (int i=0;i<count;++i) if (auto* t=scene->transforms.GetComponent(ids[i])) {
         auto& w=t->world;
@@ -984,10 +1023,11 @@ ARA void ara_transforms(int count,const uint64_t* ids,const mat4* world) {
         face(ids[i],w);
         // The renderer's decals reach one unit to each side, ours are unit boxes
         if (scene->decals.Contains(ids[i])) for (int r=0;r<3;++r) for (int c=0;c<3;++c) w.m[r][c]*=.5f;
-        if (scene->lights.Contains(ids[i])) { // the renderer's lights shine along -Y, everything here faces +Z
+        if (auto* l=scene->lights.GetComponent(ids[i])) { // the renderer's lights shine along -Y, everything here faces +Z
             XMFLOAT4X4 m=w;
             w._21=-m._31;w._22=-m._32;w._23=-m._33;
             w._31=m._21;w._32=m._22;w._33=m._23;
+            if (l->type==LightComponent::RECTANGLE) turn_panel(w);
         }
     }
 }
@@ -1017,7 +1057,9 @@ ARA void ara_light_set(uint64_t id,const AraLight* v) {
     auto* l=scene->lights.GetComponent(id);
     if (!l) return;
     static constexpr LightComponent::LightType types[]={LightComponent::DIRECTIONAL,LightComponent::POINT,LightComponent::SPOT,LightComponent::RECTANGLE};
-    l->type=types[std::clamp(v->type,0,3)];
+    const auto type=types[std::clamp(v->type,0,3)];
+    if ((type==LightComponent::RECTANGLE)!=(l->type==LightComponent::RECTANGLE)) if (auto* at=scene->transforms.GetComponent(id)) turn_panel(at->world);
+    l->type=type;
     l->color=xm(v->color);l->intensity=v->intensity;l->range=v->range;
     l->innerConeAngle=v->inner;l->outerConeAngle=v->outer;
     l->radius=v->radius;l->length=v->width;l->height=v->height;
@@ -1329,7 +1371,7 @@ static void set_picture(AraPicture v) {
     bool rt=ray_tracing();
     if (!rt) {
         if (v.reflections==2) v.reflections=1;
-        if (v.bounce==2 || v.bounce==4) v.bounce=1;
+        if (v.bounce==2 || v.bounce>=4) v.bounce=1;
         if (v.shadows==2) v.shadows=1;
         if (v.ao==4) v.ao=3;
     }
@@ -1377,8 +1419,8 @@ static void set_picture(AraPicture v) {
         view->setSSGIEnabled(v.bounce==1);
         view->setRaytracedDiffuseEnabled(v.bounce==2);
         wi::renderer::SetSurfelGIEnabled(v.bounce==3);
-        wi::renderer::SetDDGIEnabled(v.bounce==4);
-        wi::renderer::SetDDGIRayCount(128); // half of what the renderer starts with: twice as fast, and the pictures are as steady
+        wi::renderer::SetDDGIEnabled(v.bounce>=4);
+        wi::renderer::SetDDGIRayCount(v.bounce==5 ? 32 : 64); // at most, for a probe that has settled. With 32 they also have their turn half as often. New ones have twice as many, see probe_pace in stage.py
     }
     wi::renderer::SetGIBoost(v.gi_boost>0?v.gi_boost:1);
     if (changed(&AraPicture::shadows) || changed(&AraPicture::shadow_size)) {
@@ -1389,6 +1431,7 @@ static void set_picture(AraPicture v) {
         wi::renderer::SetShadowPropsCube(std::max(128,v.shadow_size/4));
     }
     wi::renderer::SetScreenSpaceShadowsEnabled(v.contact_shadows);
+    view->setScreenSpaceShadowRange(.45f); // farther up the maps know better, and a picture does not say how thick things are
     static constexpr wi::renderer::Tonemap tones[]={wi::renderer::Tonemap::Reinhard,wi::renderer::Tonemap::ACES,
         wi::renderer::Tonemap::Uchimura,wi::renderer::Tonemap::Clamp};
     view->setTonemap(tones[std::clamp(v.tonemap,0,3)]);

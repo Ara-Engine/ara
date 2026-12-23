@@ -77,3 +77,6 @@ W = 西
 NW = 北西
 {0:0} m = {0:0} m
 {0:0.0} km = {0:0.0} km
+Open door = ドアを開ける
+Close door = ドアを閉める
+Use = 使う

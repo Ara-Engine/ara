@@ -32,12 +32,12 @@ static unsafe class Inspection
     internal static List<Vector4> Look(Dictionary<Node, Matrix4x4> before)
     {
         found.Clear(); var pieces = Pieces(); count = pieces.Count; foreach (var p in pieces) p.Moved = !before.TryGetValue(p.Node, out var then) || Far(then, p.Node.Matrix) > .004f;
-        Seen(); Places(pieces); Twice(pieces); Flicker(pieces); Standing(pieces); Falling(); Solid(pieces); Files(); var texts = Words(); var said = new HashSet<string>(); int k = 0;
+        Seen(); Places(pieces); Twice(pieces); Flicker(pieces); Standing(pieces); Stiff(); Falling(); Solid(pieces); Files(); var texts = Words(); var said = new HashSet<string>(); int k = 0;
         foreach (var l in Log.lines.ToArray()) if (l.Level is "error" or "warning" && said.Add(l.Text) && ++k <= 30) if (l.Text.StartsWith("Missing asset: ") && found.FindIndex(f => f.Text.Contains($" names {l.Text[15..]},")) is >= 0 and var i) found[i] = found[i] with { Fault = true }; else Say(l.Level == "error", l.Text.Split('\n')[0]); // what the game itself complained about, once each
         return texts;
     }
     /// <summary>The same for the editor, which has the interface to itself: only what stands in the scene and in the files.</summary>
-    internal static List<Finding> Scene() { found.Clear(); var pieces = Pieces(); Places(pieces); Twice(pieces); Flicker(pieces); Standing(pieces); if (World.Playing) { Falling(); Solid(pieces); } Files(); return [.. found.OrderByDescending(f => f.Fault)]; }
+    internal static List<Finding> Scene() { found.Clear(); var pieces = Pieces(); Places(pieces); Twice(pieces); Flicker(pieces); Standing(pieces); Stiff(); if (World.Playing) { Falling(); Solid(pieces); } Files(); return [.. found.OrderByDescending(f => f.Fault)]; }
     static int count;
     static string Some(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
     static string At(Vector3 p) => FormattableString.Invariant($"{p.X:0.#},{p.Y:0.#},{p.Z:0.#}");
@@ -155,6 +155,13 @@ static unsafe class Inspection
             next[..m].CopyTo(now); n = m;
         }
         float area = 0; Vector2 middle = default; for (int i = 0; i < n; ++i) { area += Cross(now[i], now[(i + 1) % n]) / 2; middle += now[i]; } return (MathF.Abs(area), n > 0 ? middle / n : default);
+    }
+
+    // ---- people as they were modelled
+    static void Stiff()
+    {
+        foreach (var g in World.All<ModelView>().Where(v => v.Enabled && v.Model is { Human: true } && v.Node.ActiveInWorld && !v.Node.Components.Any(c => c is Animator or Ragdoll)).GroupBy(v => v.Model!.Source).Take(6))
+            Say(false, $"{Name(g.First().Node)}{(g.Count() > 1 ? $" and {Some(g.Count() - 1, "other")}" : "")} at {At(g.First().Node.Position)} {(g.Count() > 1 ? "stand" : "stands")} with straight arms, the way it was modelled. node.Add<Animator>().Play(\"idle\") makes it stand like a person", g.First().Node.Position, 1.5f, node: g.First().Node);
     }
 
     // ---- things in the air

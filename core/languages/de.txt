@@ -77,3 +77,6 @@ W = W
 NW = NW
 {0:0} m = {0:0} m
 {0:0.0} km = {0:0.0} km
+Open door = Tür öffnen
+Close door = Tür schließen
+Use = Benutzen

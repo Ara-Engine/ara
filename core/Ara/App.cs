@@ -152,6 +152,8 @@ public static unsafe class App
     /// <summary>What captures and scripted input go by: game time, which runs on while the game is paused.</summary>
     internal static double Script => Editing ? Clock : Time.Now + held; static double held;
     static bool Moving => World.Playing && !Paused;
+    /// <summary>What the renderer can show of all surfaces instead of the picture, by its number.</summary>
+    internal static readonly string[] Alone = ["picture", "colours", "normals", "roughness", "metal", "light"];
 
     /// <summary>What the command line takes besides words for the game. Those have no dashes in front, or come after a lone "--".</summary>
     const string Known = "--shot --film --hear --check --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --mod --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
@@ -187,7 +189,7 @@ public static unsafe class App
                     case "--size": var s = Value().Split('x'); o.Width = int.Parse(s[0]); o.Height = int.Parse(s[1]); break;
                     case "--input": o.Input = Value(); break;
                     case "--scene": o.Scene = Value(); break;
-                    case "--do": o.Do.AddRange(Value().Split(',')); break;
+                    case "--do": o.Do.AddRange(System.Text.RegularExpressions.Regex.Split(Value(), @",(?![^(]*\))")); break;
                     case "--model": o.Model = Value(); break;
                     case "--set": o.Overrides.AddRange(Value().Split(',')); break;
                     case "--test": o.Test = Headless = true; if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Filter = Value(); break;
@@ -411,16 +413,21 @@ public static unsafe class App
     static readonly Stopwatch curtain = new(), started = Stopwatch.StartNew(); static string told = ""; internal static bool starting; static int main;
     /// <summary>What the game does when it starts.</summary>
     internal static void StartGame() => start!();
-    /// <summary>--do Night.Dawn: call a static method of the game, which brings it to a moment that would take long to play to.</summary>
-    internal static void Do(string name)
+    /// <summary>--do Night.Dawn or "Shift.Use(desk)": call a method of the game, which brings it to a moment that would take long to play to. A static one, or one of a component that is in the world.</summary>
+    internal static void Do(string call)
     {
-        var all = game.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-            .Where(m => m.GetParameters().Length == 0 && !m.IsGenericMethod && m.ReturnType == typeof(void) && !m.Name.Contains('<')).ToList();
-        static string Full(MethodInfo m) => $"{m.DeclaringType!.Name}.{m.Name}";
-        var m = all.Find(m => Full(m).Equals(name, StringComparison.OrdinalIgnoreCase)) ?? all.Find(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-            ?? throw new Unknown($"There is no static void {name}(). {(all.Count > 0 ? $"There are: {string.Join(", ", all.Where(m => !m.IsDefined(typeof(TestAttribute))).Select(Full).Take(40))}" : "Write one that brings the game to the moment you want to see")}");
+        int open = call.IndexOf('('); var name = open < 0 ? call : call[..open]; string[] with = open < 0 || call[(open + 1)..].TrimEnd(')') is "" ? [] : [.. call[(open + 1)..].TrimEnd(')').Split(',').Select(v => v.Trim(' ', '"'))];
+        static bool Simple(Type t) => t == typeof(string) || t.IsEnum || t == typeof(bool) || t == typeof(int) || t == typeof(float);
+        var all = game.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly).Where(m => m.IsStatic || t.IsSubclassOf(typeof(Component)) && !m.IsVirtual))
+            .Where(m => m.GetParameters().All(p => Simple(p.ParameterType)) && !m.IsGenericMethod && m.ReturnType == typeof(void) && !m.IsSpecialName && !m.Name.Contains('<') && !m.IsDefined(typeof(TestAttribute))).ToList();
+        static string Full(MethodInfo m) => $"{m.DeclaringType!.Name}.{m.Name}"; static string Shape(MethodInfo m) => $"{Full(m)}{(m.GetParameters() is { Length: > 0 } p ? $"({string.Join(", ", p.Select(p => p.Name))})" : "")}";
+        bool Fits(MethodInfo m) => m.GetParameters() is var p && with.Length <= p.Length && p.Skip(with.Length).All(p => p.HasDefaultValue);
+        var known = all.Where(m => Full(m).Equals(name, StringComparison.OrdinalIgnoreCase)).DefaultIfEmpty().Concat(all.Where(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase))).OfType<MethodInfo>().ToList();
+        var m = known.Find(Fits) ?? throw new Unknown(known.Count > 0 ? $"{Shape(known[0])} takes {known[0].GetParameters().Length} values" : $"There is no void {name}() in this game. {(all.Count > 0 ? $"There are: {string.Join(", ", all.OrderBy(m => !m.IsStatic).Select(Shape).Take(40))}" : "Write one that brings the game to the moment you want to see")}");
+        object Value(string text, Type t) { try { return t == typeof(string) ? text : t.IsEnum ? Enum.Parse(t, text, true) : Convert.ChangeType(text, t, System.Globalization.CultureInfo.InvariantCulture); } catch (Exception e) when (e is FormatException or ArgumentException) { throw new Unknown($"{Shape(m)}: {text} is no {t.Name}{(t.IsEnum ? $", which is {string.Join(", ", Enum.GetNames(t))}" : "")}"); } }
         World.StartPending(); // what the game made has to stand before anybody can change it
-        try { m.Invoke(null, null); } catch (TargetInvocationException e) when (e.InnerException != null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerException); }
+        var on = m.IsStatic ? null : World.Everything().SelectMany(n => n.Components).FirstOrDefault(m.DeclaringType!.IsInstanceOfType) ?? throw new Unknown($"Nothing in the world has a {m.DeclaringType!.Name} yet");
+        try { m.Invoke(on, [.. m.GetParameters().Select((p, i) => i < with.Length ? Value(with[i], p.ParameterType) : p.DefaultValue)]); } catch (TargetInvocationException e) when (e.InnerException != null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerException); }
         World.StartPending(); World.ApplyTouched();
     }
     /// <summary>Running from a folder made by "ara pack".</summary>
@@ -459,8 +466,8 @@ public static unsafe class App
     /// <summary>The end of a frame that nobody sees. The camera still stands where it belongs, for Camera.ToScreen and Ray, and buttons still answer while a script plays.</summary>
     static void Unseen(float dt)
     {
-        if (!Editing) Camera.Send(dt); Audio.Update();
-        if (Scripted.Busy || Recording.On) { Ui.Begin(Width, Height); World.RunDraw(); Terminal.Draw(); Ui.End(); }
+        if (!Editing) { Camera.Send(dt); Lightning.Update(); Ambience.Update(); } Audio.Update();
+        if (Scripted.Busy || Recording.On) { Ui.Begin(Width, Height); World.RunDraw(); Terminal.Draw(); Ui.End(); Capture(); }
         Input.EndFrame();
     }
     /// <summary>Advance the simulation and draw one frame.</summary>
@@ -491,7 +498,7 @@ public static unsafe class App
         Ui.Begin(Width, Height);
         bool bare = options.Bare || Inspection.Alone; if (!bare) World.RunDraw();
         if (Editing) Editor.Studio.Frame(); else { if (!bare) Subtitles.Draw(); if (ShowStats) Hud.Stats(); Sketch.Values(); Commands.Frame(); Terminal.Draw(); Inspection.Over?.Invoke(); }
-        Ui.End();
+        Ui.End(); Capture();
         Ui.Flush();
         if (tool == null) World.Sync(); long ready = Stopwatch.GetTimestamp();
         if (tool == null) Native.ara_render(dt); else Native.ara_render_ui(); spent = (ticks, Stopwatch.GetElapsedTime(began, ticked).TotalMilliseconds, Stopwatch.GetElapsedTime(ticked, ready).TotalMilliseconds, Stopwatch.GetElapsedTime(ready).TotalMilliseconds);
@@ -576,12 +583,18 @@ public static unsafe class App
             Until(options.Shots[i]);
             // Temporal effects settle on the still moment before it is saved.
             int settle = 0;
-            if (Script < .5) for (; settle < 24; ++settle) { Poll(0); World.Hold(dt); }
+            if (Script < .5) for (; settle < (options.Stats ? 96 : 24); ++settle) // numbers want the pace of a running game, which bounced light has after a while
+                { Poll(0); World.Hold(dt); }
             var path = options.Shots.Count == 1 ? options.Shot! : Path.ChangeExtension(options.Shot!, null) + $"-{i + 1:00}" + Path.GetExtension(options.Shot!);
             if (Lens.Problem is { } lost) { Log.Error(lost); return 1; }
             if (options.Sheet && options.Shots.Count > 1) { sheet ??= new(options.Shots.Count); sheet.Add(); ++saved; if (i == options.Shots.Count - 1) { if (!sheet.Save(options.Shot!)) return 1; Log.Info($"Saved {options.Shot}, row by row: {string.Join(", ", options.Shots.Select(t => $"{t:0.##}"))} s"); } continue; }
             if (!Save(path)) return 1;
-            if (options.Buffer != null) Native.ara_capture_buffer(options.Buffer, Path.ChangeExtension(path, null) + "-" + options.Buffer + ".png");
+            if (options.Buffer is { } buffer)
+            {
+                var other = Path.ChangeExtension(path, null) + "-" + buffer + ".png"; int only = Array.IndexOf(Alone, buffer);
+                if (only < 0) Native.ara_capture_buffer(buffer, other);
+                else { Native.ara_look(only); for (int k = 0; k < 12; ++k) World.Hold(dt); Save(other); Native.ara_look(0); for (int k = 0; k < 12; ++k) World.Hold(dt); }
+            }
             Log.Info($"Saved {path} at {Time.Now:0.00} s{(Script - Time.Now > .1 ? $" of the game, {Script:0.00} s after it began: it was paused or slowed down" : "")}");
             if (options.Stats) { var s = Stats; Log.Info($"{Adapter}: cpu {s.Cpu:0.00} ms, gpu {s.Gpu:0.00} ms, {s.Objects} objects, {s.Lights} lights, {s.Memory >> 20} MB"); }
             ++saved;
@@ -708,9 +721,17 @@ public static unsafe class App
     public static void Window(int width, int height, bool fullscreen = false, bool vsync = true) => Native.ara_window(width, height, fullscreen ? 1 : 0, vsync ? 1 : 0);
     /// <summary>Hide the pointer and read endless mouse motion, for looking around.</summary>
     public static bool MouseLook { get; set { if (field == value) return; field = value; Capture(); } }
+    /// <summary>The player has no control over their figure, as behind a title or an ending. Buttons on the screen get the pointer then, whatever MouseLook says.</summary>
+    static bool Held()
+    {
+        bool held = false;
+        foreach (var f in World.All<FirstPerson>()) if (f.Enabled) { if (f.Control) return false; held = true; }
+        foreach (var t in World.All<ThirdPerson>()) if (t.Enabled) { if (t.Control) return false; held = true; }
+        return held;
+    }
     /// <summary>The pointer is really hidden now. In the editor a game only gets it while its view is in use.</summary>
     internal static bool Captured { get; private set; }
-    internal static void Capture() { bool on = Editor.Studio.Flying || MouseLook && (!Editing || Editor.Studio.GameFocused); if (on != Captured) { Captured = on; Native.ara_cursor(on ? 1 : 0, 1); } }
+    internal static void Capture() { bool on = Editor.Studio.Flying || MouseLook && (!Editing || Editor.Studio.GameFocused) && !(Ui.Clickable && Held()); if (on != Captured) { Captured = on; Native.ara_cursor(on ? 1 : 0, 1); } }
 }
 
 /// <summary>Prepares the shader folder of a game that brings its own surface functions.</summary>
@@ -758,16 +779,16 @@ static class Shaders
         foreach (var f in files)
         {
             var name = Path.GetFileNameWithoutExtension(f)!;
-            if (Names.Contains(name)) { Log.Error($"Shaders/{name}.hlsl has the name of a surface that comes with the engine. Call it something else"); continue; }
-            Names.Add(name);
-            var text = Complete(File.ReadAllText(f));
-            entries.Add(new(name, $"game/{name}.hlsl", f, Traits(text)));
+            var text = Complete(File.ReadAllText(f)); var entry = new Entry(name, $"game/{name}.hlsl", f, Traits(text));
+            // One with the name of a surface of the engine takes its place, so a newer engine with more of them breaks no game
+            int at = Names.FindIndex(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) { Names.Add(name); entries.Add(entry); } else { Names[at] = name; entries[at] = entry; }
             texts[name + ".hlsl"] = System.Text.Encoding.UTF8.GetBytes(text);
         }
         foreach (var (name, text) in texts) Write(Path.Combine(cache, "shaders", "game", name), text);
         var code = new System.Text.StringBuilder("#define ARA_SURFACE_FUNCTIONS " + Names.Count + "\n");
         var used = rays = Used(root);
-        for (int i = 0; i < Names.Count; ++i) if (used.Contains(Names[i])) code.Append($"namespace ara_{Names[i]}\n{{\n#include \"{(i < library.Count ? "surfaces" : "rays")}/{Names[i]}.hlsl\"\n}}\n");
+        for (int i = 0; i < Names.Count; ++i) if (used.Contains(Names[i])) code.Append($"namespace ara_{Names[i]}\n{{\n#include \"{(entries[i].Source == null ? "surfaces" : "rays")}/{Names[i]}.hlsl\"\n}}\n");
         void Switch(string signature, string call)
         {
             code.Append($"void {signature}\n{{\n\t[branch] switch (id)\n\t{{\n");
@@ -855,19 +876,24 @@ static class Shaders
         foreach (var file in Directory.EnumerateFiles(from, "*.cso", SearchOption.AllDirectories))
         {
             var name = Path.GetRelativePath(from, file); var own = Path.GetFileNameWithoutExtension(file).Split('-');
-            if (own.Length > 1 && !Names.Contains(own[1])) continue; // a surface that is gone
+            if (own.Length > 1 && !entries.Exists(e => e.Compiled == own[1])) continue; // a surface that is gone
             var target = Path.Combine(to, "spirv", name); Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.Copy(file, target, true); ++count;
         }
         File.WriteAllLines(Path.Combine(to, "surfaces.txt"), entries.Select(e => $"{e.Name}\t{e.Include}\t{e.Traits}"));
         if (failed > 0) Log.Error($"{failed} shaders do not compile"); else Log.Info($"{count} shaders ready");
         return failed > 0 ? 1 : 0;
     }
-    sealed record Entry(string Name, string Include, string? Source, int Traits) { public DateTime Time = Source != null ? File.GetLastWriteTimeUtc(Source) : default; }
+    sealed record Entry(string Name, string Include, string? Source, int Traits)
+    {
+        /// <summary>What its compiled shaders are called. A game may have a Marble of its own beside that of the engine.</summary>
+        public string Compiled => Include.StartsWith("game/") ? "game_" + Name : Name;
+        public DateTime Time = Source != null ? File.GetLastWriteTimeUtc(Source) : default;
+    }
     static readonly List<Entry> entries = [];
     static string cacheRoot = "";
     /// <summary>1 moves points, 2 keeps a map, 4 only glows: see ara_surface</summary>
     static int Traits(string code) => (code.Contains("void Vertex(") && !code.Contains("void Vertex(inout AraVertex v) {}") ? 1 : 0) | (code.Contains("float4 Keep(") && !code.Contains("float4 Keep(float3 way) { return 0; }") ? 2 : 0) | (code.Contains("s.color = 0;") ? 4 : 0);
-    internal static void Register() { for (int i = 0; i < entries.Count; ++i) Native.ara_surface(i + 1, entries[i].Name, entries[i].Include, entries[i].Traits); }
+    internal static void Register() { for (int i = 0; i < entries.Count; ++i) Native.ara_surface(i + 1, entries[i].Compiled, entries[i].Include, entries[i].Traits); }
     static double nextLook;
     /// <summary>Saving a file in Shaders/ changes the running game.</summary>
     internal static void Watch()

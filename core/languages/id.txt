@@ -77,3 +77,6 @@ W = B
 NW = BL
 {0:0} m = {0:0} m
 {0:0.0} km = {0:0.0} km
+Open door = Buka pintu
+Close door = Tutup pintu
+Use = Gunakan
