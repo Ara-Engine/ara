@@ -603,6 +603,7 @@ def camera_images(text):
 def far_pictures(text):
     """Flat pictures of far objects are taken with each material's own surface, from 12 sides at 3 heights, and get smaller sizes too."""
     where = "wiRenderer.cpp"
+    text = replace(text, "			push.slice_offset = impostor.textureIndex * impostorCaptureAngles * 3;\n", "			push.slice_offset = impostor.textureIndex * impostorCaptureAngles * 3 | int(impostor._flags >> 8) << 12; // with its shape, see picture_shape in resources.cpp\n", where)
     text = replace(text, "			push.center = sphere.center;\n			device->PushConstants(&push", "			push.center = sphere.center;\n			std::memcpy(&push.padding, &impostor.swapInDistance, 4);\n			device->PushConstants(&push", where)
     a, b = text.index("void RefreshImpostors("), text.index("void PaintDecals(")
     body = replace(text[a:b], "(float)scene.impostorTextureDim", "256", where)
@@ -1219,7 +1220,7 @@ def far_picture_store(text):
 """, where)
     text = replace(text, "desc.array_size = maxImpostorCount * impostorCaptureAngles * 3;", "desc.array_size = pictures;", where)
     text = text.replace("maxImpostorCount", "16u").replace("impostorTextureDim", "256u")
-    text = replace(text, "					geometry.impostorSliceOffset = impostor->textureIndex", "					if (impostor->GetStaticImpostorCount() == 0) geometry.impostorSliceOffset = impostor->textureIndex", where) # those draw themselves
+    text = replace(text, "					geometry.impostorSliceOffset = impostor->textureIndex", "					if (impostor->GetStaticImpostorCount() == 0) geometry.impostorSliceOffset = int(impostor->_flags >> 8) << 12 | impostor->textureIndex", where) # those draw themselves
     a, b = text.index("			desc.bind_flags = BindFlag::SHADER_RESOURCE | BindFlag::RENDER_TARGET; // Note: RenderTarget required"), text.index("			desc.format = Format::BC3_UNORM;\n			desc.bind_flags = BindFlag::SHADER_RESOURCE;")
     text = text[:a]+"""			desc.bind_flags = BindFlag::SHADER_RESOURCE | BindFlag::RENDER_TARGET | BindFlag::UNORDERED_ACCESS;
 			desc.mip_levels = 7;

@@ -41,6 +41,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
 		turn = atan2(-instance.transformRaw.mat2.x, instance.transformRaw.mat0.x);
 		slices = load_geometry(instance.geometryOffset).impostorSliceOffset; near = instance.fadeDistance; color = instance.GetColor();
 	}
+	const float2 shape = slices < 0 ? 1 : float2(uint(slices) >> 12u & 255u, uint(slices) >> 20u & 255u) / 255; // how wide it is around its middle, and how tall, as shares of the radius
 	const float3 to = center - GetCamera().position;
 	const float dist = length(to);
 	ShaderSphere sphere; sphere.center = center; sphere.radius = radius;
@@ -62,10 +63,12 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	const uint side = uint(frac((yaw - turn) / (2 * PI) + 1.0 / 24 + 2) * 12) % 12, height = min(2, uint(pitch / 0.4363 + 0.5));
 	const float dither = saturate((near - dist) / radius);
 	const uint spin = uint(frac(turn / (2 * PI) + 2) * 4096) & 4095;
-	output_impostor_data.Store2(id * 8, uint2((uint(slices) + (height * 12 + side) * 3) | spin << 12u | uint(dither * 255) << 24u, pack_rgba(color * 0.5)));
+	output_impostor_data.Store2(id * 8, uint2(((uint(slices) & 0xFFF) + (height * 12 + side) * 3) | spin << 12u | uint(dither * 255) << 24u, pack_rgba(color * 0.5)));
+	float hs, hc; sincos(height * 0.4363, hs, hc);
+	const float2 share = min(1, float2(shape.x, shape.y * hc + shape.x * hs) + 0.012); // no more than the picture has: air costs as much as leaves
 	for (uint k = 0; k < 4; ++k)
 	{
-		output_vertices_pos[vertex + k] = float4(center + (CORNER[k].x * right + CORNER[k].y * up) * radius, 0);
+		output_vertices_pos[vertex + k] = float4(center + (CORNER[k].x * share.x * right + CORNER[k].y * share.y * up) * radius, k == 0 ? share.x : k == 3 ? share.y : 0);
 		output_vertices_nor[vertex + k] = float4(-ahead, 0);
 	}
 }

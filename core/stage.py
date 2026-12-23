@@ -455,7 +455,8 @@ def soft_lamps(text):
 
 def shared_lamps(text):
     """The light of the picture itself has a loop over the lamps of its own, see araLight.hlsli."""
-    text = replace(text, "inline void TiledLighting(", '#ifdef ARA_TOGETHER\n#include "araLight.hlsli"\n#endif\ninline void TiledLighting(', "shadingHF")
+    text = replace(text, "inline void TiledLighting(", '#ifdef ARA_TOGETHER\n#include "araLight.hlsli"\n#endif\n#ifdef ARA_FAR_TREE\n#include "araPicture.hlsli"\n#endif\ninline void TiledLighting(', "shadingHF")
+    text = replace(text, "			light_directional(light, surface, lighting, shadow_mask);\n", "#ifdef ARA_FAR_TREE\n			[branch] if (entity_index == iterator.first_item()) { AraFarSun(light, surface, lighting); continue; }\n#endif\n			light_directional(light, surface, lighting, shadow_mask);\n", "shadingHF")
     text = replace(text, "	[branch]\n	if (!directional_lights().empty())\n", "#ifdef ARA_TOGETHER\n	AraLamps(surface, lighting, flatTileIndex, camera);\n#else\n	[branch]\n	if (!directional_lights().empty())\n", "shadingHF")
     return replace(text, "	// Capsule shadows and capsule reflection blockers:\n", "#endif // ARA_TOGETHER\n	// Capsule shadows and capsule reflection blockers:\n", "shadingHF")
 
@@ -888,7 +889,7 @@ def open_probes(text):
 def open_bounce(text):
     ask = "ddgi_sample_irradiance(surface.P, surface.N, surface.dominant_lightdir, surface.dominant_lightcolor)"
     # The probes come before the reflections, which want to know how much of the sky they may show.
-    text = replace(text, "#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "	half3 ara_bounce = 0;\n	[branch] if (GetScene().ddgi.probe_buffer >= 0)\n	{\n		ara_bounce = "+ask+";\n		ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R)); ara_dim = half4(min(ara_irradiance(surface.R), 60000), 1 - ara_beyond);\n	}\n#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "shadingHF")
+    text = replace(text, "#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "	half3 ara_bounce = 0;\n#ifdef ARA_FAR_TREE\n	ara_bounce = ara_far.bounce.rgb; ara_beyond = ara_far.bounce.a; ara_sees = ara_far.sees;\n#else\n	[branch] if (GetScene().ddgi.probe_buffer >= 0)\n	{\n		ara_bounce = "+ask+";\n		ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R)); ara_dim = half4(min(ara_irradiance(surface.R), 60000), 1 - ara_beyond);\n	}\n#endif\n#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "shadingHF")
     text = replace(text, "		half3 irradiance = "+ask+";\n", "		half3 irradiance = ara_bounce * lerp(0.6, 1, ara_open);\n", "shadingHF")
     # Where no sky is to be seen metal would have nothing to mirror. It shows the light that the walls throw back.
     text = replace(text, "		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "		lighting.indirect.specular += irradiance * GetGIBoost() * (1 - ara_open) * surface.F;\n		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "shadingHF")
@@ -1011,8 +1012,20 @@ for name in ("ddgi_raytraceCS", "raytraceCS", "rtaoCS", "rtdiffuseCS", "rtreflec
 
 
 def picture_corner(text):
-    text = replace(text, "	Out.slice = data.x & 0xFFFFFF;\n", "	Out.slice = data.x & 0xFFF;\n	Out.turn = float((data.x >> 12u) & 0xFFF) / 4096.0 * 2 * PI;\n	Out.size = length(vb_pos[impostorID * 4u + 3].xyz - vb_pos[impostorID * 4u].xyz) * 0.35355339;\n", "impostorVS")
-    return text
+    text = replace(text, "	Out.slice = data.x & 0xFFFFFF;\n", "	Out.slice = data.x & 0xFFF;\n	Out.turn = float((data.x >> 12u) & 0xFFF) / 4096.0 * 2 * PI;\n	Out.size = ara_size;\n", "impostorVS")
+    text = replace(text, "	float3 pos3D = vb_pos[vertexID].xyz;\n", "	float3 pos3D = vb_pos[vertexID].xyz;\n	const float2 ara_share = float2(vb_pos[impostorID * 4u].w, vb_pos[impostorID * 4u + 3].w); // see araPicturesCS.hlsl\n	const float ara_size = length(vb_pos[impostorID * 4u + 3].xyz - vb_pos[impostorID * 4u].xyz) * 0.5 / length(ara_share);\n", "impostorVS")
+    text = replace(text, "		const float radius = length(corner3 - corner0) * 0.35355339; // half diagonal / sqrt(2)\n", "		const float radius = ara_size;\n", "impostorVS")
+    text = replace(text, "		const float2 corner = BILLBOARD[vertexID % 4u];\n", "		const float2 corner = BILLBOARD[vertexID % 4u] * ara_share;\n", "impostorVS")
+    text = replace(text, "float2(BILLBOARD[vertexID % 4u] * float2(0.5f, -0.5f) + 0.5f)", "BILLBOARD[vertexID % 4u] * ara_share * float2(0.5, -0.5) + 0.5", "impostorVS")
+    text = replace(text, '#include "globals.hlsli"\n', '#define ARA_PICTURE_CORNER\n#include "globals.hlsli"\n#include "shadingHF.hlsli"\n#include "araPicture.hlsli"\n', "impostorVS")
+    # Asked for halfway to the corners: those lie in the air or in a slope
+    return replace(text, "	PrimitiveID prim;\n", """	const float3 ara_right = (vb_pos[impostorID * 4u + 1].xyz - vb_pos[impostorID * 4u].xyz) * 0.5, ara_up = (vb_pos[impostorID * 4u + 2].xyz - vb_pos[impostorID * 4u].xyz) * 0.5, ara_middle = (vb_pos[impostorID * 4u].xyz + vb_pos[impostorID * 4u + 3].xyz) * 0.5;
+	const float3 ara_way = ara_right * BILLBOARD[vertexID % 4u].x + ara_up * BILLBOARD[vertexID % 4u].y, ara_at = ara_middle + ara_way * 0.5, ara_view = normalize(camera.position - ara_at);
+	const AraFar ara_far = AraFarLight(ara_at + GetSunDirection() * Out.size * 1.2, half3(normalize(ara_way / Out.size + ara_view)), ara_view);
+	Out.sun = ara_far.sun; Out.bounce = ara_far.bounce; Out.sees = ara_far.sees;
+
+	PrimitiveID prim;
+""", "impostorVS")
 
 
 def picture_light(text):
@@ -1029,7 +1042,8 @@ def picture_light(text):
 
 """+text[b:]
     # The picture that casts the shadow faces the sun and cuts through this one. Ask for the shadow in front of both.
-    text = replace(text, "	surface.P = input.GetPos3D();\n", "	surface.P = input.GetPos3D() + GetSunDirection() * input.size * 1.2;\n", "impostorPS")
+    text = replace(text, '#include "globals.hlsli"\n', '#define ARA_FAR_TREE\n#include "globals.hlsli"\n', "impostorPS")
+    text = replace(text, "	surface.P = input.GetPos3D();\n", "	ara_far.sun = input.sun; ara_far.bounce = input.bounce; ara_far.sees = input.sees;\n	surface.P = input.GetPos3D() + GetSunDirection() * input.size * 1.2;\n", "impostorPS")
     text = replace(text, "ApplyAerialPerspective(ScreenCoord, surface.P, color);", "ApplyAerialPerspective(ScreenCoord, input.GetPos3D(), color);", "impostorPS")
     # A crown shades itself: the side away from the sun is dark, and even the lit side is full of gaps.
     text = replace(text, "	half4 color = 0;\n", """	float2 ara_at = float2(input.uv.x * 2 - 1, 1 - input.uv.y * 2);
@@ -1044,12 +1058,14 @@ def picture_light(text):
 
 def picture_hole(text):
     # Small ones cover part of a pixel. Showing them in that share of the frames adds up to a soft edge.
+    # Near ones have more texels than pixels, and there an edge should be no wider than one pixel.
+    text = replace(text, "	coverage = AlphaToCoverage(", "	alpha = lerp(alpha, saturate((alpha - 0.45) / max(fwidth(alpha), 0.004) + 0.5), saturate(1.5 - impostorTex.CalculateLevelOfDetail(sampler_linear_clamp, input.uv)));\n	coverage = AlphaToCoverage(", "impostorPS_prepass")
     return text.replace("AlphaToCoverage(alpha, 0.75,", "AlphaToCoverage(alpha, 0.33,")
 
 
 patches["captureImpostorPS.hlsl"] = lambda text: (here/"shaders/araPicturePS.hlsl").read_text()
 patches["impostor_prepareCS.hlsl"] = lambda text: (here/"shaders/araPicturesCS.hlsl").read_text()
-patches["impostorHF.hlsli"] = lambda text: replace(text, "	uint instanceColor				: COLOR;\n", "	uint instanceColor				: COLOR;\n	nointerpolation float turn		: TURN;\n	nointerpolation float size		: SIZE;\n", "impostorHF")
+patches["impostorHF.hlsli"] = lambda text: replace(text, "	uint instanceColor				: COLOR;\n", "	uint instanceColor				: COLOR;\n	nointerpolation float turn		: TURN;\n	nointerpolation float size		: SIZE;\n	half4 sun						: SUN;\n	half4 bounce					: BOUNCE;\n	half3 sees						: SEES;\n", "impostorHF")
 patches["impostorVS.hlsl"] = picture_corner
 patches["impostorPS.hlsl"] = picture_light
 patches["impostorPS_prepass.hlsl"] = patches["impostorPS_prepass_depthonly.hlsl"] = picture_hole
@@ -1113,6 +1129,7 @@ for name, line in {"objectHF.hlsli": "	half3 ambient = GetAmbient(surface.N);\n"
                    "hairparticlePS.hlsl": "	lighting.create(0, 0, GetAmbient(surface.N), 0);\n", "impostorPS.hlsl": "	lighting.create(0, 0, GetAmbient(surface.N), 0);\n",
                    "rtreflectionCS.hlsl": "				float3 ambient = GetAmbient(surface.N);\n"}.items():
     patches[name] = (lambda first, at: lambda text: at(first(text) if first else text))(patches.get(name), open_place(name, line))
+patches["impostorPS.hlsl"] = (lambda first: lambda text: replace(first(text), "ara_open = AraOpen(surface.P, surface.N, true);", "ara_open = ara_far.sun.a;", "impostorPS"))(patches["impostorPS.hlsl"])
 patches["emittedparticlePS_soft.hlsl"] = (lambda first: lambda text: open_place("emittedparticlePS_soft", "		lighting.create(0, 0, GetAmbient(N), 0);\n", "pos3D, 0")(first(text)))(patches["emittedparticlePS_soft.hlsl"])
 
 

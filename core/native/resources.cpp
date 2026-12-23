@@ -878,11 +878,23 @@ ARA void ara_mesh_parts(uint64_t id,int* count,AraMeshPart* out) {
     if (out) for (int i=0;i<per;++i) out[i]={int(mesh->subsets[i].indexOffset),int(mesh->subsets[i].indexCount),mesh->subsets[i].materialID};
 }
 
+// How far a mesh reaches from the upright line through its middle, and up and down, as shares of its radius in 8 bits each: its flat picture needs no more room
+static uint32_t picture_shape(const MeshComponent& mesh) {
+    const auto middle=mesh.aabb.getCenter(),half=mesh.aabb.getHalfWidth();
+    const float radius=std::max(1e-6f,mesh.GetBoundingSphere().radius);
+    float wide=0;
+    for (auto& p:mesh.vertex_positions) wide=std::max(wide,(p.x-middle.x)*(p.x-middle.x)+(p.z-middle.z)*(p.z-middle.z));
+    auto bits=[&](float x) {return uint32_t(std::ceil(std::clamp(x/radius,0.f,1.f)*255));};
+    return mesh.vertex_positions.empty()?0xffff:bits(std::sqrt(wide))|bits(half.y)<<8;
+}
 ARA void ara_mesh_impostor(uint64_t id,float distance) {
     flush_meshes();
     auto* impostor=scene->impostors.GetComponent(id);
     if (distance<=0) {if (impostor) scene->impostors.Remove(id);return;}
-    if (!impostor) impostor=&scene->impostors.Create(id);
+    if (!impostor) {
+        impostor=&scene->impostors.Create(id);
+        if (auto* mesh=scene->meshes.GetComponent(id)) impostor->_flags|=picture_shape(*mesh)<<8;
+    }
     impostor->swapInDistance=distance;
 }
 ARA uint64_t ara_crowd(uint64_t id,float distance) {
@@ -891,8 +903,11 @@ ARA uint64_t ara_crowd(uint64_t id,float distance) {
     if (!source) return 0;
     auto copy=sharing(*source);
     auto made=wi::ecs::CreateEntity();
+    const auto shape=picture_shape(copy);
     scene->meshes.Create(made)=std::move(copy);
-    scene->impostors.Create(made).swapInDistance=distance;
+    auto& impostor=scene->impostors.Create(made);
+    impostor.swapInDistance=distance;
+    impostor._flags|=shape<<8;
     return made;
 }
 ARA void ara_crowd_places(uint64_t id,int count,const AraPlace* places) {
