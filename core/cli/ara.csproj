@@ -22,6 +22,6 @@
     <SelfContained>true</SelfContained>
     <PublishTrimmed>true</PublishTrimmed>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-    <ApplicationIcon>../../docs/brand/ara-engine.ico</ApplicationIcon>
+    <ApplicationIcon>../brand/ara-engine.ico</ApplicationIcon>
   </PropertyGroup>
 </Project>

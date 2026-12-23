@@ -13,7 +13,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ApplicationManifest>setup.manifest</ApplicationManifest>
-    <ApplicationIcon>../../docs/brand/ara-hub.ico</ApplicationIcon>
+    <ApplicationIcon>../hub/icon.ico</ApplicationIcon>
     <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../version.txt').Trim())</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Ara</Product>

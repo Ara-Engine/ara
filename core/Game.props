@@ -36,7 +36,8 @@
     <DebugType>none</DebugType>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <OutputType Condition="'$(AraPack)' == 'windows'">WinExe</OutputType>
-    <ApplicationIcon Condition="'$(AraIcon)' != ''">$(AraIcon)</ApplicationIcon>
+    <AraIcon Condition="'$(AraIcon)' == ''">$(MSBuildThisFileDirectory)brand/ara-game.ico</AraIcon>
+    <ApplicationIcon>$(AraIcon)</ApplicationIcon>
   </PropertyGroup>
   <!-- Hot code is optimised as soon as it is known, instead of after start-up has gone quiet. Levels are made in that time. -->
   <ItemGroup>

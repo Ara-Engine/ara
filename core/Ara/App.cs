@@ -298,8 +298,9 @@ public static unsafe class App
         }
         var input = Native.ara_poll();
         (Width, Height) = (input->width, input->height);
-        if (!Headless && Path.Combine(Root, "icon.png") is var icon && File.Exists(icon))
+        if (!Headless)
         {
+            var icon = Path.Combine(Root, "icon.png"); if (options.Edit || !File.Exists(icon)) icon = Path.Combine(EngineRoot, "assets", "icons", options.Edit ? "engine.png" : "game.png");
             int iw, ih; var pixels = new byte[128 * 128 * 4];
             fixed (byte* p = pixels) if (Native.ara_image_small(icon, 128, p, &iw, &ih) != 0) Native.ara_icon(p, 128);
         }

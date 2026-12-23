@@ -46,13 +46,21 @@ float4 main(AraUiVertex input) : SV_Target
 		if (q.kind == 1 && q.image >= 0)
 		{
 			float2 uv = lerp(q.uv.xy, q.uv.zw, t);
+			float2 size;
+			bindless_textures[NonUniformResourceIndex(q.image)].GetDimensions(size.x, size.y);
+			float2 wide = max(abs(q.uv.zw - q.uv.xy) * size / max(half_size * 2, 1e-4), 1e-4); // texels in a screen pixel
+			float level = 0;
 			if (q.border == -1) // pixel art: whole texels, softened only where a screen pixel lies across two of them
 			{
-				float2 size; bindless_textures[NonUniformResourceIndex(q.image)].GetDimensions(size.x, size.y);
-				float2 at = uv * size, wide = max(abs(q.uv.zw - q.uv.xy) * size / q.rect.zw, 1e-4), seam = floor(at + .5);
+				float2 at = uv * size, seam = floor(at + .5);
 				uv = (seam + clamp((at - seam) / wide, -.5, .5)) / size;
 			}
-			float4 image = bindless_textures[NonUniformResourceIndex(q.image)].SampleLevel(sampler_linear_clamp, uv, 0);
+			else if ((level = max(0, log2(max(wide.x, wide.y)) - 0.5)) > 0) // smaller than it was painted. A part of a picture does not blend with its neighbours
+			{
+				float2 inside = min(0.5 * exp2(ceil(level)) / size, abs(q.uv.zw - q.uv.xy) * 0.5);
+				uv = clamp(uv, min(q.uv.xy, q.uv.zw) + inside, max(q.uv.xy, q.uv.zw) - inside);
+			}
+			float4 image = bindless_textures[NonUniformResourceIndex(q.image)].SampleLevel(sampler_linear_clamp, uv, level);
 			if (q.border == -2) // filmed by a camera: real brightness, which needs an exposure and a curve of its own
 			{
 				float3 mean = 0;

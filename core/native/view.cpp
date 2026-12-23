@@ -751,6 +751,7 @@ ARA void ara_render(float dt) {
 
 ARA void ara_render_ui() {
     auto cmd=device->BeginCommandList();
+    if (wi::renderer::GetShader(wi::enums::CSTYPE_GENERATEMIPCHAIN2D_FLOAT4)->IsValid()) wi::renderer::ProcessDeferredTextureRequests(cmd); // the smaller levels of loaded images
     upload_textures(cmd);
     wi::image::SetCanvas(*view);
     draw_ui(cmd,nullptr,nullptr);

@@ -1007,6 +1007,8 @@ def run(sdk, engine):
             publish(engine/"assets"/folder/p.name, p.read_bytes())
     for p in (here/"shaders/surfaces/previews").glob("*.png"):
         publish(engine/"assets/surfaces"/p.name, p.read_bytes())
+    for p in (here/"brand").glob("*.png"):
+        publish(engine/"assets/icons"/p.name, p.read_bytes())
     for p in (here/"fonts").glob("*.*"):
         publish(engine/"fonts"/p.name, p.read_bytes())
     import letters

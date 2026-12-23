@@ -1,4 +1,6 @@
-# Ara
+<p align="center"><img alt="Ara" src="core/brand/ara-engine.svg" width="112"></p>
+
+<h1 align="center">Ara</h1>
 
 A game engine for people and AI agents to build big games with. You write C#, press save, and see it. The land, the sky, the light, physics, people, sound, effects, destruction, networking and an editor are there from the first line. An agent works on it as well as a person does: every change is seen as a picture seconds later, without a window.
 

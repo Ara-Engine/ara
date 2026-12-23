@@ -407,7 +407,7 @@ static class Studio
         else if (changed) { var b = a.CutRight(118, 6); if (Skin.Flat(b, "Use new code", "hammer", "Compile the code and continue. Ctrl R", true)) Rebuild(); }
     }
     static readonly string[] sideNames = ["Inspector", "Weather", "Picture"], sideIcons = ["sliders-horizontal", "cloud-sun", "aperture"], lowNames = ["Assets", "Library", "Console", "Profiler", "Film", "Movements", "Check"], lowIcons = ["folder", "library", "square-terminal", "activity", "film", "workflow", "scan-search"];
-    static Texture Mark => field ??= Texture.Load(Path.Combine(App.EngineRoot, "fonts", "ara.png"), compress: false)!;
+    static Texture Mark => field ??= Texture.Load(Path.Combine(App.EngineRoot, "assets", "icons", "engine.png"), compress: false)!;
     /// <summary>The top of a panel, for its name or its tabs.</summary>
     static Rect Strip(ref Rect r) => r.CutTop(36).Shrink(6, 0);
     static void Left(Rect r)

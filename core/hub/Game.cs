@@ -73,9 +73,10 @@ sealed partial class Hub : Component
         if (turned < 1) App.Wake();
     }
     static float Ease(float t) => 1 - MathF.Pow(1 - t, 3);
+    static Texture Mark => field ??= Texture.Load(System.IO.Path.Combine(App.Root, "icon.png"), compress: false)!;
     static void Sidebar(Rect r)
     {
-        var top = r.CutTop(86); Ui.Image(new(top.X + 9, 28, 63.75f, 30), Texture.Load("ara.png", compress: false));
+        var top = r.CutTop(86); Ui.Image(new(top.X + 9, 26, 32, 32), Mark); Ui.Text("Ara Hub", new Rect(top.X + 51, 26, 120, 32), 19, Color.White, font: Font.Strong);
         if (Look.Press(r.CutTop(40, 16), "New game", "plus", page != Page.New)) Go(Page.New);
         foreach (var (to, name, icon) in places)
         {

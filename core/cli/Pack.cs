@@ -26,11 +26,12 @@ static class Pack
         if (Shell.Read(program, ["--cook", In()]) is { Code: not 0 } broken) throw new Stop(broken.Text);
 
         Console.WriteLine("Publishing");
-        var icon = Path.Combine(game.Folder, "icon.png");
-        game.Publish(to, system, system == "windows" && File.Exists(icon) ? [$"-p:AraIcon={Icon(icon, game.Output("icon.ico"))}"] : []);
+        string icon = Path.Combine(game.Folder, "icon.png"), drawn = Path.Combine(game.Folder, "icon.ico");
+        if (!File.Exists(drawn) && File.Exists(icon)) drawn = Icon(icon, game.Output("icon.ico"));
+        game.Publish(to, system, system == "windows" && File.Exists(drawn) ? [$"-p:AraIcon={drawn}"] : []);
         foreach (var extra in Directory.GetFiles(to).Where(f => f.EndsWith(".pdb") || f.EndsWith(".xml"))) File.Delete(extra);
         Bring(library, In()); Bring(Path.Combine(Engine.Built, system == "windows" ? "SDL2.dll" : "libSDL2-2.0.so.0"), In());
-        foreach (var part in new[] { "fonts", "leaves", "assets/sounds", "assets/effects" }) Shell.Copy(Path.Combine(Engine.Built, part), In(part));
+        foreach (var part in new[] { "fonts", "leaves", "assets/sounds", "assets/effects", "assets/icons" }) Shell.Copy(Path.Combine(Engine.Built, part), In(part));
 
         Console.WriteLine("Collecting what starts make");
         var began = DateTime.UtcNow.AddSeconds(-1); // a start touches the files it uses
