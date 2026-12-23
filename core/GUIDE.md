@@ -101,6 +101,8 @@ Scene files are easy to write by hand. Values left out are the usual ones, and `
 
 ## Houses and rooms
 
+![a shop from outside and inside](../docs/pictures/house.jpg)
+
 `World.Building` builds a house from its floor plan: walls with thickness, floors, ceilings, skirting, door and window frames, glass, doors that work, lamps, and what people and shots bump into.
 
 ```csharp

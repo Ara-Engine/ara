@@ -1212,6 +1212,11 @@ def quiet_end(text):
 		}""", "wiJobSystem")
 
 
+def thin_things(text):
+    """Shadows began four texels behind what casts them, which is as much as a door is thick, and the sun shone through. The place that asks is moved off its own surface already, see AraShadowPoint."""
+    return replace(text, "		rs.slope_scaled_depth_bias = -4.0f;\n", "		rs.slope_scaled_depth_bias = -1.5f;\n", "wiRenderer")
+
+
 def each(*steps):
     """One change after the other."""
     def patch(text):
@@ -1223,7 +1228,7 @@ def each(*steps):
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": light_ray_mesh,
            "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some),
            "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce),
-           "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lasting_maps),
+           "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lasting_maps, thin_things),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells)}
 
 
