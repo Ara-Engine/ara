@@ -110,10 +110,10 @@ public sealed partial class Mind : Component
     /// <summary>Turn only the head.</summary>
     public void Look(Vector3? at) => glance = at;
     /// <summary>A gesture with the upper body: talk, listen, wave, cheer, clap, look.</summary>
-    public void Gesture(string clip, float speed = 1) { if (Fighter?.Busy != true && Figure is { } f && f.Has(clip)) f.Overlay(clip, "upper body", .3f, speed); }
+    public void Gesture(string clip, float speed = 1) { if (Fighter?.Busy != true && figure is { } f && f.Has(clip)) f.Overlay(clip, "upper body", .3f, speed); }
     /// <summary>Do something with the whole body until Rise: sit, work, crouch.</summary>
-    public void Settle(string clip) { if (Figure is not { } f) return; settled = true; Halt(); if (gait != null) gait.Control = false; f.Play(clip, .35f); }
-    public void Rise() { if (!settled) return; settled = false; if (gait != null) gait.Control = true; else Figure?.Go("ease", .35f); }
+    public void Settle(string clip) { if (figure is not { } f) return; settled = true; Halt(); if (gait != null) gait.Control = false; f.Play(clip, .35f); }
+    public void Rise() { if (!settled) return; settled = false; if (gait != null) gait.Control = true; else figure?.Go("ease", .35f); }
     /// <summary>Call for help: whoever is in the same band and near enough learns of the enemy a moment later.</summary>
     public void Call(float reach = 30)
     {
@@ -125,17 +125,17 @@ public sealed partial class Mind : Component
     /// <summary>Put the enemy out of its mind.</summary>
     public void Forget() { if (Enemy is { } e) Senses.Forget(e); Enemy = null; fact = null; Quit(); }
 
-    Walker walker = null!; Character body = null!; Animator? Figure => field is { Alive: true } ? field : field = Get<Animator>() ?? Node.Below<Animator>().FirstOrDefault(); Gait? gait; bool began, settled, turn; Trace? fact; Vector3? facing, glance; Node? whom; float slow = 1, fear, turning; double called = -99, wake; IEnumerator<float>? steps; int number;
+    Walker walker = null!; Character body = null!; Animator? figure; Gait? gait; bool began, settled, turn; Trace? fact; Vector3? facing, glance; Node? whom; float slow = 1, fear, turning; double called = -99, wake; IEnumerator<float>? steps; int number;
     static readonly List<Mind> all = []; static readonly Dictionary<string, List<Mind>> bands = []; List<Mind> band = []; static readonly List<Mind> alone = [];
     void Join() { if (Band == "") { band = alone; return; } if (!bands.TryGetValue(Band, out var b)) bands[Band] = b = []; band = b; b.Add(this); }
     void Leave() { if (began && band != alone) band.Remove(this); }
 
     public override void Start()
     {
-        var view = Get<ModelView>() ?? Node.Below<ModelView>().FirstOrDefault(); body = Fighter.Body(Node, view); Life = Node.Above<Health>() ?? Node.Add<Health>(h => h.Team = 2); Fighter = Get<Fighter>(); walker = Need<Walker>(); walker.Turn = 0; Home = Position;
+        number = ++count; Dice = new Rng((uint)(number * 7919 + 17)); var view = Get<ModelView>() ?? Node.Below<ModelView>().FirstOrDefault(); body = Fighter.Body(Node, view); Life = Node.Above<Health>() ?? Node.Add<Health>(h => h.Team = 2); Fighter = Get<Fighter>(); walker = Need<Walker>(); walker.Turn = 0; Home = Position; talks = Time.Now + number % 5 * 2 + 3;
         Senses = Get<Senses>() ?? Node.Add<Senses>(s => { s.Memory = 25; s.Sight = 30; s.Eyes = body.Height * .9f; }); Senses.Steps = true; Senses.Heard += Hear; Life.Hurt += Harm; Life.Died += _ => Fall();
         if (Fighter == null && view != null) { var f = view.Node.Need<Animator>(); if (f.Moves == null) gait = view.Node.Get<Gait>() ?? view.Node.Add<Gait>(); }
-        number = ++count; Dice = new Rng((uint)(number * 7919 + 17)); all.Add(this); began = true; Join(); if (rules.Count == 0) Usual();
+        all.Add(this); began = true; Join(); if (rules.Count == 0) Usual();
     }
     static int count;
     /// <summary>What a mind does that was given no rules.</summary>
@@ -146,7 +146,7 @@ public sealed partial class Mind : Component
     Health? blame; double blamed = -99;
     void Hear(Vector3 at, Node? from)
     {
-        if (from != null && Health.Of(from) is { } who && (who == Life || who.Team == Life.Team)) { if (Enemy == null && who.Get<Mind>()?.Enemy is { } e && Vector3.Distance(at, Position) < 14) Senses.Tell(e); return; }
+        if (from != null && Health.Of(from) is { } who && (who == Life || who.Team == Life.Team)) { if (Enemy == null && who.Get<Mind>() is { Enemy: { } e } friend) { if (Band != "" && friend.Band == Band) Senses.Tell(e); else Noise = at; } return; }
         if (Sees) return; if (Lost && from != null && Enemy!.Node == from) { fact!.At = at; return; } if (Noise == null || Vector3.Distance(at, Position) < Vector3.Distance(Noise.Value, Position)) Noise = at;
     }
 
@@ -154,7 +154,7 @@ public sealed partial class Mind : Component
     void Think()
     {
         Trace? best = null; float least = float.MaxValue;
-        foreach (var k in Senses.Known)
+        foreach (var k in Senses.known)
         {
             float worth = Vector3.Distance(k.At, Position) + (float)(Time.Now - k.When) * 2 - (k == fact ? 3 : 0) - (k.Who == blame && Time.Now - blamed < 5 ? 5 : 0); if (worth < least) { least = worth; best = k; }
         }
@@ -175,7 +175,7 @@ public sealed partial class Mind : Component
     }
     public override void Tick()
     {
-        if (Life.Dead) return; if (Fighter == null && !looked) { Fighter = Get<Fighter>(); looked = true; }
+        if (Life.Dead) return; if (!looked) { Fighter ??= Get<Fighter>(); figure = Get<Animator>() ?? Node.Below<Animator>().FirstOrDefault(); looked = true; } // they may have begun after it
         if ((Time.Tick + number) % 6 == 0) Think(); if (Fighter != null && Enemy != null) Reflex(); if (Fighter?.Busy == true || settled) return;
         var to = whom is { Alive: true } w ? w.Position - Position : facing is { } f ? f - Position : body.Wish; to.Y = 0; if (to.LengthSquared() < .02f) { turning = Maths.Damp(turning, 0, 12, Time.Step); return; }
         float at = MathF.Atan2(Node.Forward.X, Node.Forward.Z), way = Maths.AngleDelta(at, MathF.Atan2(to.X, to.Z)) / Maths.Degrees; turning = Maths.Damp(turning, Math.Clamp(way * 7, -430, 430), 16, Time.Step); if (MathF.Abs(way) > .2f) Node.Rotation = Maths.Yaw(at / Maths.Degrees + turning * Time.Step);
@@ -183,7 +183,7 @@ public sealed partial class Mind : Component
     bool looked;
     public override void Frame()
     {
-        if (Life.Dead || Figure is not { } f || Vector3.DistanceSquared(Camera.Eye.at, Position) > 30 * 30) return; var at = Sees ? Enemy!.Position + Vector3.UnitY * (Enemy.Get<Character>()?.Height ?? 1.7f) * .9f : glance ?? (whom is { Alive: true } w ? w.Position + Vector3.UnitY * 1.6f : facing is { } to ? to + Vector3.UnitY * 1.5f : null);
+        if (Life.Dead || figure is not { } f || Vector3.DistanceSquared(Camera.Eye.at, Position) > 30 * 30) return; var at = Sees ? Enemy!.Position + Vector3.UnitY * (Enemy.Get<Character>()?.Height ?? 1.7f) * .9f : glance ?? (whom is { Alive: true } w ? w.Position + Vector3.UnitY * 1.6f : facing is { } to ? to + Vector3.UnitY * 1.5f : null);
         bool can = at != null && !settled && Fighter?.Busy != true; gaze = Maths.Damp(gaze, can ? .8f : 0, 5, Time.Delta); if (at is { } p) seen = gaze < .1f ? p : Maths.Damp(seen, p, 7, Time.Delta); f.LookAt("head", seen, gaze < .02f ? 0 : gaze, 62);
     }
     float gaze; Vector3 seen;

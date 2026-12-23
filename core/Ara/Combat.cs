@@ -342,7 +342,7 @@ public sealed class Senses : Component
     public bool Steps { get; set; }
     /// <summary>Everyone it knows of and has not forgotten.</summary>
     [Hide] public IReadOnlyList<Trace> Known => known;
-    readonly List<Trace> known = [];
+    internal readonly List<Trace> known = [];
     static readonly List<Senses> all = []; int turn; double stepped = -9;
     public override void Start() { all.Add(this); turn = all.Count; }
     public override void Stop() => all.Remove(this);

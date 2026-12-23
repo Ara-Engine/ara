@@ -46,14 +46,15 @@ static Stand stands(const Model& m,const Clip& c,float time) {
     return s;
 }
 // Where the figure has got to after some time, seen from its place at the start. Loops go on for ever at an even pace, and what is
-// left of the motion is the sway of the body. Others follow the bone exactly.
+// left of the motion is the sway of the body. Others follow the bone exactly, but only a clip that ends turned turns the figure:
+// hips that swing back into a blow and forward again are part of the pose.
 static std::pair<plane,float> gone(const Model& m,const Clip& c,float time,bool loop) {
     auto& p=c.path;
     if (p.node<0) return {};
     const plane i(0,1);
     if (!loop) {
         auto a=stands(m,c,0),b=stands(m,c,time);
-        float yaw=yaw_of(XMQuaternionMultiply(XMQuaternionConjugate(q4(a.turn)),q4(b.turn)));
+        float yaw=p.turn==0?0:yaw_of(XMQuaternionMultiply(XMQuaternionConjugate(q4(a.turn)),q4(b.turn)));
         return {b.at-std::exp(i*yaw)*a.at,yaw};
     }
     plane net(p.net.y,p.net.x);
@@ -83,10 +84,11 @@ void trace(const Model& m,Clip& c) {
         if (far) break;
     }
     if (c.path.node<0) return;
+    c.path.turn=1;
     auto [net,turn]=gone(m,c,c.seconds,false);
     // A little is the sway of a loop that was not closed exactly
     if (std::abs(net)>size*.02f) c.path.net={net.imag(),net.real()};
-    if (std::abs(turn)>.05f) c.path.turn=turn;
+    c.path.turn=std::abs(turn)>.05f?turn:0;
 }
 static void stay(const Model& m,const Clip& c,int path,float time,Pose& p) {
     auto [far,yaw]=gone(m,c,time,path==1);

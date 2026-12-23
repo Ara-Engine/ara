@@ -269,7 +269,7 @@ public sealed unsafe class Fighter : Component
         else if (act == Act.Before && attack is { } next) { if (mine) Face(Target, 300); if (time >= length - .05f) { if (mine) Launch(next); return; } }
         else if (act == Act.Dodge && mine) { if (dodge != default && t < .16f) Face(dodge, 1300); else if (t > length * .7f && Lock != null) Face(Lock, 500); }
         else if (act is Act.Flinch or Act.Reel or Act.Down && mine) { shove = Maths.Damp(shove, default, 7, Time.Step); figure.Lunge = shove; }
-        if (time < length - (act == Act.Down ? 0 : .12f)) return;
+        if (act == Act.Before || time < length - (act == Act.Down ? 0 : .12f)) return;
         if (act == Act.Down) { if (time > length + .25f) Begin("rise", Act.Rise, 1.15f, .05f); return; }
         bool reeled = act == Act.Reel; act = Act.None; Doing = ""; attack = null; cut = null; if (reeled) Steady = 1; if (player != null) player.Heading = Node.Angles.Y;
     }

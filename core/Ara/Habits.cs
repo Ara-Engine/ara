@@ -90,7 +90,7 @@ public sealed partial class Mind
     internal bool Taken(Vector3 p, float room) { foreach (var m in all) if (m != this && Vector3.DistanceSquared(m.walker?.Goal ?? m.Position, p) < room * room) return true; return false; }
     float Gap(Health h) => MathF.Max(0, (h.Position - Position).Flat().Length() - (h.Get<Character>()?.Radius ?? .3f));
     Vector3 Ahead(float degrees) => Position + Vector3.Transform(Node.Forward, Maths.Yaw(degrees)) * 5;
-    IEnumerable<float> Until(float most) { for (double end = Time.Now + most; !There && Time.Now < end;) yield return 0; }
+    IEnumerable<float> Until(float most) { for (double end = Time.Now + most; !There && Time.Now < end && !invited;) yield return 0; }
     /// <summary>Turns to look here and there.</summary>
     IEnumerable<float> LookAbout(int times)
     {
@@ -98,8 +98,8 @@ public sealed partial class Mind
     }
 
     // ---- while nothing happens
-    Mind? friend; double talks;
-    bool Resting => now?.Name is "idle" && friend == null && !settled && Time.Now > talks;
+    Mind? friend; bool invited; double talks;
+    bool Resting => now?.Name is "idle" && friend == null && Time.Now > talks;
     IEnumerable<float> Idling(float roam)
     {
         try
@@ -107,11 +107,11 @@ public sealed partial class Mind
             if (FromHome > roam + 2) { Step = "goes home"; Go(Home); foreach (var w in Until(40)) yield return w; }
             while (true)
             {
-                if (friend != null) { foreach (var w in Talking(false)) yield return w; continue; }
+                if (invited && friend != null) { invited = false; foreach (var w in Talking(false)) yield return w; continue; } invited = false;
                 float luck = Dice.Value; Pastime? thing = null; if (luck < .4f) foreach (var p in Pastime.all) if (p.User == null && Vector3.Distance(p.Position, Home) < p.Reach && (thing == null || Dice.Chance(.4f))) thing = p;
                 if (thing != null)
                 {
-                    thing.User = this;
+                    thing.User = this; talks = double.MaxValue; // no talking until it is up again
                     try
                     {
                         Step = "goes to " + thing.Node.Name; Face((Node?)null); Go(thing.Position); foreach (var w in Until(30)) yield return w;
@@ -120,13 +120,13 @@ public sealed partial class Mind
                     finally { thing.User = null; if (!body.Enabled && !Life.Dead) body.Enabled = true; Rise(); talks = Time.Now + 8; }
                     yield return .6f;
                 }
-                else if (luck < .62f && Mate() is { } mate) { friend = mate; mate.friend = this; mate.wake = 0; foreach (var w in Talking(true)) yield return w; }
+                else if (luck < .62f && Mate() is { } mate) { friend = mate; mate.friend = this; mate.invited = true; mate.wake = 0; foreach (var w in Talking(true)) yield return w; }
                 else if (luck < .85f && roam > 0 && new Place(Home, roam) { For = this }.Find(out var at)) { Step = "strolls"; Face((Node?)null); Go(at, Walk * .8f); foreach (var w in Until(20)) yield return w; }
-                else if (luck < .93f && Figure?.Has("look") == true) { Step = "looks around"; Gesture("look"); yield return Dice.Range(3f, 5f); }
+                else if (luck < .93f && figure?.Has("look") == true) { Step = "looks around"; Gesture("look"); yield return Dice.Range(3f, 5f); }
                 else { Step = "stands"; var to = Ahead(Dice.Range(-80f, 80f)) + Vector3.UnitY * Dice.Range(.5f, 2.2f); Look(to); yield return Dice.Range(1.5f, 3.5f); Look(null); yield return Dice.Range(.5f, 2.5f); }
             }
         }
-        finally { if (friend is { } f) { friend = null; f.friend = null; } }
+        finally { invited = false; if (friend is { } f) { friend = null; f.friend = null; } }
     }
     Mind? Mate() { foreach (var m in all) if (m != this && m.Life.Team == Life.Team && m.Resting && m.Alive && Vector3.Distance(m.Position, Position) < 9) return m; return null; }
     IEnumerable<float> Talking(bool first)
@@ -265,5 +265,5 @@ public sealed partial class Mind
         finally { gun.Trigger = false; gun.Aim = aim; Duck(false); }
     }
     /// <summary>Crouches, for figures whose Moves know "low".</summary>
-    void Duck(bool low) { if (Figure is { Moves: not null } f) f["low"] = low; }
+    void Duck(bool low) { if (figure is { Moves: not null } f) f["low"] = low; }
 }
