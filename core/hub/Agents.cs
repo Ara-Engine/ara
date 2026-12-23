@@ -3,8 +3,8 @@ using System.Text.Json.Nodes;
 /// <summary>The page that connects AI agents with the engine.</summary>
 sealed partial class Hub
 {
-    /// <summary>An agent, how to ask it whether it knows the engine, and how to tell it.</summary>
-    sealed record Agent(string Name, string Program, Func<string, string[]>? Add, string[] Ask, string File = "")
+    /// <summary>An agent, how to tell it of the engine, and the file where it keeps what it was told. Without a way to tell it, the Hub writes that file.</summary>
+    sealed record Agent(string Name, string Program, Func<string, string[]>? Add, string File)
     {
         public string Path = ""; public bool? Knows;
         public string Command(string tool) => Add == null ? "" : $"{Program} {string.Join(' ', Add(tool).Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}";
@@ -12,28 +12,27 @@ sealed partial class Hub
     static readonly string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     static readonly List<Agent> agents =
     [
-        new("Claude Code", "claude", t => ["mcp", "add", "--scope", "user", "ara", "--", t, "mcp"], ["mcp", "get", "ara"]), new("Codex", "codex", t => ["mcp", "add", "ara", "--", t, "mcp"], ["mcp", "get", "ara"]),
-        new("Cursor", "cursor", null, [], Path.Combine(home, ".cursor", "mcp.json")), new("Gemini", "gemini", null, [], Path.Combine(home, ".gemini", "settings.json"))
+        new("Claude Code", "claude", t => ["mcp", "add", "--scope", "user", "ara", "--", t, "mcp"], Path.Combine(home, ".claude.json")), new("Codex", "codex", t => ["mcp", "add", "ara", "--", t, "mcp"], Path.Combine(Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(home, ".codex"), "config.toml")),
+        new("Cursor", "cursor", null, Path.Combine(home, ".cursor", "mcp.json")), new("Gemini", "gemini", null, Path.Combine(home, ".gemini", "settings.json"))
     ];
     static bool asked, found;
-    /// <summary>Which agents are installed. Whether they know the engine takes longer to ask, so only their page does.</summary>
-    static void FindAgents() { if (found) return; found = true; foreach (var a in agents.Where(a => a.File == "")) a.Path = Where(a.Program); }
+    /// <summary>Which agents with a command are installed.</summary>
+    static void FindAgents() { if (found) return; found = true; foreach (var a in agents.Where(a => a.Add != null)) a.Path = Where(a.Program); }
     static string Where(string program) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Append(Path.Combine(home, ".local", "bin")).Where(p => p != "").SelectMany(p => OperatingSystem.IsWindows() ? new[] { ".exe", ".cmd" } : [""], (p, end) => Path.Combine(p, program + end)).FirstOrDefault(File.Exists) ?? "";
-    static (int Code, string Text) Tell(Agent a, string[] args) => a.Path.EndsWith(".cmd") ? Shell.Read("cmd.exe", ["/c", a.Path, .. args], 40) : Shell.Read(a.Path, args, 40);
+    static (int Code, string Text) Tell(Agent a, string[] args) => a.Path.EndsWith(".cmd") ? Shell.Read("cmd.exe", ["/c", "call", a.Path, .. args], 40) : Shell.Read(a.Path, args, 40);
     static void Check(Agent a)
     {
-        a.Path = Where(a.Program);
-        if (a.File != "") { bool there = Directory.Exists(Path.GetDirectoryName(a.File)); if (there && a.Path == "") a.Path = a.File; try { a.Knows = File.Exists(a.File) && JsonNode.Parse(File.ReadAllText(a.File))?["mcpServers"]?["ara"] != null; } catch (System.Text.Json.JsonException) { a.Knows = false; } }
-        else if (a.Path != "") a.Knows = Tell(a, a.Ask).Code == 0;
+        a.Path = Where(a.Program); if (a.Path == "" && a.Add == null && Directory.Exists(Path.GetDirectoryName(a.File))) a.Path = a.File;
+        try { a.Knows = File.Exists(a.File) && (a.File.EndsWith(".toml") ? File.ReadLines(a.File).Any(l => l.Trim() == "[mcp_servers.ara]") : JsonNode.Parse(File.ReadAllText(a.File))?["mcpServers"]?["ara"] != null); } catch (System.Text.Json.JsonException) { a.Knows = false; }
     }
     static void Connect(Agent a, string tool) => Job.Start(a.Name, a.Name, () =>
     {
-        if (a.File != "")
+        if (a.Add == null)
         {
             var all = File.Exists(a.File) ? JsonNode.Parse(File.ReadAllText(a.File)) as JsonObject ?? [] : []; if (all["mcpServers"] is not JsonObject servers) all["mcpServers"] = servers = [];
             servers["ara"] = new JsonObject { ["command"] = tool, ["args"] = new JsonArray("mcp") }; File.WriteAllText(a.File, all.Pretty());
         }
-        else if (Tell(a, a.Add!(tool)) is { Code: not 0 } wrong) throw new Stop(wrong.Text);
+        else if (Tell(a, a.Add(tool)) is { Code: not 0 } wrong) throw new Stop(wrong.Text);
         Check(a);
     }, j => { if (j.Code != 0) Trouble($"{a.Name} could not be connected", j.Text); else Skin.Say($"{a.Name} knows the engine now", "bot"); });
 

@@ -323,7 +323,7 @@ public static unsafe class App
         Log.Info($"Ready after {started.Elapsed.TotalSeconds:0.0} s" + string.Concat(times.Where(t => t.Value > .1).OrderByDescending(t => t.Value).Take(6).Select(t => $", {t.Key} {t.Value:0.0}")));
         GC.Collect(2, GCCollectionMode.Aggressive, true, true); Native.ara_tidy(); // what loading needed and the game does not
         ulong seed = Recording.On ? Recording.Seed : (ulong)Random.Shared.NextInt64(); if ((!Headless || Recording.On) && !Editing) Rng.Game = new(seed); // the same world for everybody, but not the same game every time
-        starting = false; accumulator = 0; // loading is not part of the first frame's time
+        Shaders.Ready(); starting = false; accumulator = 0; // loading is not part of the first frame's time
         if (record) Recording.Begin(seed, options);
     }
     /// <summary>
@@ -792,7 +792,9 @@ static class Shaders
     static bool IsRay(string name) => seen.Contains(Path.GetFileNameWithoutExtension(name));
     /// <summary>What Prepare does about the shaders for rays: leave them to another process, be that process, or wait for them, as an export must.</summary>
     internal enum Work { Later, Now, Wait }
-    static Action? waits;
+    static Action? waits, later;
+    /// <summary>The game stands, so the other process no longer slows its start.</summary>
+    internal static void Ready() { later?.Invoke(); later = null; }
     static void See(string engine, string cache, string table, SortedDictionary<string, byte[]> texts, Work work)
     {
         string next = Path.Combine(cache, "next"), note = Path.Combine(cache, "rays.txt"), done = Path.Combine(next, "done.txt"), wrong = Path.Combine(next, "wrong.txt"), first = Path.Combine(engine, "spirv", "rtreflectionCS.cso");
@@ -811,7 +813,7 @@ static class Shaders
         bool Finish() { if (Read(done) is not { Length: > 0 } made || made == have || !made.StartsWith(from)) return false; Take(next, made); return true; }
         if (work != Work.Now) { Finish(); if (!have.StartsWith(from)) Take(engine, from); }
         if (have == want || Read(wrong) == want || work == Work.Wait) return;
-        if (work == Work.Later) { Another(cache); return; }
+        if (work == Work.Later) { later = () => Another(cache); return; }
         Directory.CreateDirectory(next); FileStream? alone = null;
         for (int tries = 0; alone == null && tries < (waits == null ? 1 : 1200); ++tries) try { alone = new(Path.Combine(next, "lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); } catch (IOException) { if (waits != null) Thread.Sleep(100); }
         if (alone == null) return; using var _ = alone;

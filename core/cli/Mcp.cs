@@ -132,7 +132,7 @@ sealed class Mcp
     JsonObject Call(string? name, JsonObject args)
     {
         var tool = tools.Find(t => t.Name == name);
-        if (tool == null) return new() { ["content"] = Say($"No tool {name}"), ["isError"] = true };
+        if (tool == null) return new() { ["content"] = Say($"No tool {name}. There are: {string.Join(", ", tools.Select(t => t.Name))}"), ["isError"] = true };
         foreach (var field in tool.Schema["required"]!.AsArray()) if (args[(string)field!] == null) return new() { ["content"] = Say($"{name} needs {field}"), ["isError"] = true };
         foreach (var a in args) if (tool.Schema["properties"]![a.Key] == null) return new() { ["content"] = Say($"{name} has no {a.Key}. It takes: {string.Join(", ", tool.Schema["properties"]!.AsObject().Select(p => p.Key))}"), ["isError"] = true };
         try { return new() { ["content"] = tool.Do(args) }; }

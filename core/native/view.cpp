@@ -3,6 +3,7 @@
 #include "ara.hpp"
 #include <thread>
 #include "Utility/stb_image.h"
+#include "Utility/stb_image_write.h"
 #include "wiGraphicsDevice_Vulkan.h"
 #include <SDL.h>
 #ifdef _WIN32
@@ -810,19 +811,28 @@ ARA void ara_highlight(const uint64_t* objects,int count) {
 }
 ARA void ara_wireframe(int on) {wi::renderer::SetWireframeMode(on?wi::renderer::WIREFRAME_OVERLAY:wi::renderer::WIREFRAME_DISABLED);}
 
+// The renderer writes JPEG at quality 100, which is five times as much for an agent to receive as what the eye can tell apart.
+static int save_picture(const wi::vector<uint8_t>& data,const gpu::TextureDesc& desc,const char* path) {
+    std::string name=path;
+    if (name.size()<4 || name.compare(name.size()-4,4,".jpg") || desc.format!=gpu::Format::R8G8B8A8_UNORM) return wi::helper::saveTextureToFile(data,desc,path)?1:0;
+    wi::vector<uint8_t> file;
+    stbi_write_jpg_to_func([](void* to,void* bytes,int size) {auto& all=*static_cast<wi::vector<uint8_t>*>(to);auto* from=static_cast<uint8_t*>(bytes);all.insert(all.end(),from,from+size);},&file,int(desc.width),int(desc.height),4,data.data(),92);
+    return wi::helper::FileWrite(path,file.data(),file.size())?1:0;
+}
+
 ARA int ara_capture(const char* path) {
     device->WaitForGPU();
     wi::vector<uint8_t> data;
     if (!wi::helper::saveTextureToMemory(final_image,data)) return 0;
     auto format=final_image.desc.format;
     if (format==gpu::Format::R8G8B8A8_UNORM || format==gpu::Format::B8G8R8A8_UNORM) for (size_t i=3;i<data.size();i+=4) data[i]=255;
-    return wi::helper::saveTextureToFile(data,final_image.desc,path)?1:0;
+    return save_picture(data,final_image.desc,path);
 }
 
 ARA int ara_image_save(const char* path,const uint8_t* rgba,int width,int height) {
     gpu::TextureDesc d;d.width=uint32_t(width);d.height=uint32_t(height);d.format=gpu::Format::R8G8B8A8_UNORM;
     wi::vector<uint8_t> data(rgba,rgba+size_t(width)*size_t(height)*4);
-    return wi::helper::saveTextureToFile(data,d,path)?1:0;
+    return save_picture(data,d,path);
 }
 
 ARA int ara_capture_buffer(const char* name,const char* path) {
