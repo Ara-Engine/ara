@@ -9,6 +9,7 @@ static class Program
           ara new NAME [--from EXAMPLE]     start a game in a new folder
           ara edit [GAME]                   open it in the editor
           ara run  [GAME]                   play it
+          ara build [GAME]                  only compile it, and say what is wrong
           ara shot [GAME] OUT.png           save a picture    --at 2, or --at 1,2.5,4 for several   --size 1920x1080
                                             --at 1..3 is nine moments on one picture, --sheet puts several times on one too
           ara film [GAME] OUT.mp4           save a film with sound    --at 0   --seconds 10   --fps 60   --size 1920x1080
@@ -17,6 +18,8 @@ static class Program
                                             texts that are cut or lie on each other. OUT.png shows each one    --at 3   --do METHOD   --scene FILE
           ara test [GAME] [FILTER]          run its [Test] methods, with a filter such as Door,Lamp only those
           ara pack [GAME]                   make a folder and a zip that run on any PC    --for linux|windows   --to FOLDER
+          ara guide [TOPIC]                 how to make games with it: the idea and a list of topics, or all about one, such as ara guide sea
+          ara api WORDS                     exact names of types and methods, such as ara api Vehicle or ara api spawn particles
           ara find [WORDS] [OUT.png]        search free models: props, plants, rocks, furniture, people of every trade, animals. With OUT.png also what they look like
           ara get [GAME] MODEL...           add some of them to a game    --detail 1k|2k|4k   (textures, 1k unless told otherwise)
           ara show [GAME] MODEL [OUT.png]   a model from four sides, its size, parts, materials and movements. MODEL is a file or an engine figure such as knight
@@ -50,17 +53,19 @@ static class Program
     {
         Console.OutputEncoding = new UTF8Encoding(false);
         if (args.Length == 0 || args[0] is "help" or "-h" or "--help") { Console.WriteLine(Help); return 0; }
-        var rest = args[1..].ToList(); Dotnet.Beside = Engine.Root;
+        var rest = args[1..].ToList(); if (rest.TakeWhile(a => a != "--").Any(a => a is "--help" or "-h")) { Console.WriteLine(About(args[0])); return 0; }
+        Dotnet.Beside = Engine.Root;
         try
         {
             if (Engine.Root == "" && args[0] is not ("engine" or "setup")) return Shell.Run(Book.Installs.FirstOrDefault()?.Tool ?? throw new Stop("There is no engine on this computer yet. Run: ara setup"), args);
             // A game that belongs to another engine is that engine's work.
-            if (args[0] is "edit" or "run" or "shot" or "film" or "hear" or "check" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return Shell.Run(other, args);
+            if (args[0] is "edit" or "run" or "build" or "shot" or "film" or "hear" or "check" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return Shell.Run(other, args);
             switch (args[0])
             {
                 case "new": Game.New(rest); break;
                 case "edit": return Game.Take(rest).Remember().Play(["--edit", .. rest]);
                 case "run": return Game.Take(rest).Play(rest);
+                case "build": Game.Take(rest).Build(); Console.WriteLine("It compiles"); break;
                 case "test": return Game.Take(rest).Play(["--test", .. rest]);
                 case "shot": return Picture(rest, "--shot", ".png", ".jpg");
                 case "film": return Picture(rest, "--film", ".mp4", ".webm");
@@ -70,6 +75,8 @@ static class Program
                 case "find": var wall = rest.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (wall != null) rest.Remove(wall); var found = Models.Find(rest); if (wall != null) Models.Wall(found, Path.GetFullPath(wall)); break;
                 case "get": Models.Get(rest); break;
                 case "show": return Shown(rest);
+                case "guide": Console.WriteLine(Manual.Guide(string.Join(' ', rest), Engine.Core)); break;
+                case "api": Console.WriteLine(rest.Count > 0 ? Manual.Api(string.Join(' ', rest), Engine.Core).TrimEnd() : "Give a type or some words: ara api Vehicle, ara api spawn particles"); break;
                 case "games": foreach (var e in Game.Examples) Console.WriteLine($"  {e.Name,-12}{e.About}"); break;
                 case "mcp": return new Mcp().Serve();
                 case "engine": Engine.Command(rest); break;
@@ -84,6 +91,12 @@ static class Program
         catch (HttpRequestException e) { Console.Error.WriteLine($"No answer from the network: {e.Message}"); return 1; }
     }
 
+    /// <summary>The lines about one command, or all of them.</summary>
+    static string About(string command)
+    {
+        var lines = Help.Split('\n').ToList(); int first = lines.FindIndex(l => l.StartsWith($"  ara {command} ")); if (first < 0) return Help;
+        int end = lines.FindIndex(first + 1, l => l.StartsWith("  ara ") || l.Trim() == ""); return string.Join('\n', lines[first..end].Select(l => l[2..])) + "\n\nAll commands and options: ara help";
+    }
     static int Shown(List<string> args)
     {
         var file = args.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (file != null) args.Remove(file); file = Path.GetFullPath(file ?? Path.Combine(Path.GetTempPath(), "ara-model.png"));

@@ -44,7 +44,7 @@ cd MyGame
 ../ara pack                       # a folder and a zip that run on a PC with nothing installed
 ```
 
-On Windows it is `ara.cmd`. **[core/GUIDE.md](core/GUIDE.md) explains everything in one read.** [core/API.md](core/API.md) lists every type and method, to search.
+On Windows it is `ara.cmd`. **[core/GUIDE.md](core/GUIDE.md) explains everything**, and `./ara guide sea` prints what it says about one topic. [core/API.md](core/API.md) lists every type and method, `./ara api Vehicle` searches it.
 
 ## With an AI agent
 
@@ -116,6 +116,9 @@ Milliseconds of the graphics card for one picture at 1920×1080, December 2026, 
 | `void` | the last battle, 30 s | 26.0 | 18.4 | 10.4 | 3.9 |
 | `splash` | the first round, 6 s | 41.8 | 26.8 | 17.4 | 6.5 |
 | `bastion` | the last wave, 14 towers, 7 s | 57.0 | 34.5 | 21.3 | 12.3 |
+| `ember` | a fight in the court, 6 s | 59.4 | 38.5 | 25.2 | — |
+| `burrow` | in the snow, 9 s | 48.8 | 32.2 | 19.6 | — |
+| `burrow` | in a cave by lamplight, 8 s | 47.2 | 29.8 | 18.7 | — |
 
 A window picks a quality for the card by itself, and players can change it. Start to the first picture takes 1 to 4 seconds on Linux once shaders are ready. The very first start compiles the shaders it needs, which took 13 seconds here and 23 on the PC with Windows; the rest follows in the background while the game runs.
 

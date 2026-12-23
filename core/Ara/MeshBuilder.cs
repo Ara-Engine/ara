@@ -10,6 +10,7 @@ public sealed unsafe class MeshBuilder
     readonly List<(int first, Material? material)> parts = [(0, null)];
     /// <summary>Applied to everything added from now on.</summary>
     public Matrix4x4 Place { get; set; } = Matrix4x4.Identity;
+    /// <summary>Colour of what is added from now on, on top of its material. A material with a surface function decides itself what it does with it.</summary>
     public Color Tint { get; set; } = Color.White;
     /// <summary>How much wind moves what is added from now on, 0..1.</summary>
     public float Wind { get; set; }
@@ -36,10 +37,12 @@ public sealed unsafe class MeshBuilder
         Positions.Add(Vector3.Transform(position, Place));
         Normals.Add(Vector3.TransformNormal(normal, Place).Unit(Vector3.UnitY));
         Uvs.Add(uv);
-        Colors.Add(Tint.Bytes); colored |= Tint != Color.White;
+        Colors.Add(Tint.Bytes); if (Tint != Color.White) { colored = true; Tinted(parts[^1].material); }
         Sway.Add((byte)(Math.Clamp(Wind, 0, 1) * 255)); swaying |= Wind > 0;
         return Positions.Count - 1;
     }
+    /// <summary>A plain material shows the colours of a mesh that has some.</summary>
+    internal static void Tinted(Material? m) { if (m is { Surface: null, VertexColors: false }) m.VertexColors = true; }
     /// <summary>Points that are ready, for meshes made in bulk.</summary>
     internal void Take(List<Vector3> positions, List<Vector3> normals, List<Vector2> uvs, List<uint> colors, List<uint> index, List<byte>? sway = null)
     {
@@ -73,7 +76,7 @@ public sealed unsafe class MeshBuilder
         Quad(center + new Vector3(-h.X, -h.Y, h.Z), x, -z);
         return this;
     }
-    public MeshBuilder RoundBox(Vector3 center, Vector3 size, float radius, int steps)
+    public MeshBuilder RoundBox(Vector3 center, Vector3 size, float radius, int steps = 3)
     {
         radius = MathF.Min(radius, MathF.Min(size.X, MathF.Min(size.Y, size.Z)) / 2);
         var inner = size / 2 - new Vector3(radius);
@@ -106,7 +109,7 @@ public sealed unsafe class MeshBuilder
         for (int j = 0; j < rows - 1; ++j) for (int i = 0; i < columns - 1; ++i) { int a = first + j * columns + i; Triangle(a, a + columns + 1, a + 1).Triangle(a, a + columns, a + columns + 1); }
     }
     /// <summary>Spin a profile around the Y axis. Points are (radius, height) from the top down.</summary>
-    public MeshBuilder Lathe(Vector3 center, IReadOnlyList<Vector2> profile, int sides, bool smooth = true)
+    public MeshBuilder Lathe(Vector3 center, IReadOnlyList<Vector2> profile, int sides = 32, bool smooth = true)
     {
         var points = new List<(Vector2 p, Vector2 n, float v)>();
         float along = 0;
@@ -136,7 +139,7 @@ public sealed unsafe class MeshBuilder
         }
         return this;
     }
-    public MeshBuilder Cylinder(Vector3 center, float bottom, float top, float height, int sides)
+    public MeshBuilder Cylinder(Vector3 center, float bottom, float top, float height, int sides = 24)
     {
         float h = height / 2;
         var profile = new List<Vector2>();
@@ -144,8 +147,8 @@ public sealed unsafe class MeshBuilder
         profile.Add(new(top, h)); profile.Add(new(bottom, -h)); profile.Add(new(0, -h));
         return Lathe(center, profile, sides);
     }
-    public MeshBuilder Ball(Vector3 center, float radius, int detail) => Lathe(center, [.. Enumerable.Range(0, detail / 2 + 1).Select(i => { float a = i * MathF.Tau / detail; return new Vector2(MathF.Sin(a), MathF.Cos(a)) * radius; })], detail);
-    public MeshBuilder Capsule(Vector3 center, float radius, float height, int sides)
+    public MeshBuilder Ball(Vector3 center, float radius, int detail = 24) => Lathe(center, [.. Enumerable.Range(0, detail / 2 + 1).Select(i => { float a = i * MathF.Tau / detail; return new Vector2(MathF.Sin(a), MathF.Cos(a)) * radius; })], detail);
+    public MeshBuilder Capsule(Vector3 center, float radius, float height, int sides = 24)
     {
         float h = MathF.Max(0, height / 2 - radius);
         var p = new List<Vector2>();
@@ -191,7 +194,7 @@ public sealed unsafe class MeshBuilder
         return this;
     }
     /// <summary>A ring around the Y axis.</summary>
-    public MeshBuilder Torus(Vector3 center, float radius, float thickness, int sides)
+    public MeshBuilder Torus(Vector3 center, float radius, float thickness, int sides = 32)
     {
         int ring = Math.Max(8, sides / 2), first = Positions.Count;
         for (int j = 0; j <= ring; ++j)
@@ -207,7 +210,7 @@ public sealed unsafe class MeshBuilder
         Weave(first, ring + 1, sides + 1);
         return this;
     }
-    public MeshBuilder Plane(float width, float depth, int cells) => Grid(cells, cells, (x, z) => new((x / (float)cells - .5f) * width, 0, (z / (float)cells - .5f) * depth));
+    public MeshBuilder Plane(float width, float depth, int cells = 1) => Grid(cells, cells, (x, z) => new((x / (float)cells - .5f) * width, 0, (z / (float)cells - .5f) * depth));
     /// <summary>A sheet of this many squares each way, seen from above. The function gives its corners, with x from 0 to columns and z from 0 to rows, both included. Normals follow the shape.</summary>
     public MeshBuilder Grid(int columns, int rows, Func<int, int, Vector3> point, Func<int, int, Vector2>? uv = null)
     {
@@ -333,13 +336,13 @@ public sealed unsafe class MeshBuilder
         int count = 0; if (parts[^1].material == null && levels.Count == 0) Native.ara_mesh_parts(mesh.Id, &count, null);
         if (count == 0) { foreach (var i in x) Indices.Add((uint)first + i); return this; }
         var its = new AraMeshPart[count]; fixed (AraMeshPart* l = its) Native.ara_mesh_parts(mesh.Id, &count, l);
-        foreach (var part in its) { if ((Material.Of(part.material) ?? mesh.MainMaterial) is { } m) Part(m); for (int i = part.first; i < part.first + part.count; ++i) Indices.Add((uint)first + x[i]); }
+        foreach (var part in its) { if ((Material.Of(part.material) ?? mesh.MainMaterial) is { } m) { Part(m); if (Tint != Color.White) Tinted(m); } for (int i = part.first; i < part.first + part.count; ++i) Indices.Add((uint)first + x[i]); }
         parts.Add((Indices.Count, null)); return this;
     }
 
-    public Mesh Create() { ulong id = 0; Send(d => id = Native.ara_mesh_create((AraMeshData*)d)); return new(id, Measure(), levels.Count > 0 ? levels[0] : parts.Count) { MainMaterial = parts[0].material }; }
+    public Mesh Create() { ulong id = 0; Send(d => id = Native.ara_mesh_create((AraMeshData*)d)); return new(id, Measure(), levels.Count > 0 ? levels[0] : parts.Count) { MainMaterial = parts[0].material, Painted = colored }; }
     /// <summary>Give an existing mesh new triangles.</summary>
-    public void Replace(Mesh mesh) { Send(d => Native.ara_mesh_replace(mesh.Id, (AraMeshData*)d)); mesh.Bounds = Measure(); }
+    public void Replace(Mesh mesh) { Send(d => Native.ara_mesh_replace(mesh.Id, (AraMeshData*)d)); mesh.Bounds = Measure(); mesh.Painted = colored; }
     /// <summary>Continue from the triangles and materials of a finished mesh.</summary>
     public static unsafe MeshBuilder From(Mesh mesh, Material? material = null)
     {

@@ -46,7 +46,7 @@ public sealed unsafe class MeshView : Component
         if (Mesh == null) { Free(); return; }
         if (id == 0) Make();
         var want = Mesh.Id;
-        if (Material != null) { _ = Material.Ready; want = Mesh.Variant(0, Material.Id); }
+        if (Material != null) { if (Mesh.Painted) MeshBuilder.Tinted(Material); _ = Material.Ready; want = Mesh.Variant(0, Material.Id); }
         if (mesh != want) Native.ara_object_mesh(id, mesh = want);
         Send();
     }

@@ -43,7 +43,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
-- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Caves Cinema Dialogue Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap VideoOn Video VolumeKind Volume Ask Answer Web
+- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Caves Cinema Dialogue Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap VideoOn Video VolumeKind Volume Ask Answer Web
 
 ## App
 
@@ -327,17 +327,18 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **class MeshBuilder** — Builds meshes from code. Triangles run counter-clockwise seen from outside. UVs of the ready-made shapes are in metres.
 - `Matrix4x4 Place` Applied to everything added from now on.
+- `Color Tint` Colour of what is added from now on, on top of its material. A material with a surface function decides itself what it does with it.
 - `float Wind` How much wind moves what is added from now on, 0..1.
 - `bool Detail` Build smaller versions for distant views.
 - `bool Borders` Keep the outer edge in the smaller versions, so neighbouring tiles always meet.
 - `bool Dynamic` Allow Replace every frame.
-- `List<Vector3> Positions; List<Vector3> Normals; List<Vector2> Uvs; List<Vector2> Uvs2; List<uint> Colors; List<uint> Indices; List<byte> Sway; Color Tint`
+- `List<Vector3> Positions; List<Vector3> Normals; List<Vector2> Uvs; List<Vector2> Uvs2; List<uint> Colors; List<uint> Indices; List<byte> Sway`
 - `MeshBuilder Lighter()` Everything added from now on is the next lighter version of the whole mesh, for distant views. Add the same parts in the same order.
 - `MeshBuilder Part(Material material)` Triangles added from now on use another material.
 - `MeshBuilder Quad(Vector3 corner, Vector3 right, Vector3 up, Vector2? uv = null)` A flat rectangle. right and up are its edges as the viewer sees them.
-- `MeshBuilder Lathe(Vector3 center, IReadOnlyList<Vector2> profile, int sides, bool smooth = true)` Spin a profile around the Y axis. Points are (radius, height) from the top down.
+- `MeshBuilder Lathe(Vector3 center, IReadOnlyList<Vector2> profile, int sides = 32, bool smooth = true)` Spin a profile around the Y axis. Points are (radius, height) from the top down.
 - `MeshBuilder Rock(Vector3 center, float size, int seed, float rough = 0.5, int detail = 16)` A natural stone: a ball split by random planes, then weathered. rough goes from 0 river pebble to 1 broken shard.
-- `MeshBuilder Torus(Vector3 center, float radius, float thickness, int sides)` A ring around the Y axis.
+- `MeshBuilder Torus(Vector3 center, float radius, float thickness, int sides = 32)` A ring around the Y axis.
 - `MeshBuilder Grid(int columns, int rows, Func<int, int, Vector3> point, Func<int, int, Vector2> uv = null)` A sheet of this many squares each way, seen from above. The function gives its corners, with x from 0 to columns and z from 0 to rows, both included. Normals follow the shape.
 - `MeshBuilder Tube(IReadOnlyList<Vector3> path, Func<int, float> radius, int sides = 12, bool caps = true)` A round pipe along a path, with a radius per point.
 - `MeshBuilder Loft(params IReadOnlyList<Vector3>[] outlines)` Skin over a row of outlines with the same number of corners, for hulls, wings and blades. Faces are flat, so its edges stay sharp, and both ends are closed. The outlines may turn either way.
@@ -350,11 +351,11 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `MeshBuilder Triangle(int a, int b, int c)`
 - `MeshBuilder Triangle(Vector3 a, Vector3 b, Vector3 c)`
 - `MeshBuilder Box(Vector3 center, Vector3 size)`
-- `MeshBuilder RoundBox(Vector3 center, Vector3 size, float radius, int steps)`
-- `MeshBuilder Cylinder(Vector3 center, float bottom, float top, float height, int sides)`
-- `MeshBuilder Ball(Vector3 center, float radius, int detail)`
-- `MeshBuilder Capsule(Vector3 center, float radius, float height, int sides)`
-- `MeshBuilder Plane(float width, float depth, int cells)`
+- `MeshBuilder RoundBox(Vector3 center, Vector3 size, float radius, int steps = 3)`
+- `MeshBuilder Cylinder(Vector3 center, float bottom, float top, float height, int sides = 24)`
+- `MeshBuilder Ball(Vector3 center, float radius, int detail = 24)`
+- `MeshBuilder Capsule(Vector3 center, float radius, float height, int sides = 24)`
+- `MeshBuilder Plane(float width, float depth, int cells = 1)`
 - `Mesh Create()`
 - `Bounds Measure()`
 - `void Clear()`
@@ -1409,7 +1410,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Sound Pick(string name)` One of several versions, never the same twice in a row: "engine/sounds/hit_wood" picks from hit_wood_0.ogg, hit_wood_1.ogg and so on. A single file works too.
 - `static Voice Play(string name, float gain = 1, float pitch = 1, Bus bus = Interface)` Play once by name, with or without the ending: Sound.Play("engine/sounds/reload"). Several versions take turns.
 - `static Voice Play(string name, Vector3 at, float gain = 1, float pitch = 1, float range = 60, float near = 1.5)` Play once at a place by name.
-- `static Sound Make(float seconds, Func<float, float> wave, int rate = 48000)` Compute a sound: a function from seconds to -1..1.
+- `static Sound Make(float seconds, Func<float, float> wave, int rate = 48000, string name = null)` Compute a sound: a function from seconds to -1..1. name is what "ara hear" calls it, the line of code that made it unless told otherwise.
 - `Voice Play(Vector3 at, float gain = 1, float pitch = 1, float range = 60, Bus bus = Effects, float near = 1.5)` Play once at a place. range is where it can no longer be heard, near the distance within which it does not get louder.
 - `Voice Play(float gain = 1, float pitch = 1, Bus bus = Interface, bool loop = false)` Play once without a place, for the interface and music.
 
@@ -2414,6 +2415,9 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Phase` Share of the way at which it starts, so that several do not move as one.
 - `bool Running` Stands still until this is on.
 - `float Speed`
+
+**static class Preset** — Values of a component kept in a file of the game, Assets/Presets/Health/Boss.json, for any other of its kind. The menu of a component in the editor keeps and uses them. Use("Boss");
+- `static T Use<T>(T component, string name)` Give a component the values kept under this name. Those that the file does not mention go back to usual; what it points at in the scene stays.
 
 **static class Seats** — Several people at one screen. Say how many there are with Seats.Count, and give the node of each player a Seat from 1 on. Whatever hangs below it, and whatever its components make, belongs to that player: their Input is what this one player does, their camera shows in this player's part of the window, and Ui and Camera.ToScreen mean that part. So code that was written for one player works for four. Everyone gets a gamepad. When there is one too few, the first plays with keyboard and mouse. Two without any gamepad share the keyboard: of every control's keys, the first belongs to the one and the second to the other.
 - `static int Count` How many people play here, 1 to 4.

@@ -522,6 +522,29 @@ def device(text):
 \tint LatePipelines() { return (int)late_pipelines.counter.load(); }
 \tbool LightRaysArrived() { return light_rays.exchange(false); }
 
+\tstd::string pipeline_file; // where the pipelines that the driver finished are kept, set before the device is made
+\tstatic VkDevice kept_device = VK_NULL_HANDLE;
+\tstatic VkPipelineCache* kept_pipelines = nullptr;
+\tvoid KeepPipelines(bool wait)
+\t{
+\t\tstatic wi::jobsystem::context writing;
+\t\twriting.priority = wi::jobsystem::Priority::Low;
+\t\tif (kept_pipelines != nullptr && !wi::jobsystem::IsBusy(writing)) wi::jobsystem::Execute(writing, [](wi::jobsystem::JobArgs) {
+\t\t\tstatic size_t before = 0;
+\t\t\tsize_t size = 0;
+\t\t\tif (vkGetPipelineCacheData(kept_device, *kept_pipelines, &size, nullptr) != VK_SUCCESS || size == before) return;
+\t\t\twi::vector<uint8_t> data(size);
+\t\t\tif (vkGetPipelineCacheData(kept_device, *kept_pipelines, &size, data.data()) != VK_SUCCESS) return;
+\t\t\tbefore = size;
+\t\t\tstatic const std::string part = pipeline_file + "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".new";
+\t\t\tif (!wi::helper::FileWrite(part, data.data(), size)) return;
+\t\t\tstd::error_code problem; // another game may be reading it right now, then this one tries again next time
+\t\t\tstd::filesystem::rename(std::filesystem::u8path(part), std::filesystem::u8path(pipeline_file), problem);
+\t\t\tif (problem) { std::filesystem::remove(std::filesystem::u8path(part), problem); before = 0; }
+\t\t});
+\t\tif (wait) wi::jobsystem::Wait(writing);
+\t}
+
 namespace vulkan_internal
 {
 """, where)
@@ -565,6 +588,14 @@ namespace vulkan_internal
 \t\t\t}
 \t\t\tvkCmdBindPipeline(commandlist.GetCommandBuffer(), VK_PIPELINE_BIND_POINT_COMPUTE, internal_state->pipeline_cs);
 """, where)
+    # The driver's finished pipelines in a file: some drivers keep them by themselves, others made every start wait for all of them again.
+    text = replace(text, "#include \"wiGraphicsDevice_Vulkan.h\"\n", "#include \"wiGraphicsDevice_Vulkan.h\"\n#include <chrono>\n#include <filesystem>\n", where)
+    text = replace(text, "#ifdef VULKAN_PIPELINE_CACHE_ENABLED", "#if 1", where)
+    text = replace(text, "namespace vulkan_internal\n{\n", "namespace vulkan_internal\n{\n\tinline std::string get_shader_cache_path() { return pipeline_file; }\n", where)
+    text = replace(text, "\tinline std::string get_shader_cache_path()\n\t{\n\t\treturn wi::helper::GetCurrentPath() + \"/pso_cache_vulkan\";\n\t}\n", "", where)
+    text = replace(text, "\t\t\tif (!wi::helper::FileRead(get_shader_cache_path(), pipelineData))\n", "\t\t\tif (!wi::helper::FileExists(pipeline_file) || !wi::helper::FileRead(pipeline_file, pipelineData) || pipelineData.size() < 32 || pipelineData.size() > (400 << 20)) // a very large one is full of what nobody uses any more\n", where)
+    text = replace(text, "\t\t\tvulkan_check(vkCreatePipelineCache(device, &createInfo, nullptr, &pipelineCache));\n\t\t}\n#endif\n", "\t\t\tvulkan_check(vkCreatePipelineCache(device, &createInfo, nullptr, &pipelineCache));\n\t\t\tkept_device = device;\n\t\t\tkept_pipelines = &pipelineCache;\n\t\t}\n#endif\n", where)
+    text = replace(text, "\t\t\tx->pipelines_worker.clear();\n\t\t}\n\n\t\tif (pipelineCache != VK_NULL_HANDLE)\n", "\t\t\tx->pipelines_worker.clear();\n\t\t}\n\n\t\tif (false) // what is kept is found by its content and never wrong\n", where)
     for start in ("Dispatch(uint32_t threadGroupCountX, uint32_t threadGroupCountY, uint32_t threadGroupCountZ, CommandList cmd)", "DispatchIndirect(const GPUBuffer* args, uint64_t args_offset, CommandList cmd)"):
         text = replace(text, f"\tvoid GraphicsDevice_Vulkan::{start}\n\t{{\n", f"\tvoid GraphicsDevice_Vulkan::{start}\n\t{{\n\t\tif (GetCommandList(cmd).active_cs == nullptr) return;\n", where)
     text = replace(text, "&pipelineInfo, nullptr, &internal_state->pipeline));\n", """&pipelineInfo, nullptr, &internal_state->pipeline));

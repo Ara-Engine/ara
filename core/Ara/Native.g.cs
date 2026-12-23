@@ -17,6 +17,7 @@ namespace Ara;
     public int audio;
     public int validate;
     public byte* log;
+    public byte* pipelines;
     public int tool;
 }
 
@@ -729,6 +730,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_tidy();
     [DllImport(Library)] public static extern void ara_settle();
     [DllImport(Library)] public static extern void ara_render(float dt);
+    [DllImport(Library)] public static extern void ara_keep_shaders();
     [DllImport(Library)] public static extern int ara_pending();
     [DllImport(Library)] public static extern void ara_surface(int id, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string file, int traits);
     [DllImport(Library)] public static extern void ara_surface_reload(int id);

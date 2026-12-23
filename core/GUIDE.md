@@ -1,6 +1,6 @@
 # Guide
 
-Everything you need to make a game, in one read. [API.md](API.md) lists every type and method: search it, do not read it.
+Everything you need to make a game. `ara guide` prints the beginning and the list of topics, `ara guide sea` one of them, so nobody has to read it all at once. [API.md](API.md) lists every type and method: `ara api Vehicle` searches it.
 
 ```sh
 ara new MyGame                  # or: --from blank | start | bastion | coast | wilds | breach | void | splash | ember | burrow
@@ -80,7 +80,7 @@ It ends with the component and stands still while that is off. `World.Begin` doe
 
 **Space, or any other sky.** `Weather.Space` with `World.Planet(at, radius, Surfaces.Planet(…))` for planets and moons, and `Physics.Gravity = default`. `Weather.Dome` puts any material around the world in place of the sky. `MeshView.Sky` marks something far away as part of it, so it shows in reflections.
 
-**Things.** `World.Show(mesh, material, at)`, with a `BodyKind` to make it solid. Meshes come from `Mesh.Box`, `RoundBox`, `Rock`…, from `Mesh.Build(b => …)` with a `MeshBuilder`, from `Flora`, from outlines with `MeshBuilder.Loft` for hulls and fuselages, or from a file: `World.Model("Models/car.glb", at)`. GLB, glTF, FBX and OBJ load directly. A `Swarm` draws thousands of copies that each move, such as rubble, birds or bullets.
+**Things.** `World.Show(mesh, material, at)`, with a `BodyKind` to make it solid. Meshes come from `Mesh.Box`, `RoundBox`, `Rock`…, from `Mesh.Build(b => …)` with a `MeshBuilder` (`b.Part(material)`, `b.Tint` and `b.Place` count for what is added after them), from `Flora`, from outlines with `MeshBuilder.Loft` for hulls and fuselages, or from a file: `World.Model("Models/car.glb", at)`. GLB, glTF, FBX and OBJ load directly. A `Swarm` draws thousands of copies that each move, such as rubble, birds or bullets.
 
 **A library of free models**, about 520 scanned things, 128 people and 17 animals, is one command away: `ara find old chair` lists what fits with its size and weight, `ara find old chair a.png` shows what it looks like, and `ara get MODEL` adds one to the game with its licence noted. The Library tab of the editor is the same with the mouse: click a picture and it stands in the scene.
 
@@ -578,6 +578,7 @@ Nothing holds up the game and nothing throws. With `this` at the end, whatever i
 - Hold the right mouse button and fly with WASD, Q and E, faster with Shift. Alt and drag goes around what is selected, F shows it, the wheel comes closer.
 - W moves, E turns, R scales, X switches between the world's directions and its own, G switches the grid, and Ctrl does the opposite for a moment. End drops it on the ground, Shift+End lets it fall and settle as it would in the game, a whole heap of crates at once. Ctrl+D copies, Ctrl+G groups. Several things can be selected and changed at once.
 - B shapes and paints a selected terrain or tile map: raise, smooth, flatten, paint grounds, plant.
+- The menu of a component (its three dots) keeps its values as a preset of the game, `Assets/Presets/Health/Boss.json`, and gives them to others of its kind. Code does the same with `node.Add<Health>().Use("Boss")`.
 - Below the view are **Assets** (drag them into the scene; the + makes scenes, materials, films, movements and scripts), the **Library** of free models, the **Console**, the **Profiler**, the **Film** panel and the **Movements** of figures. Ctrl+K finds every command, scene and node by name.
 - `ara shot . a.png --edit --input "Click=Library@1"` takes a picture of the editor itself.
 

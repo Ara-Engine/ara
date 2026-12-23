@@ -122,8 +122,9 @@ public static partial class World
     internal static void Failed(Component c, Exception e)
     {
         c.failures++;
-        if (c.failures > 3 && c.Enabled) { c.Enabled = false; Log.Error($"{c.GetType().Name} on {c.node?.Path} was switched off after repeated errors"); }
-        Log.Error($"{c.GetType().Name} on {c.node?.Path}: {e.GetType().Name}: {e.Message}\n{e.StackTrace}");
+        var what = $"{c.GetType().Name} on {c.node?.Path}: {e.GetType().Name}: {e.Message}\n"; var where = what + e.StackTrace?.Split('\n')[0];
+        if (where != c.complaint) { c.complaint = where; Log.Error(what + e.StackTrace); } // the same again says nothing new
+        if (c.failures > 3 && c.Enabled) { c.Enabled = false; Log.Error($"{c.GetType().Name} on {c.node?.Path} was switched off after {c.failures} errors"); }
         App.Failures++;
         Error?.Invoke(c, e);
     }

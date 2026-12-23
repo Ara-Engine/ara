@@ -620,7 +620,7 @@ uint64_t ara::plain_look;
 void ara::make_plain_look() {
     plain_look=ara_material_create();
     auto& m=*scene->materials.GetComponent(plain_look);
-    m.SetBaseColor({.55f,.55f,.56f,1});m.SetRoughness(.6f);m.SetReflectance(.04f);m.SetMetalness(0);
+    m.SetBaseColor({.55f,.55f,.56f,1});m.SetRoughness(.6f);m.SetReflectance(.04f);m.SetMetalness(0);m.SetUseVertexColors(true);
 }
 
 ARA uint64_t ara_material_create() {

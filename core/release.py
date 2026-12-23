@@ -18,7 +18,7 @@ OUT = ROOT / "out/release" / VERSION
 COMPILER = {"windows": "dxcompiler.dll", "linux": "libdxcompiler.so"}  # only where games are made
 LIBRARIES = ["ara.dll", "SDL2.dll", "libara.so", "libSDL2-2.0.so.0"]    # both in every engine: "ara pack" makes games for both systems
 # Folders and files of the repository that an engine takes along
-TAKES = ("core/Ara/", "core/Game.props", "core/Directory.Build.props", "core/version.txt", "core/GUIDE.md", "core/API.md", "core/tools/figures", "core/tools/cast.py", "core/tools/forge.py", "core/tools/moves.py",
+TAKES = ("core/Ara/", "core/Game.props", "core/Directory.Build.props", "core/version.txt", "core/GUIDE.md", "core/API.md", "core/shaders/araSurface.hlsli", "core/shaders/surfaces/", "core/tests/Sound.cs", "core/tools/figures", "core/tools/cast.py", "core/tools/forge.py", "core/tools/moves.py",
          "games/", "docs/pictures/", "licenses/", "LICENSE", "README.md")
 PACKED = {".png", ".jpg", ".jpeg", ".ogg", ".mp3", ".webp", ".mp4", ".zip"}  # these do not get smaller
 
@@ -40,9 +40,13 @@ def run(*args, **more):
 def publish(project, system, to):
     """One program in one file, .NET inside."""
     shutil.rmtree(to, ignore_errors=True)
+    shutil.rmtree(ROOT / "out/core/dotnet/obj" / next((ROOT / project).glob("*.csproj")).stem / "Release", ignore_errors=True)  # trimmed parts of .NET for one system would end up in the program for the other
     run(dotnet(), "publish", ROOT / project, "-v", "q", "-nologo", "-r", "win-x64" if system == "windows" else "linux-x64", "-p:OutputPath=" + str(to) + "-build/", "-o", to)
     shutil.rmtree(str(to) + "-build", ignore_errors=True)
-    return next(f for f in to.iterdir() if f.suffix in (".exe", "") and f.is_file())
+    program = next(f for f in to.iterdir() if f.suffix in (".exe", "") and f.is_file())
+    if system == sys.platform:
+        run(program, "help", timeout=30)
+    return program
 
 
 def pack(target, files):

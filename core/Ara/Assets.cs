@@ -303,7 +303,7 @@ public sealed unsafe class Mesh
     public string? Source { get; internal set; }
     public Bounds Bounds { get; internal set; }
     internal Func<Shape>? Simple;
-    internal int parts = 1;
+    internal int parts = 1; internal bool Painted;
     static readonly ConcurrentDictionary<string, Mesh> cache = [];
     internal Mesh(ulong id) { Id = id; Measure(); }
     internal Mesh(ulong id, Bounds bounds, int parts) { Id = id; Bounds = bounds; this.parts = parts; } // safe on any thread

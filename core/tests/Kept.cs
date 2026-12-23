@@ -4,6 +4,11 @@ using System.Diagnostics;
 static class KeptTests
 {
     static readonly Earth Gold = new() { Name = "Gold", Share = .06f, From = 1, Stuff = Stuff.Metal };
+    [Test] static void APresetGivesItsValuesToOthersOfItsKind()
+    {
+        var one = World.Spawn("Boss").Add<Health>(h => { h.Max = 900; h.Regain = 3; }); var other = World.Spawn("B").Add<Health>(h => { h.Max = 5; h.Rest = 77; }); var file = Assets.Full(Preset.Keep(one, "Of a test"));
+        try { other.Use("Of a test"); Check.That((other.Max, other.Regain) == (900, 3), $"{other.Max}, {other.Regain}"); Check.Near(other.Rest, new Health().Rest, .001f, "What the preset leaves out is as usual"); } finally { File.Delete(file); }
+    }
     static (Terrain land, Volume rock, Blocks blocks) Make()
     {
         World.Clear(); var land = World.Terrain(128, 64, (x, z) => MathF.Sin(x * .1f) * 2); land.Ores = [Gold]; land.Caves = new() { Seed = 5, Count = 4, Depth = new(8, 25) };

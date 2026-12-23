@@ -216,7 +216,7 @@ public abstract class Component
 {
     internal Node? node;
     internal bool started, stopped, running, touched;
-    internal int failures;
+    internal int failures; internal string? complaint;
     internal readonly Hooks hooks;
     protected Component() => hooks = Hooks.Of(GetType());
 

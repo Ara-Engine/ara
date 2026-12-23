@@ -159,7 +159,11 @@ static partial class Inspector
     {
         var type = c.GetType(); int i = n.components.IndexOf(c);
         void Swap(int to) => History.Rework("reorder components", n, () => { n.components.RemoveAt(i); n.components.Insert(to, c); });
+        void Kept() { var path = Preset.Keep(c, n.Name); Files.Refresh(); Skin.Say("Kept as " + path); }
+        var presets = Preset.Of(type); bool taken = presets.Contains(n.Name, StringComparer.OrdinalIgnoreCase); // called like the node
         Skin.Menu([
+            .. presets.Take(12).Select(p => new Skin.Item(p, "bookmark", Do: () => History.Rework("use the preset " + p, n, () => c.Use(p)))),
+            new($"Keep as “{n.Name}”", "bookmark-plus", Do: () => { if (taken) Skin.Ask($"Replace the preset {n.Name}?", "Components that use it already keep their values.", "Replace", Kept); else Kept(); }), Skin.Item.Break,
             new("Copy values", "copy", Do: () => { copied = c; values = Property.Of(type).ToDictionary(p => p.Name, p => p.Get(c)); }),
             new("Paste values", "clipboard", Enabled: values != null && copied?.GetType() == type, Do: () => History.Rework("paste values", n, () => { foreach (var p in Property.Of(type)) if (values!.TryGetValue(p.Name, out var v)) p.Set(c, v); })),
             new("Usual values", "rotate-ccw", Do: () => History.Rework("reset values", n, () => { var plain = Activator.CreateInstance(type)!; foreach (var p in Property.Of(type)) p.Set(c, p.Get(plain)); })),

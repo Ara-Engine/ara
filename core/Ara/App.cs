@@ -122,7 +122,7 @@ public static unsafe class App
             if (options.Cook != null) return Shaders.Cook(options.Cook);
             Begin();
             int result = options.Remote ? Remote.Run() : Headless ? Offline() : Live();
-            Overrides.Close(); return Failures > 0 && Headless ? 1 : result;
+            Overrides.Close(); if (Failures > 0 && Headless && !Shipped) Log.Error($"This is the game with {(Failures == 1 ? "an error" : $"{Failures} errors")} in it, see above"); return Failures > 0 && Headless ? 1 : result;
         }
         catch (Unknown e) { Log.Error(e.Message); return 2; }
         catch (Exception e) { Log.Error(e); Tell($"{Title} has to close", $"{e.GetType().Name}: {e.Message}"); return 1; }
@@ -267,19 +267,27 @@ public static unsafe class App
     /// <summary>Players have no terminal that says why a game is gone. A window of the system does.</summary>
     static void Tell(string title, string text) { if (!Headless && (Shipped || tool != null)) Native.ara_message(title, $"{text}\n\nMore about it: {Path.Combine(DataRoot, "log.txt")}"); }
 
+    /// <summary>The file for the shaders that the driver has finished, one for all games of this person: most of them are the engine's and the same everywhere.</summary>
+    static string FinishedShaders()
+    {
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "Ara", "shaders");
+        try { Directory.CreateDirectory(folder); foreach (var left in Directory.GetFiles(folder, "*.new")) if (DateTime.UtcNow - File.GetLastWriteTimeUtc(left) > TimeSpan.FromHours(1)) File.Delete(left); } // from a game that was stopped while it wrote
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return Path.Combine(folder, "finished.bin");
+    }
     static bool Open()
     {
         string shaders = Shaders.Prepare(EngineRoot, Root, options.Cook != null ? Shaders.Work.Wait : Shaders.Work.Later);
         int w = options.Width > 0 ? options.Width : Headless ? 1280 : 1600, h = options.Height > 0 ? options.Height : Headless ? 720 : 900;
         if (options.Test && options.Width == 0) (w, h) = (320, 180); else if (tool is { } t && options.Width == 0) (w, h) = t;
-        nint title = Marshal.StringToCoTaskMemUTF8(Title), path = Marshal.StringToCoTaskMemUTF8(shaders), log = Marshal.StringToCoTaskMemUTF8(Path.Combine(Headless && !Shipped ? KeptFolder(Path.Combine(Root, ".ara")) : KeptFolder(home), "renderer.txt"));
+        nint title = Marshal.StringToCoTaskMemUTF8(Title), path = Marshal.StringToCoTaskMemUTF8(shaders), log = Marshal.StringToCoTaskMemUTF8(Path.Combine(Headless && !Shipped ? KeptFolder(Path.Combine(Root, ".ara")) : KeptFolder(home), "renderer.txt")), pipelines = Marshal.StringToCoTaskMemUTF8(FinishedShaders());
         var init = new AraInit
         {
             title = (byte*)title, shaders = (byte*)path, log = (byte*)log, width = w, height = h, window = Headless ? 0 : 1, fullscreen = options.Fullscreen ? 1 : 0,
-            vsync = options.NoVsync ? 0 : 1, audio = Headless || options.NoAudio ? 0 : 1, validate = options.Validate ? 1 : 0, tool = tool != null ? 1 : 0
+            vsync = options.NoVsync ? 0 : 1, audio = Headless || options.NoAudio ? 0 : 1, validate = options.Validate ? 1 : 0, tool = tool != null ? 1 : 0, pipelines = (byte*)pipelines
         };
         int result = Native.ara_init(&init);
-        Marshal.FreeCoTaskMem(title); Marshal.FreeCoTaskMem(path); Marshal.FreeCoTaskMem(log);
+        Marshal.FreeCoTaskMem(title); Marshal.FreeCoTaskMem(path); Marshal.FreeCoTaskMem(log); Marshal.FreeCoTaskMem(pipelines);
         DrainLog();
         if (result == 0) { Shaders.Register(); Keep(); if (!options.Test) { Model.Ahead(); if (!options.Edit) Late.Ahead(); } }
         if (result != 0)
@@ -342,7 +350,7 @@ public static unsafe class App
             for (; left > 0 && !quit; left = Native.ara_pending()) { Loading(clock.Elapsed.TotalSeconds > 1.5 ? "Preparing shaders. This happens once" : "Loading", 1 - left / (float)most); Thread.Sleep(Headless ? 2 : 10); }
         }
         Native.ara_settle();
-        DrainLog();
+        DrainLog(); Native.ara_keep_shaders();
         if (clock.Elapsed.TotalSeconds > 5) Log.Info($"Prepared shaders in {clock.Elapsed.TotalSeconds:0} s");
     }
     /// <summary>The loading screen: call it now and then while something takes long, with what is going on and how far it is from 0 to 1. The engine shows it by itself
@@ -592,10 +600,12 @@ public static unsafe class App
     /// <summary>Go on to a moment. Far from it only a few frames are drawn: enough for things that build up, like snow tracks and probes.</summary>
     internal static void Until(double moment)
     {
+        var watch = Stopwatch.StartNew(); double told = 4;
         double Left() => moment < 0 ? Recording.Left + moment : moment - Script; // before the end of a recording
         for (int n = 0; Left() is > 1e-4 and var left && !quit; ++n)
         {
-            bool skip = !Editing && Script > .5 && left > 1 && n % 10 != 0; float dt = Time.Step;
+            bool skip = !Editing && Script > .5 && left > 1 && n % (left > 30 ? 40 : 10) != 0; float dt = Time.Step;
+            if (watch.Elapsed.TotalSeconds > told && !options.Test) { told += 4; Log.Info($"at {Script:0} s, {left:0} to go"); }
             Net.Pace(dt); dt = Poll(dt); Step(dt, 4, !skip); if (options.Film != null || options.Hear != null) Audio.Render(dt); // nobody hears it, but every sound has to get on
             if (options.Flaws && !skip && Flaws(out var spot) is > 0 and var some) { Log.Warn($"{some} undefined pixels at {Time.Now:0.00} s, the first at {spot.X:0}, {spot.Y:0}"); }
             undrawn = skip ? undrawn + dt : 0;
@@ -630,7 +640,8 @@ public static unsafe class App
         var start = new ProcessStartInfo("ffmpeg") { RedirectStandardInput = true, UseShellExecute = false };
         foreach (var a in $"-y -loglevel error -f rawvideo -pix_fmt rgba -s {Width}x{Height} -r {options.Fps} -i - -c:v libx264 -preset fast -crf 17 -pix_fmt yuv420p".Split(' ')) start.ArgumentList.Add(a);
         start.ArgumentList.Add(path + ".video.mp4");
-        using var encoder = Process.Start(start) ?? throw new InvalidOperationException("ffmpeg is needed to make films");
+        Process? encoder = null; try { encoder = Process.Start(start); } catch (System.ComponentModel.Win32Exception) { }
+        if (encoder == null) { Log.Error($"Films need ffmpeg: {(OperatingSystem.IsWindows() ? "winget install ffmpeg" : "sudo apt install ffmpeg")}"); return 1; }
         var pcm = new List<short>();
         var mix = new float[rate / options.Fps * 2 + 4];
         long made = 0;
@@ -647,8 +658,7 @@ public static unsafe class App
             for (int k = 0; k < count * 2; ++k) pcm.Add((short)(Math.Clamp(mix[k], -1, 1) * 32767));
         }
         encoder.StandardInput.Close();
-        encoder.WaitForExit();
-        if (encoder.ExitCode != 0) return 1;
+        encoder.WaitForExit(); if (encoder.ExitCode != 0) return 1; encoder.Dispose();
         Audio.WriteWav(sound, pcm.ToArray(), 2, rate);
         var join = Process.Start(new ProcessStartInfo("ffmpeg", ["-y", "-loglevel", "error", "-i", path + ".video.mp4", "-i", sound, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", path]))!;
         join.WaitForExit();

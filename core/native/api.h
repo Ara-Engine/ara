@@ -26,6 +26,7 @@ struct AraInit {
     int audio;              // open the output device
     int validate;           // Vulkan validation layers
     const char* log;        // file for the renderer's own messages
+    const char* pipelines;  // file for the shaders that the driver has finished, which all games share
     int tool;               // the size is for a screen at 100 percent, and the window does not get much smaller
 };
 struct AraPad {
@@ -61,6 +62,7 @@ ARA void ara_render_ui();                                                  // th
 ARA void ara_tidy();                                                       // give memory that loading used back to the system
 ARA void ara_settle();                                                     // forget earlier frames and gather light and exposure anew
 ARA void ara_render(float dt);                                             // update the scene, draw, composite the UI, present
+ARA void ara_keep_shaders();                                                // write what the driver has finished to that file, in the background
 ARA int ara_pending();                                                     // shaders still being prepared for something that was drawn
 ARA void ara_surface(int id,const char* name,const char* file,int traits); // one surface function. Ids start at 1. traits: 1 has a Vertex function, 2 a Keep function, 4 reflects no light
 ARA void ara_surface_reload(int id);

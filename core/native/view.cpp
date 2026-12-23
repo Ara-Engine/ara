@@ -172,6 +172,7 @@ static void open_pads() {
     }
 }
 } // namespace ara
+namespace wi::graphics {bool LightRaysArrived();extern std::string pipeline_file;void KeepPipelines(bool wait);}
 using namespace ara;
 
 // ---- application
@@ -212,6 +213,7 @@ ARA int ara_init(const AraInit* init) {
         SDL_Vulkan_GetDrawableSize(window,&out_width,&out_height);
         open_pads();
     }
+    pipeline_file=init->pipelines;
     device=std::make_unique<GraphicsDevice_Vulkan>(window?native_window(window):wi::platform::window_type{},
         init->validate?ValidationMode::Enabled:ValidationMode::Disabled);
     GetDevice()=device.get();
@@ -266,6 +268,7 @@ ARA void ara_shutdown() {
     if (!device) return;
     shutdown_audio();
     device->WaitForGPU();
+    KeepPipelines(true);
     shutdown_physics();
     shutdown_models();
     sit(0);
@@ -497,7 +500,6 @@ static void keep_eyes(CommandList cmd) {
 }
 
 // Defined in the engine's version of wiRenderer.cpp, see core/renderer.py
-namespace wi::graphics {bool LightRaysArrived();}
 namespace wi::renderer {
 void SetSurfaceFunction(int id,const char* name,const char* file,bool moves,bool keeps,bool glows);
 void ReloadSurfaceFunction(int id);
@@ -505,6 +507,7 @@ int CookSurfaceFunctions();
 void SetSkyBeat(int beat);
 }
 ARA int ara_pending() {return wi::renderer::IsPipelineCreationActive();}
+ARA void ara_keep_shaders() {KeepPipelines(false);}
 ARA void ara_tidy() {
 #ifdef _WIN32
     HeapCompact(GetProcessHeap(),0);
@@ -623,7 +626,7 @@ ARA void ara_render(float dt) {
     wi::renderer::SetGameSpeed(1);
     wi::profiler::BeginFrame();
     wi::eventhandler::FireEvent(wi::eventhandler::EVENT_THREAD_SAFE_POINT,0);
-    if (LightRaysArrived()) ara_settle(); // what was gathered without them is darkness
+    if (LightRaysArrived()) {ara_settle();KeepPipelines(false);} // what was gathered without them is darkness
     flush_meshes();
     update_instances();
     sit(0);

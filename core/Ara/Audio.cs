@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 namespace Ara;
 
 /// <summary>A recording, or one made from code. Play it anywhere.</summary>
@@ -19,6 +20,7 @@ public sealed unsafe class Sound
         if (id == 0) { Log.Error($"Cannot read sound {path}"); return null; }
         return cache[path] = new(id) { Source = path };
     }
+    static readonly Dictionary<uint, string> made = [];
     sealed class Family { public required Sound[] all; public int last = -1; }
     static readonly Dictionary<string, Family> families = [];
     /// <summary>How many of it may play at the same time, loops aside. One more takes the place of the quietest.</summary>
@@ -43,12 +45,12 @@ public sealed unsafe class Sound
     public static Voice? Play(string name, float gain = 1, float pitch = 1, Bus bus = Bus.Interface) => Pick(name)?.Play(gain, pitch, bus);
     /// <summary>Play once at a place by name.</summary>
     public static Voice? Play(string name, Vector3 at, float gain = 1, float pitch = 1, float range = 60, float near = 1.5f) => Pick(name)?.Play(at, gain, pitch, range, Bus.Effects, near);
-    /// <summary>Compute a sound: a function from seconds to -1..1.</summary>
-    public static Sound Make(float seconds, Func<float, float> wave, int rate = 48000)
+    /// <summary>Compute a sound: a function from seconds to -1..1. name is what "ara hear" calls it, the line of code that made it unless told otherwise.</summary>
+    public static Sound Make(float seconds, Func<float, float> wave, int rate = 48000, string? name = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         var data = new float[(int)(seconds * rate)];
         for (int i = 0; i < data.Length; ++i) data[i] = wave(i / (float)rate);
-        fixed (float* d = data) return new(Native.ara_sound_create(d, data.Length, 1, rate));
+        fixed (float* d = data) { var s = new Sound(Native.ara_sound_create(d, data.Length, 1, rate)); made[s.Id] = name ?? $"{file[(file.LastIndexOfAny(['/', '\\']) + 1)..]}:{line}"; return s; }
     }
     /// <summary>Play once at a place. range is where it can no longer be heard, near the distance within which it does not get louder.</summary>
     public Voice Play(Vector3 at, float gain = 1, float pitch = 1, float range = 60, Bus bus = Bus.Effects, float near = 1.5f) => Start(new() { sound = Id, bus = (int)bus, spatial = 1, position = at, gain = gain, pitch = pitch, range = range, near_range = near, reverb = 1 });
@@ -61,7 +63,7 @@ public sealed unsafe class Sound
         uint id = Native.ara_voice_play(&v); Hearing.Saw(v, id); return new(id, v);
     }
     /// <summary>What a voice plays, for people: the file without its number, as Pick takes it.</summary>
-    internal static string NameOf(uint id) => cache.FirstOrDefault(s => s.Value.Id == id).Key is { } path ? System.Text.RegularExpressions.Regex.Replace(Path.ChangeExtension(path, null).Replace("engine/sounds/", ""), @"_\d+$", "") : "made by code";
+    internal static string NameOf(uint id) => cache.FirstOrDefault(s => s.Value.Id == id).Key is { } path ? System.Text.RegularExpressions.Regex.Replace(Path.ChangeExtension(path, null).Replace("engine/sounds/", ""), @"_\d+$", "") : made.GetValueOrDefault(id, "made by code");
 }
 /// <summary>A sound that is playing.</summary>
 public sealed unsafe class Voice

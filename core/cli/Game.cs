@@ -64,8 +64,8 @@ sealed record Game(string Folder)
     public string Advice()
     {
         foreach (var file in Directory.EnumerateFiles(Folder, "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains(".ara")))
-            if (File.ReadLines(file).Select((line, i) => (line, i)).FirstOrDefault(x => Regex.IsMatch(x.line, @"(?<!//.*)\b(new (System\.)?Random\(|Random\.Shared)")) is { line: not null } found)
-                return $"note: {Path.GetRelativePath(Folder, file)}:{found.i + 1} uses System.Random, so every picture and test is a little different. Rng.Game, or new Rng(5), gives the same game every time";
+            if (File.ReadLines(file).Select((line, i) => (line, i)).FirstOrDefault(x => Regex.IsMatch(x.line, @"(?<!//.*)\b(new (System\.)?Random\(\)|Random\.Shared)")) is { line: not null } found)
+                return $"note: {Path.GetRelativePath(Folder, file)}:{found.i + 1} uses System.Random without a seed, so every picture and test is a little different. Rng.Game, or new Rng(5), gives the same game every time";
         return "";
     }
     public void Publish(string to, string system, IEnumerable<string> options)
@@ -80,6 +80,7 @@ sealed record Game(string Folder)
         from ??= "start"; var source = Path.Combine(Games, from);
         if (!Book.IsGame(source)) throw new Stop($"No example called {from}. There are: {string.Join(", ", Examples.Select(e => e.Name))}");
         if (args.Count != 1) throw new Stop("Give the new game a name: ara new MyGame");
+        if (args[0].StartsWith('-')) throw new Stop($"A game cannot be called {args[0]}. See: ara help");
         var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[0])); var title = Path.GetFileName(target);
         if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any()) throw new Stop($"{target} is not empty");
         var name = Regex.Replace(title, @"\W", ""); if (name == "") name = "Game";
@@ -105,8 +106,10 @@ sealed record Game(string Folder)
         File.WriteAllText(Path.Combine(target, "AGENTS.md"), $"""
             # {title}
 
-            A game on Ara {Engine.Version}, written in C#. Read {guide} before changing anything: it is short and holds every part of the engine. `ara` is {tool}.
+            A game on Ara {Engine.Version}, written in C#. `ara` is {tool}.
 
+            - Begin with `ara guide`: the whole idea in two pages, and the topics there are. `ara guide sea` is all about one of them, `ara api Vehicle` has the exact names. The whole text is {guide}, but it is long: look up what you need.
+            - The examples in {Games} are the best source to copy from. `ara games` says what each one shows.
             - `ara shot . out.png --at 2` shows what the game looks like. Look at the picture after every visual change.
             - `--input "W@0-3,Space@1"` plays with scripted input first, `--at 1..3` shows nine moments of a movement on one picture, `--look Player` one thing from close by, `--do Class.Method` calls a static method of yours that brings the game to a moment.
             - `ara find WORDS` and `ara get . NAME` bring free models, `ara show . NAME out.png` shows one from four sides with its size. Look before you place it.
