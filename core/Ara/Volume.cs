@@ -42,11 +42,12 @@ public sealed class Volume : Component
         };
         Material.VertexColors = true; for (int i = 0; i < Math.Min(3, Ores.Count); ++i) Material.With(5 + i, Ores[i].Color.Linear with { W = Ores[i].Metal > 0 ? -Ores[i].Metal : Ores[i].Glow });
         using (new App.Timed("Volumes")) { mass = new(this) { Cell = Grain, Ores = Ores }; mass.Grow(); }
-        mass.Step(true);
+        if (waiting != null) { Return(waiting); waiting = null; } else if ((waits ?? (Data != null && Assets.Exists(Data) ? File.ReadAllBytes(Assets.Full(Data)) : null)) is { Length: > 0 } old) mass.Unpack(old, true);
+        waits = null; mass.Step(true); Together.Here(this);
     }
     protected override void Apply() { mass?.Dress(); stale = true; }
     public override void Tick() => mass?.Step();
-    public override void Frame() { if (stale && !World.Playing) { stale = false; Make(); } if (mass == null) return; if (!World.Playing) mass.Step(); if (mass.Touched) Skylight.Frame(); }
+    public override void Frame() { if (stale && !World.Playing) { stale = false; Make(); } if (mass == null) return; if (!World.Playing) mass.Step(); if (mass.Opened) Skylight.Frame(); }
     public override void Stop() { mass?.Clear(); mass = null; }
 
     /// <summary>Take a ball of ground away. Returns what came out of it.</summary>
@@ -61,7 +62,16 @@ public sealed class Volume : Component
     public void Soften(Vector3 at, float radius, float strength = .5f) => Change(Voxels.Do.Soften, Form.Ball(at, radius), 0, strength);
     /// <summary>Turn the ground in a shape into another kind.</summary>
     public void Paint(Form form, Earth of) => Change(Voxels.Do.Paint, form, (mass ?? throw Early).Number(of));
-    Haul Change(Voxels.Do what, Form form, int kind, float strength = 1) => (mass ?? throw Early).Change(what, form.Seen(Inward), kind, strength);
+    Haul Change(Voxels.Do what, Form form, int kind, float strength = 1) { if (what == Voxels.Do.Dig) Fx.Wipe(form); return (mass ?? throw Early).Change(what, form.Seen(Inward), kind, strength, this); }
+    internal void Hear(int op, Wire w) => mass?.Hear(op, w);
+    /// <summary>Everything that was dug, filled and painted since it was made, in few bytes. Put it into your save, and give it back to the same volume.</summary>
+    [Hide] public byte[] Changes { get => mass?.Pack() ?? []; set { if (mass == null) { waits = value; return; } mass.Unpack(value, true); Together.Replaced(this); } }
+    byte[]? waits; object? waiting;
+    internal override object? Keep() => mass?.Kept;
+    internal override void Return(object state) { if (mass == null) waiting = state; else mass.Return((Dictionary<(int, int, int), (short[]?, byte[]?, bool)>)state); }
+    /// <summary>The file in Assets that holds what was changed in the editor.</summary>
+    [Hide] public string? Data { get; set; }
+    internal void Store(string scene) { var changes = Changes; if (changes.Length == 0 && Data == null) return; Data ??= Path.ChangeExtension(scene, $".{Node.Name.ToLowerInvariant()}-{Node.Id}.dug"); File.WriteAllBytes(Assets.Full(Data), changes); }
     static InvalidOperationException Early => new("This volume has not started yet. Use Ready() on its component first");
 
     /// <summary>True in the ground, false in the air and in what was dug.</summary>
@@ -70,6 +80,8 @@ public sealed class Volume : Component
     public float Distance(Vector3 at) => (mass ?? throw Early).At(Vector3.Transform(at, Inward));
     /// <summary>What the ground is made of at a point.</summary>
     public Earth KindAt(Vector3 at) => mass!.Named(mass.Kind(Vector3.Transform(at, Inward)));
+    /// <summary>What a foot meets at a point.</summary>
+    public Stuff Stuff(Vector3 at) { var local = Vector3.Transform(at, Inward); var up = Round ? local.Unit(Vector3.UnitY) : Vector3.UnitY; var kind = mass!.Named(mass.Kind(local - up * .12f)); return kind == Earth.Soil && mass.Depth(local) < .25f && mass.Touched(local - up * .12f) == 0 && (Shape != null || Kind != VolumeKind.Asteroid) ? Ara.Stuff.Grass : kind.Stuff; }
     internal bool Near(Bounds b) => mass != null && mass.Reach is var r && b.Moved(Inward) is var l && l.Max.X > r.Min.X && l.Min.X < r.Max.X && l.Max.Y > r.Min.Y && l.Min.Y < r.Max.Y && l.Max.Z > r.Min.Z && l.Min.Z < r.Max.Z;
 
     // ---- shapes
@@ -112,7 +124,7 @@ public sealed class Volume : Component
     {
         // The shape before anybody dug: all points of the chunks its surface runs through, and eight corners of the others
         const float Scale = 32767 / 64f; readonly Dictionary<(int, int, int), short[]> made = []; readonly Dictionary<(int, int, int), float[]> plain = [];
-        readonly Func<Vector3, float> far = own.Plan().far; internal readonly Bounds Reach = own.Plan().box; internal bool Touched;
+        readonly Func<Vector3, float> far = own.Plan().far; internal readonly Bounds Reach = own.Plan().box; internal bool Opened;
         internal void Grow()
         {
             float side = N * Cell; int Low(float v) => (int)MathF.Floor((v - Cell * 3) / side); int High(float v) => (int)MathF.Floor((v + Cell * 3) / side); var keys = new List<(int x, int y, int z)>();
@@ -143,7 +155,7 @@ public sealed class Volume : Component
         protected override Material? Look => own.Material;
         protected override bool Whole => true;
         protected override bool Moves => own.Moves;
-        protected override void Changed(int x, int low, int high, int z) => Touched = true;
+        protected override void Changed(int x, int low, int high, int z) => Opened = true;
         protected override float SoilAt(Vector3 at, Vector3 up) => own.Kind == VolumeKind.Asteroid && own.Shape == null ? 0 : own.SoilDepth * (1 + Noise.At(at / 9, 5) * .5f) * Maths.Smooth(.55f, .85f, Vector3.Dot(up, own.Round ? at.Unit(Vector3.UnitY) : Vector3.UnitY));
         internal void Dress() { foreach (var c in chunks.Values) if (c.view != null) c.view.Material = own.Material; }
     }

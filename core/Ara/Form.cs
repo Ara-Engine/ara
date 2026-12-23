@@ -1,7 +1,7 @@
 namespace Ara;
 
 /// <summary>A solid shape for digging and filling: ball, box, capsule, tunnel along a path, or any function that gives distances.</summary>
-public sealed class Form
+public sealed partial class Form
 {
     internal enum Is : byte { Ball, Box, Capsule, Tunnel, Cone, Own }
     internal Is kind; internal Vector3[] points = []; internal float radius; internal Vector3 size; internal Quaternion turn = Quaternion.Identity;

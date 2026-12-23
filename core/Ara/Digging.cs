@@ -16,7 +16,7 @@ public sealed partial class Terrain
     {
         if (Caves == null) return; using var clock = new App.Timed("Caves"); var soils = Soils; float half = Size / 2;
         foreach (var (form, fill) in Caves.Plan(this)) soils.Change(fill ? Voxels.Do.Fill : Voxels.Do.Dig, form.Moved(-Position), fill ? 2 : 0);
-        foreach (var c in soils.chunks.Values) c.changed = false; soils.Step(true);
+        foreach (var c in soils.chunks.Values) c.changed = false; soils.natural = soils.Kept; soils.Step(true);
     }
 
     // The grid of points that were dug or filled, and the points of the heights around which the land is drawn by it instead of by a tile.
@@ -48,7 +48,11 @@ public sealed partial class Terrain
     public void Soften(Vector3 at, float radius, float strength = .5f) => Change(Voxels.Do.Soften, Form.Ball(at, radius), 0, strength);
     /// <summary>Turn the ground in a shape into another kind.</summary>
     public void Paint(Form form, Earth of) => Change(Voxels.Do.Paint, form, Soils.Number(of));
-    Haul Change(Voxels.Do what, Form form, int kind, float strength = 1) => Soils.Change(what, form.Moved(-Position), kind, strength);
+    Haul Change(Voxels.Do what, Form form, int kind, float strength = 1) { if (what == Voxels.Do.Dig) Fx.Wipe(form); return Soils.Change(what, form.Moved(-Position), kind, strength, this); }
+    internal void Hear(int op, Wire w) => Soils.Hear(op, w);
+    /// <summary>Everything that was dug, filled and painted in the ground since the land was made, in few bytes. Put it into your save, and give it back to the same land.</summary>
+    [Hide] public byte[] Changes { get => earth?.Pack() ?? []; set { if (!started) { waits = value; return; } if (earth == null && value.Length == 0) return; Soils.Unpack(value, true); Together.Replaced(this); } }
+    byte[]? waits; object? waiting;
 
     /// <summary>True in the ground, false in the air and in what was dug.</summary>
     public bool Solid(Vector3 at) => earth == null ? at.Y < Untouched(at.X, at.Z) : earth.At(at - Position) < 0;
@@ -56,6 +60,8 @@ public sealed partial class Terrain
     public float Depth(Vector3 at) => Untouched(at.X, at.Z) - at.Y;
     /// <summary>What the ground is made of at a point.</summary>
     public Earth KindAt(Vector3 at) => Soils.Named(Soils.Kind(at - Position));
+    /// <summary>What was laid bare or put there, null where the land is as it was.</summary>
+    internal Earth? KindBelow(Vector3 at) => earth == null || Depth(at) < .2f && earth.Touched(at - Position) == 0 ? null : KindAt(at - Vector3.UnitY * .1f);
     internal bool Reaches(Bounds b) { var p = Position; float h = Size / 2; if (b.Max.X < p.X - h || b.Min.X > p.X + h || b.Max.Z < p.Z - h || b.Min.Z > p.Z + h) return false; var c = b.Center; return b.Min.Y < MathF.Max(Untouched(c.X, c.Z), Height(c.X, c.Z)) + b.Radius * 2; }
     /// <summary>True where the surface was opened by digging or filling.</summary>
     public bool Dug(float x, float z)

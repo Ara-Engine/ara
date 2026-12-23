@@ -56,7 +56,7 @@ public sealed partial class Terrain : Component
         Material ??= new() { Surface = "Terrain", Roughness = 1 };
         if (Data != null && heights.Length == 0 && Assets.Exists(Data)) Load(Assets.Full(Data));
         All();
-        Rebuild(); Hollow(); earth?.Step(true);
+        Rebuild(); Hollow(); if (waiting != null) { Soils.Return(((Dictionary<(int, int, int), (short[]?, byte[]?, bool)>)waiting)); waiting = null; } else if (waits is { Length: > 0 }) Soils.Unpack(waits, true); waits = null; earth?.Step(true); Together.Here(this);
     }
     public override void Tick() => earth?.Step();
     protected override void Apply() { foreach (var t in tiles.Values) t.view.Material = Material; earth?.Dress(); if (painted != null) Material?.Bind(0, painted); }
@@ -192,6 +192,12 @@ public sealed partial class Terrain : Component
     /// <summary>Let rain carve the land: gullies, sharp ridges and soft valley floors. About a second for a thousand squares a side; Save the result when a world is large.</summary>
     public Terrain Erode(float amount = 1, int seed = 1) { Erosion.Run(Heights, Side, Cell, amount, (ulong)seed); edited = true; All(); return this; }
 
+    /// <summary>What a foot meets at a point, also in a cave and on ground that was dug.</summary>
+    public Stuff Stuff(Vector3 at)
+    {
+        if (earth == null) return Stuff(at.X, at.Z); float depth = Depth(at) + .12f; if (depth < .3f && (depth > -.2f || !Dug(at.X, at.Z)) && earth.Touched(at - Position) == 0) return Stuff(at.X, at.Z);
+        return KindAt(at - Vector3.UnitY * .12f).Stuff;
+    }
     /// <summary>What a foot meets there, by the same rules as the Terrain surface.</summary>
     public Stuff Stuff(float x, float z)
     {
@@ -273,9 +279,9 @@ public sealed partial class Terrain : Component
     void Do(Cut c)
     {
         var h = (float[])Heights.Clone(); var p = (uint[])Pixels.Clone(); c.Work();
-        c.Land = Changes(h, Heights); c.Cover = Changes(p, Pixels);
+        c.Land = Differ(h, Heights); c.Cover = Differ(p, Pixels);
     }
-    static (int, T, T)[] Changes<T>(T[] before, T[] after) where T : IEquatable<T>
+    static (int, T, T)[] Differ<T>(T[] before, T[] after) where T : IEquatable<T>
     {
         var all = new List<(int, T, T)>(); for (int i = 0; i < before.Length; ++i) if (!before[i].Equals(after[i])) all.Add((i, before[i], after[i]));
         return [.. all];
@@ -352,16 +358,16 @@ public sealed partial class Terrain : Component
 
     // ---- files
     bool edited;
-    internal override object Keep() { _ = Heights; var (h, p) = Bare(); return (h, p, edited); }
+    internal override object Keep() { _ = Heights; var (h, p) = Bare(); return (h, p, edited, earth?.Kept); }
     internal override void Return(object state)
     {
-        (heights, paint, edited) = ((float[], uint[]?, bool))state;
+        (heights, paint, edited, var dug) = ((float[], uint[]?, bool, Dictionary<(int, int, int), (short[]?, byte[]?, bool)>?))state;
         heights = (float[])heights.Clone(); paint = (uint[]?)paint?.Clone(); paintDirty = paint != null || painted != null;
         bool was = edited; foreach (var c in cuts) Do(c); edited = was;
-        if (started) { All(); Rebuild(); }
+        if (!started) waiting = dug; else { if (dug != null || earth != null) Soils.Return(dug ?? Soils.natural); All(); Rebuild(); }
     }
     /// <summary>Save edits beside the scene file.</summary>
-    internal void Store(string scene) { if (edited || Data == null) Save(Data ?? Path.ChangeExtension(scene, $".{Node.Name.ToLowerInvariant()}.land")); }
+    internal void Store(string scene) { if (edited || Data == null || earth != null) Save(Data ?? Path.ChangeExtension(scene, $".{Node.Name.ToLowerInvariant()}.land")); }
     /// <summary>Shape and erode, or read what an earlier start made of the same function.</summary>
     internal void Carved(Func<float, float, float> height, float amount)
     {
@@ -385,6 +391,7 @@ public sealed partial class Terrain : Component
         for (int j = 0; j < Side; ++j) { int last = 0; for (int i = 0; i < Side; ++i) { int v = (int)MathF.Round(h[j * Side + i] * 256); w.Write7BitEncodedInt((v - last) << 1 ^ (v - last) >> 31); last = v; } }
         w.Write(cover != null);
         if (cover != null) w.Write(MemoryMarshal.AsBytes(cover.AsSpan()));
+        w.Write(Changes);
     }
     void Load(string full)
     {
@@ -403,6 +410,7 @@ public sealed partial class Terrain : Component
                 last += v >>> 1 ^ -(v & 1); h[j * Side + i] = last / 256f;
             }
         }
-        if (data[at++] != 0) { var paint = MemoryMarshal.AsBytes(Pixels.AsSpan()); data.Slice(at, paint.Length).CopyTo(paint); paintDirty = true; }
+        if (data[at++] != 0) { var paint = MemoryMarshal.AsBytes(Pixels.AsSpan()); data.Slice(at, paint.Length).CopyTo(paint); at += paint.Length; paintDirty = true; }
+        if (at < data.Length) waits = data[at..].ToArray();
     }
 }

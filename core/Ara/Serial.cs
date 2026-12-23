@@ -287,7 +287,7 @@ public static partial class World
     {
         var full = Assets.Full(path);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
-        foreach (var t in All<Terrain>()) t.Store(path);
+        foreach (var t in All<Terrain>()) t.Store(path); foreach (var v in All<Volume>()) v.Store(path); foreach (var b in All<Blocks>()) b.Store(path);
         var temporary = full + ".new";
         File.WriteAllText(temporary, Capture());
         File.Move(temporary, full, true); // a crash while saving never leaves half a scene
@@ -304,7 +304,7 @@ public static partial class World
     }
     /// <summary>The scene as it is in the editor, which the game gets instead of the file.</summary>
     internal static (string path, Snapshot scene)? Edited; internal static bool EditedUsed;
-    internal static void Resume(string full) { foreach (var t in All<Terrain>()) t.Store(ScenePath ?? "new.scene"); File.WriteAllText(full, Capture()); }
+    internal static void Resume(string full) { var scene = ScenePath ?? "new.scene"; foreach (var t in All<Terrain>()) t.Store(scene); foreach (var v in All<Volume>()) v.Store(scene); foreach (var b in All<Blocks>()) b.Store(scene); File.WriteAllText(full, Capture()); }
     static readonly Dictionary<string, string> prefabs = [];
     /// <summary>Add a scene file to the world as one node. Use it for anything that appears many times.</summary>
     public static Node? Place(string prefab, Vector3 at = default, Quaternion? rotation = null, Node? parent = null)

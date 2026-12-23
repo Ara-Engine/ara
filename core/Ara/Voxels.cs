@@ -3,7 +3,7 @@ namespace Ara;
 
 /// <summary>Ground that can be dug: distances to its surface on a grid, less than 0 inside. Only points that somebody changed are stored, all others follow from
 /// how the ground was made. Changes count at once; what is seen and what is solid is made again on other threads and appears two ticks later, the same on every machine.</summary>
-abstract class Voxels
+abstract partial class Voxels
 {
     /// <summary>Squares along a chunk, and points along what a chunk has to know: one more on this side and two on the other.</summary>
     internal const int N = 32, Wide = N + 3;
@@ -77,6 +77,8 @@ abstract class Voxels
         if (chunks.TryGetValue((Down(x), Down(y), Down(z)), out var c) && c.kind != null && c.kind[Index(x & 31, y & 31, z & 31)] is not 0 and var k) return k;
         return Natural(local, Depth(local), Vector3.UnitY);
     }
+    /// <summary>The kind that somebody put there, 0 for none.</summary>
+    internal int Touched(Vector3 local) { var p = (local - Origin) / Cell; int x = (int)MathF.Round(p.X), y = (int)MathF.Round(p.Y), z = (int)MathF.Round(p.Z); return chunks.TryGetValue((Down(x), Down(y), Down(z)), out var c) && c.kind != null ? c.kind[Index(x & 31, y & 31, z & 31)] : 0; }
     int Natural(Vector3 at, float depth, Vector3 up)
     {
         for (int i = 0; i < Ores.Count; ++i) if (Vein(Ores[i], i, at, depth) > .5f) return 3 + i;
@@ -97,7 +99,7 @@ abstract class Voxels
     internal enum Do { Dig, Fill, Soften, Paint }
     sealed class Part { public (int x, int y, int z) key; public short[]? at; public byte[]? kind; public int x0 = N, x1 = -1, y0 = N, y1 = -1, z0 = N, z1 = -1; public float[] moved = []; public List<(int x, int low, int high, int z)> columns = []; }
     /// <summary>Change the ground inside a shape given in local metres.</summary>
-    internal Haul Change(Do what, Form form, int kind = 0, float strength = 1)
+    internal Haul Change(Do what, Form form, int kind = 0, float strength = 1, Component? tell = null)
     {
         var b = form.Bounds; var wide = new Vector3(what is Do.Dig or Do.Fill ? Band : 0); Vector3 low = (b.Min - wide - Origin) / Cell, high = (b.Max + wide - Origin) / Cell;
         int x0 = (int)MathF.Ceiling(low.X), x1 = (int)MathF.Floor(high.X), y0 = (int)MathF.Ceiling(low.Y), y1 = (int)MathF.Floor(high.Y), z0 = (int)MathF.Ceiling(low.Z), z1 = (int)MathF.Floor(high.Z);
@@ -106,17 +108,18 @@ abstract class Voxels
         void One(int i) => Change(parts[i], what, form, kind, strength, x0, x1, y0, y1, z0, z1);
         // Softening looks at its neighbours, so nothing is written before all is read
         if ((long)(x1 - x0) * (y1 - y0) * (z1 - z0) > 60000) Parallel.For(0, parts.Count, One); else for (int i = 0; i < parts.Count; ++i) One(i);
-        var moved = new float[2 + Ores.Count]; bool touched = false;
+        var moved = new float[2 + Ores.Count]; bool touched = false; var keys = new List<(int, int, int)>();
         foreach (var p in parts)
         {
             if (p.x1 < 0) continue;
             if (!chunks.TryGetValue(p.key, out var c)) c = chunks[p.key] = new();
-            c.at = p.at; c.kind = p.kind; c.changed = true;
+            c.at = p.at ?? c.at; c.kind = p.kind ?? c.kind; c.changed = true; keys.Add(p.key);
             for (int i = 0; i < p.moved.Length; ++i) moved[i] += p.moved[i];
             Mark(p.key.x * N + p.x0 - 2, p.key.x * N + p.x1 + 1, p.key.y * N + p.y0 - 2, p.key.y * N + p.y1 + 1, p.key.z * N + p.z0 - 2, p.key.z * N + p.z1 + 1);
             touched = true; foreach (var (x, from, to, z) in p.columns) Changed(p.key.x * N + x, p.key.y * N + from, p.key.y * N + to, p.key.z * N + z);
         }
         if (touched) { Vector3 a = Vector3.Transform(b.Min, Parent.Matrix), c = Vector3.Transform(b.Max, Parent.Matrix), half = Vector3.Abs(a - c) / 2 + Vector3.One; Skylight.Changed((a + c) / 2 - half, (a + c) / 2 + half); }
+        if (tell != null) Tell(tell, what, form, kind, strength, keys);
         return new(moved, Ores);
     }
     /// <summary>Everything that shows these squares has to be made again.</summary>
@@ -174,7 +177,7 @@ abstract class Voxels
     // ---- make it visible and solid
     /// <summary>What the next batch makes besides chunks: work on another thread that returns how to put its result in place.</summary>
     internal readonly List<Func<Action>> also = [];
-    sealed class Batch { public required Task work; public required Action?[] place; public long due; }
+    sealed class Batch { public required Task work; public required Action?[] place; public long due; public Vector3 middle; public float wide; }
     Batch? batch; bool hides; Func<Vector3, Action<Skylight.Map>?>? hide;
     /// <summary>Show what is due and begin with what changed since. Call it every tick; now waits for everything, for the start and for tools.</summary>
     internal void Step(bool now = false)
@@ -183,14 +186,15 @@ abstract class Voxels
         if (batch is { } b && (now || (World.Playing ? Time.Tick >= b.due : b.work.IsCompleted)))
         {
             using (new App.Timed("Waiting for dug ground")) b.work.Wait();
-            batch = null; foreach (var place in b.place) place?.Invoke(); Landed();
+            batch = null; foreach (var place in b.place) place?.Invoke(); Landed(); if (World.Playing) Nav.Clear(b.middle, b.wide);
         }
         if (batch != null || dirty.Count + also.Count == 0) return;
         var work = new List<Func<Action>>(also); also.Clear();
         var look = Look; foreach (var key in dirty) { var piece = Gather(key); work.Add(() => Make(piece, look)); }
+        Vector3 low = new(float.MaxValue), high = new(float.MinValue); foreach (var (x, y, z) in dirty) { low = Vector3.Min(low, new(x, y, z)); high = Vector3.Max(high, new(x + 1, y + 1, z + 1)); }
         dirty.Clear(); Began(); _ = Look?.Ready;
         var place2 = new Action?[work.Count];
-        batch = new() { place = place2, due = Time.Tick + 2 + work.Count / 8, work = Task.Run(() => Parallel.For(0, work.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount - 2) }, i => place2[i] = work[i]())) };
+        batch = new() { middle = low.X > high.X ? default : Vector3.Transform(Origin + (low + high) / 2 * N * Cell, Parent.Matrix), wide = low.X > high.X ? 0 : (high - low).Length() / 2 * N * Cell * Parent.LocalScale.X, place = place2, due = Time.Tick + 2 + work.Count / 8, work = Task.Run(() => Parallel.For(0, work.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount - 2) }, i => place2[i] = work[i]())) };
         if (now) Step(true);
     }
     // For caves: what is solid and what lies under the old surface, see Skylight. The chunks never change in place, so another thread can read them.
@@ -348,7 +352,10 @@ abstract class Voxels
         if (s.index.Count > 0)
         {
             var b = new MeshBuilder { Borders = true }; if (look != null) b.Part(look); b.Take(s.points, s.normals, s.uvs, s.colors, s.index);
-            mesh = b.Create(); shape = Shape.Exact([.. s.points], [.. s.index]).Baked();
+            mesh = b.Create();
+            // A millimetre wider than it is drawn: physics rounds the corners of every piece on its own, and a ray would slip through exactly where two pieces meet
+            var middle = Whole ? Origin + (new Vector3(piece.key.x, piece.key.y, piece.key.z) + new Vector3(.5f)) * (N * Cell) : default; var points = s.points.ToArray(); foreach (ref var p in points.AsSpan()) p += (p - middle) * 1e-4f;
+            shape = Shape.Exact(points, [.. s.index]).Baked();
         }
         desks.Add(s); spare.Add(piece.at);
         return () => Place(piece.key, mesh, shape);

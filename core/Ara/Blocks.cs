@@ -86,7 +86,7 @@ public sealed class Blocks : Component
         solid = Dress("blocks"); leaf = Holes("leaves", 2, .7f); plant = Holes("plants", 1, .8f); glass = Holes("glass", 2, .06f);
         water = new Material(Color.White, .05f) { Name = "water", Surface = "Lake", Blend = Blend.Alpha, NoShadow = true, TwoSided = true, Weathering = 0, [0] = new(.55f, .25f, 0, 0), [1] = (Kinds.FirstOrDefault(k => k.Form == BlockForm.Water)?.Color ?? "#2f6f86").Linear * .25f };
         foreach (var m in own.Append(solid).Append(leaf).Append(plant).Append(glass).Append(water)) _ = m?.Ready;
-        begun = true; Skylight.Add(hide ??= Hide); Stream(true);
+        begun = true; if ((waits ?? (edits.IsEmpty && Data != null && Assets.Exists(Data) ? File.ReadAllBytes(Assets.Full(Data)) : null)) is { } old) Take(old); waits = null; Skylight.Add(hide ??= Hide); Stream(true); Together.Here(this);
     }
     static (IReadOnlyList<Block>? kinds, (Texture look, Texture relief) made) pictures;
     void End()
@@ -94,11 +94,11 @@ public sealed class Blocks : Component
         if (!begun) return; begun = false; again = false; Skylight.Remove(hide!); while (busy > 0) { Assets.Deliver(5); Thread.Sleep(1); } batch?.work.Wait(); batch = null; urgent.Clear(); flow.Clear();
         foreach (var r in roots.Values) foreach (var t in r.Values) Drop(t); roots.Clear(); columns.Clear(); foreach (var l in lamps) l.Node.Destroy(); lamps.Clear();
     }
-    public override void Tick() { Step(); Flow(); }
+    public override void Tick() { Renew(); Step(); Flow(); Say(); }
+    void Renew() { if (!again && Position == corner) return; again = false; End(); if (made.Item2 != Height) edits.Clear(); Begin(); }
     public override void Frame()
     {
-        if (again) { again = false; End(); Begin(); }
-        if (!World.Playing) Step(); Stream(false); Skylight.Frame(); Shine();
+        Renew(); if (!World.Playing) Step(); Stream(false); Skylight.Frame(); Shine();
     }
 
     // ---- what is where
@@ -114,6 +114,12 @@ public sealed class Blocks : Component
     byte Id(int x, int y, int z) => y < 0 ? (byte)255 : y >= Height ? (byte)0 : Column(Down(x), Down(z)) is var c ? c.ids[c.Index(x, y, z)] : (byte)0;
     /// <summary>The block at a place, null for air.</summary>
     public Block? At(Vector3 at) { var (x, y, z) = Whole(at - corner); return Named(Id(x, y, z)); }
+    /// <summary>The solid block that a point on its surface belongs to.</summary>
+    public Block? Of(Vector3 at)
+    {
+        const float e = .06f; ReadOnlySpan<Vector3> ways = [new(0, -e, 0), new(0, e, 0), new(-e, 0, 0), new(e, 0, 0), new(0, 0, -e), new(0, 0, e)];
+        if (At(at) is { Solid: true } here) return here; foreach (var way in ways) if (At(at + way) is { Solid: true } b) return b; return null;
+    }
     /// <summary>The middle of the block that a place lies in.</summary>
     public Vector3 Middle(Vector3 at) { var (x, y, z) = Whole(at - corner); return corner + new Vector3(x + .5f, y + .5f, z + .5f); }
     /// <summary>World height of the top of the highest solid block over a point on the map.</summary>
@@ -123,11 +129,11 @@ public sealed class Blocks : Component
     internal bool Put(int x, int y, int z, byte id)
     {
         if (y < 0 || y >= Height) return false; int cx = Down(x), cz = Down(z); var c = Column(cx, cz); int i = c.Index(x, y, z); byte was = c.ids[i]; if (was == id) return false;
-        c.ids[i] = id; var e = edits.GetOrAdd((cx, cz), _ => []); lock (e) e[i] = id;
+        if (Net.On && !Net.Echo) said.Add((x, y, z, id)); c.ids[i] = id; var e = edits.GetOrAdd((cx, cz), _ => []); lock (e) e[i] = id;
         // A plant cannot stand on nothing
         if (form[id] is not (Full_ or Clear) && y + 1 < Height && form[c.ids[i + 1]] == Plants) Put(x, y + 1, z, 0);
         Touch(cx, cz); int u = x & 31, w = z & 31; if (u == 0) Touch(cx - 1, cz); if (u == 31) Touch(cx + 1, cz); if (w == 0) Touch(cx, cz - 1); if (w == 31) Touch(cx, cz + 1);
-        var at = corner + new Vector3(x + .5f, y + .5f, z + .5f); Skylight.Changed(at - Vector3.One, at + Vector3.One); if (id == 0 || form[id] == Wet) Leak(x, y, z);
+        var at = corner + new Vector3(x + .5f, y + .5f, z + .5f); Skylight.Changed(at - Vector3.One, at + Vector3.One); if (id == 0) Fx.Wipe(at); if (id == 0 || form[id] == Wet) Leak(x, y, z);
         Turned?.Invoke(at, Named(was), Named(id)); return true;
     }
     /// <summary>Take the block away. Returns what it was, null when there was none or it never breaks.</summary>
@@ -162,10 +168,54 @@ public sealed class Blocks : Component
         return n;
     }
 
+    // ---- saves, scenes and other machines
+    /// <summary>Every block that was broken or placed since the world was made, in few bytes. Put it into your save, and give it back to a world with the same seed and kinds.</summary>
+    [Hide] public byte[] Changes
+    {
+        get
+        {
+            if (edits.IsEmpty) return waits ?? []; var w = new Wire(4096); w.Count((ulong)edits.Count);
+            foreach (var ((x, z), e) in edits) { w.Short(x); w.Short(z); w.Count((ulong)e.Count); int last = 0; foreach (var (i, id) in e.OrderBy(p => p.Key)) { w.Count((ulong)(i - last)); w.Byte(id); last = i; } }
+            return Voxels.Tight(w.Data.AsSpan(0, w.At));
+        }
+        set
+        {
+            if (!begun) { waits = value; return; } var old = edits.Keys.ToArray(); Take(value); foreach (var (x, z) in old.Union(edits.Keys)) { columns.TryRemove((x, z), out _); for (int i = -1; i <= 1; ++i) { Touch(x + i, z); Touch(x, z + i); } }
+            flow.Clear(); Skylight.Changed(new(float.MinValue), new(float.MaxValue)); Together.Replaced(this);
+        }
+    }
+    byte[]? waits;
+    void Take(byte[] data)
+    {
+        edits.Clear(); if (data.Length == 0) return; var loose = Voxels.Loose(data); var w = new Wire(loose, 0, loose.Length);
+        for (int n = w.Many(); n > 0; --n)
+        {
+            int x = (short)w.Short(), z = (short)w.Short(); var e = new Dictionary<int, byte>(); int at = 0;
+            for (int k = w.Many(); k > 0; --k) { at += (int)w.Count(); byte id = (byte)w.Byte(); if (at >= N * N * Height || id > Kinds.Count) throw new InvalidDataException("not these blocks"); e[at] = id; } edits[(x, z)] = e;
+        }
+    }
+    internal override object? Keep() => begun ? Changes : null;
+    internal override void Return(object state) => Changes = (byte[])state;
+    /// <summary>The file in Assets that holds what was built in the editor.</summary>
+    [Hide] public string? Data { get; set; }
+    internal void Store(string scene) { var changes = Changes; if (changes.Length == 0 && Data == null) return; Data ??= Path.ChangeExtension(scene, $".{Node.Name.ToLowerInvariant()}-{Node.Id}.blocks"); File.WriteAllBytes(Assets.Full(Data), changes); }
+    // What was changed in this tick travels together
+    readonly List<(int x, int y, int z, byte id)> said = [];
+    void Say()
+    {
+        if (said.Count == 0) return; var w = new Wire(); w.Byte(Together.Blocks); w.Count((ulong)said.Count); int px = 0, pz = 0; static ulong Z(int v) => (ulong)(uint)(v << 1 ^ v >> 31);
+        foreach (var (x, y, z, id) in said) { w.Count(Z(x - px)); w.Byte(y); w.Count(Z(z - pz)); w.Byte(id); px = x; pz = z; } said.Clear(); Together.Say(this, w.Taken);
+    }
+    internal void Hear(Wire w)
+    {
+        static int Z(ulong v) => (int)(v >> 1) ^ -(int)(v & 1); int x = 0, z = 0; for (int n = w.Many(); n > 0; --n) { x += Z(w.Count()); int y = w.Byte(); z += Z(w.Count()); byte id = (byte)w.Byte(); if (id <= Kinds.Count) Put(x, y, z, id); }
+    }
+
     // ---- water runs into what was opened beside it or under it, a little way
     readonly Queue<(int x, int y, int z, int far, long due)> flow = [];
     void Leak(int x, int y, int z, int far = 7)
     {
+        if (Net.On && !Net.Decides) return; // the host says where it runs
         bool Is(int a, int b, int c) => form[Id(a, b, c)] == Wet; if (far > 0 && (Is(x, y + 1, z) || Is(x - 1, y, z) || Is(x + 1, y, z) || Is(x, y, z - 1) || Is(x, y, z + 1) || Is(x, y, z)) && flow.Count < 2000) flow.Enqueue((x, y, z, far, Time.Tick + 12));
     }
     void Flow()
@@ -224,7 +274,7 @@ public sealed class Blocks : Component
         if (old && !all) return; if (old) foreach (var key in root.Keys.ToArray()) if (!wanted.Contains(key)) { Drop(root[key]); root.Remove(key); }
         foreach (var t in root.Values) if (t.ready && !t.shown) Show(t);
     }
-    void Fit(Tile t, Made made) { var last = t.mesh; t.mesh = made.mesh; t.shape = made.shape; t.lamps = made.lamps ?? []; if (t.shown) Show(t); last?.Free(); }
+    void Fit(Tile t, Made made) { if (t.shown && t.level == 0 && World.Playing) Nav.Clear(corner + new Vector3(t.x + .5f, 0, t.z + .5f) * N, N / 2 + 1); var last = t.mesh; t.mesh = made.mesh; t.shape = made.shape; t.lamps = made.lamps ?? []; if (t.shown) Show(t); last?.Free(); }
     void Show(Tile t)
     {
         t.shown = true; if (t.mesh == null) { t.node?.Destroy(); t.node = null; t.view = null; t.body = null; return; }
@@ -364,6 +414,7 @@ public sealed class Blocks : Component
         if (level == 0)
         {
             var points = new List<Vector3>(); var index = new List<uint>(); foreach (var (key, o) in desk.parts) if (key is not (2 or 3) && o.index.Count > 0) { uint first = (uint)points.Count; points.AddRange(o.points); foreach (var i in o.index) index.Add(first + i); }
+            for (int i = 0; i < points.Count; ++i) points[i] += new Vector3(points[i].X - N / 2, 0, points[i].Z - N / 2) * 1e-4f; // so that no ray slips through between two pieces, see Voxels
             if (index.Count > 0) shape = Ara.Shape.Exact([.. points], [.. index]).Baked();
             for (int i = 1; i <= N; ++i) { Rim(1, i, 0, -1); Rim(N, i, 0, 1); Rim(i, 1, 2, -1); Rim(i, N, 2, 1); }
         }

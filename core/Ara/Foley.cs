@@ -29,7 +29,9 @@ public static class Foley
     public static Stuff Of(Node? n, Vector3 at)
     {
         if (n == null) return Stuff.Stone;
-        if (n.Above<Terrain>() is { } land) return land.Stuff(at.X, at.Z);
+        if (n.Above<Terrain>() is { } land) return land.Stuff(at);
+        if (n.Above<Blocks>() is { } blocks) return blocks.Of(at)?.Stuff ?? Stuff.Stone;
+        if (n.Above<Volume>() is { } volume) return volume.Stuff(at);
         if (n.Get<Character>() != null || n.Get<Fallen>() != null) return Stuff.Soft;
         if (n.Get<Road>() != null || n.Above<Road>() != null) return Stuff.Stone;
         if (n.Get<MeshView>() is { Mesh: { } mesh } v) return Of(v.Material ?? mesh.MainMaterial);
@@ -127,7 +129,7 @@ public sealed class Steps : Component
         if (deep > .9f) return; // swimming
         if (deep > .03f) on = Stuff.Water;
         else if (Physics.Ray(at + Vector3.UnitY * .5f, -Vector3.UnitY, out var hit, 1.2f, Layers.Except(Layers.Characters, Layers.Zones, Layers.Debris))) { on = Foley.Of(hit.Node, hit.Point); Print(hit, on); }
-        else if (Terrain.Main is { } land) on = land.Stuff(at.X, at.Z);
+        else if (Terrain.Main is { } land) on = land.Stuff(at);
         Stepped?.Invoke(at, on, speed);
         if (Gain <= 0) return;
         if (Sounds != "" && on != Stuff.Water) Sound.Pick(Sounds)?.Play(at, Gain * Foley.Volume * Maths.Lerp(.35f, 1, Maths.Clamp01(speed / 8)), Rng.Game.Range(.92f, 1.08f), 45);

@@ -214,7 +214,7 @@ public static class Net
         // What this machine made while it was alone gives way to the host's
         foreach (var t in things.Values.ToArray()) if (t.kind != null) { t.over = true; t.Node.Destroy(); } else t.Settle();
         var to = new SocketAddress(AddressFamily.InterNetwork, from.Size); from.Buffer.CopyTo(to.Buffer);
-        var line = new Line(ticket, new() { Number = 0, Name = "Host" }); lines[to] = line; peers.Clear(); peers.Add(line.Peer); peers.Add(new() { Number = Me, Name = Name }); Began?.Invoke();
+        var line = new Line(ticket, new() { Number = 0, Name = "Host" }); lines[to] = line; peers.Clear(); peers.Add(line.Peer); peers.Add(new() { Number = Me, Name = Name }); Together.Joined(); Began?.Invoke();
     }
     static void Drop(SocketAddress to, Line line, string why)
     {
@@ -311,7 +311,9 @@ public static class Net
     internal static bool Echo;
     static readonly Dictionary<uint, Action<Wire, int>> own = [];
     internal static void Own<T>(Action<T, int> act) where T : struct => own[Wire.Hash(typeof(T).FullName!)] = (w, by) => { var m = (T)w.Value(typeof(T))!; bool was = Echo; Echo = true; try { act(m, by); } finally { Echo = was; } };
-    static void Own() { if (own.Count == 0) Combat.Listen(); }
+    static void Own() { if (own.Count == 0) { Combat.Listen(); Together.Listen(); } }
+    /// <summary>Tell one of the others something that the engine does by itself.</summary>
+    internal static void Only<T>(T message, int to) where T : struct { if (On && to != Me) { uint key = Wire.Hash(typeof(T).FullName!); var data = Of(Op.Call, w => { w.Long(key); w.Byte(Me); w.Byte(to); w.Value(message, typeof(T)); }); if (state == Mode.Guest) Tell(data); else lines.Values.FirstOrDefault(l => l.Peer.Number == to)?.Say(data); } }
 
     // ---- things
     internal static readonly Dictionary<uint, Shared> things = []; static readonly Dictionary<string, Action<Node>> kinds = []; static uint made, placed; static readonly HashSet<uint> lost = [];
