@@ -5,7 +5,7 @@ namespace Ara;
 /// <summary>A landscape from a grid of heights, drawn in tiles that simplify with distance and solid everywhere.
 /// Make it with a function, a height image or the editor's brushes, then level roads into it and ask it for heights.</summary>
 [Menu("World", "mountain")]
-public sealed class Terrain : Component
+public sealed partial class Terrain : Component
 {
     const int Tile = 64;
     /// <summary>Metres along each side.</summary>
@@ -34,7 +34,7 @@ public sealed class Terrain : Component
     void Remake(float[] h, uint[]? p)
     {
         heights = h; paint = p == null ? null : Stretched(p, (int)MathF.Sqrt(p.Length), PaintSide); painted = null; paintDirty = paint != null;
-        foreach (var t in tiles.Values) t.view.Node.Destroy(); tiles.Clear();
+        foreach (var t in tiles.Values) t.view.Node.Destroy(); tiles.Clear(); Undig();
         foreach (var c in cuts) Do(c);
         if (started) All();
     }
@@ -56,9 +56,10 @@ public sealed class Terrain : Component
         Material ??= new() { Surface = "Terrain", Roughness = 1 };
         if (Data != null && heights.Length == 0 && Assets.Exists(Data)) Load(Assets.Full(Data));
         All();
-        Rebuild();
+        Rebuild(); earth?.Step(true);
     }
-    protected override void Apply() { foreach (var t in tiles.Values) t.view.Material = Material; if (painted != null) Material?.Bind(0, painted); }
+    public override void Tick() => earth?.Step();
+    protected override void Apply() { foreach (var t in tiles.Values) t.view.Material = Material; earth?.Dress(); if (painted != null) Material?.Bind(0, painted); }
     double replant; // when grass and trees grow again on what was shaped in the editor
     public override void Frame()
     {
@@ -66,13 +67,14 @@ public sealed class Terrain : Component
         if (App.Editing && !World.Playing && (dirty.Count > 0 || paintDirty)) replant = App.Clock + .4;
         if (replant > 0 && App.Clock > replant) { replant = 0; foreach (var s in World.All<Scatter>().ToArray()) if (s.running) s.Regrow(); }
         foreach (var c in cuts) { var at = c.Owner.Node.Matrix; if (at == c.Last && at != c.Place) { c.Place = at; c.Owner.Touched(); } c.Last = at; }
-        Rebuild();
+        Rebuild(); if (!World.Playing) earth?.Step();
     }
-    public override void Stop() { if (Main == this) Main = World.All<Terrain>().FirstOrDefault(t => t != this); foreach (var t in tiles.Values) t.view.Node.Destroy(); tiles.Clear(); }
+    public override void Stop() { earth?.Clear(); if (Main == this) Main = World.All<Terrain>().FirstOrDefault(t => t != this); foreach (var t in tiles.Values) t.view.Node.Destroy(); tiles.Clear(); }
 
     // ---- ask
     /// <summary>World height of the ground at a point on the map.</summary>
-    public float Height(float x, float z)
+    public float Height(float x, float z) => gaps != null && Dug(x, z) ? Top(x, z) : Untouched(x, z);
+    float Untouched(float x, float z)
     {
         var h = Heights; var p = Position;
         float u = Math.Clamp((x - p.X) / Cell + Cells * .5f, 0, Cells - .001f), v = Math.Clamp((z - p.Z) / Cell + Cells * .5f, 0, Cells - .001f);
@@ -133,7 +135,7 @@ public sealed class Terrain : Component
     }
     void Touch(int x0, int x1, int z0, int z1)
     {
-        edited = true;
+        edited = true; if (gaps != null) Moved(x0, x1, z0, z1);
         for (int z = Math.Max(0, (z0 - 1) / Tile); z <= Math.Min(Cells / Tile - 1, (z1 + 1) / Tile); ++z)
             for (int x = Math.Max(0, (x0 - 1) / Tile); x <= Math.Min(Cells / Tile - 1, (x1 + 1) / Tile); ++x) dirty.Add((x, z));
     }
@@ -307,14 +309,21 @@ public sealed class Terrain : Component
         for (int i = 0; i < work.Length; ++i)
         {
             var (x, z) = work[i];
-            if (tiles.TryGetValue(work[i], out var old)) { old.view.Mesh?.Free(); old.view.Mesh = made[i]; old.body.Shapes = [shapes[i]]; continue; }
+            if (tiles.ContainsKey(work[i])) { Put(work[i], made[i], shapes[i]); continue; }
             var n = Node.Spawn($"Tile {x} {z}", new((x + .5f) * Tile * Cell - Size / 2, 0, (z + .5f) * Tile * Cell - Size / 2));
             n.Helper = true;
             int k = i;
             tiles[work[i]] = (n.Add<MeshView>(v => { v.Mesh = made[k]; v.Material = Material; }), n.Add<Body>(b => { b.Kind = BodyKind.Static; b.Shapes = [shapes[k]]; b.Friction = .8f; }));
         }
     }
+    void Put((int, int) tile, Mesh made, Shape shape) { if (!tiles.TryGetValue(tile, out var t)) return; t.view.Mesh?.Free(); t.view.Mesh = made; t.body.Shapes = [shape]; }
     float Sample(int x, int z) => heights[Math.Clamp(z, 0, Cells) * Side + Math.Clamp(x, 0, Cells)];
+    // Over nine points, or sharp ridges across the grid look like a saw
+    Vector3 Slant(int gx, int gz)
+    {
+        float a = Sample(gx - 1, gz - 1), c = Sample(gx + 1, gz - 1), g = Sample(gx - 1, gz + 1), i = Sample(gx + 1, gz + 1);
+        return Vector3.Normalize(new(a + 2 * Sample(gx - 1, gz) + g - c - 2 * Sample(gx + 1, gz) - i, 8 * Cell, a + 2 * Sample(gx, gz - 1) + c - g - 2 * Sample(gx, gz + 1) - i));
+    }
     Mesh MeshOf(int tx, int tz)
     {
         var b = new MeshBuilder { Borders = true };
@@ -322,13 +331,11 @@ public sealed class Terrain : Component
         for (int z = 0; z <= Tile; ++z) for (int x = 0; x <= Tile; ++x)
         {
             int gx = tx * Tile + x, gz = tz * Tile + z;
-            // Over nine points, or sharp ridges across the grid look like a saw
-            float a = Sample(gx - 1, gz - 1), c = Sample(gx + 1, gz - 1), g = Sample(gx - 1, gz + 1), i = Sample(gx + 1, gz + 1);
-            var n = new Vector3(a + 2 * Sample(gx - 1, gz) + g - c - 2 * Sample(gx + 1, gz) - i, 8 * cell, a + 2 * Sample(gx, gz - 1) + c - g - 2 * Sample(gx, gz + 1) - i);
-            b.Vertex(new(x * cell - half, Sample(gx, gz), z * cell - half), Vector3.Normalize(n), new(gx / (float)Cells, gz / (float)Cells));
+            b.Vertex(new(x * cell - half, Sample(gx, gz), z * cell - half), Slant(gx, gz), new(gx / (float)Cells, gz / (float)Cells));
         }
         for (int z = 0; z < Tile; ++z) for (int x = 0; x < Tile; ++x)
         {
+            if (gaps != null && Gone(tx * Tile + x, tz * Tile + z)) continue;
             int k = z * (Tile + 1) + x;
             b.Triangle(k, k + 1, k + Tile + 2).Triangle(k, k + Tile + 2, k + Tile + 1);
         }
@@ -338,7 +345,7 @@ public sealed class Terrain : Component
     {
         const int side = Tile + 4; // the physics library wants a multiple of four, so the last rows are holes
         var p = new Vector3[side * side];
-        for (int z = 0; z < side; ++z) for (int x = 0; x < side; ++x) p[z * side + x].Y = x <= Tile && z <= Tile ? Sample(tx * Tile + x, tz * Tile + z) : -1e9f;
+        for (int z = 0; z < side; ++z) for (int x = 0; x < side; ++x) p[z * side + x].Y = x <= Tile && z <= Tile && !(gaps != null && gaps[Math.Min(Cells, tz * Tile + z) * Side + Math.Min(Cells, tx * Tile + x)]) ? Sample(tx * Tile + x, tz * Tile + z) : -1e9f;
         float half = Tile * Cell / 2;
         return Ara.Shape.Heights(p, side, Cell).At(new(-half, 0, -half));
     }

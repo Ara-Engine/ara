@@ -55,6 +55,7 @@ static float3 ara_px = 0, ara_py = 0, ara_at = 0;
 static float2 ara_uv = 0, ara_ux = 0, ara_uy = 0;
 static float3x3 ara_axes = float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1); // rows are the object's axes in the world
 static uint ara_object = 0;
+static float4 ara_tint = 1;
 static float3 ara_beads = 0;    // how drops of water bend the normal here; the clear coat follows it too
 static float ara_unseen = 0;     // how much the bumps vary that were too small to draw, see Bumps
 static SamplerState ara_sampler = bindless_samplers[0];
@@ -67,6 +68,7 @@ inline float4 AraGlobal(uint row) { return AraBuffer().Load<float4>(row * 16); }
 // ---- for games
 inline float4 Param(uint i) { return AraBuffer().Load<float4>(ara_block + i * 16); }          // Material.Params[i]
 inline float4 Global(uint i) { return AraGlobal(i); }                                          // World.Globals[i]
+inline float4 VertexColor(AraSurface s) { return saturate(float4(s.color, s.alpha) / max(0.001, ara_tint)); } // while s.color is still as it arrived
 inline float Time() { return AraGlobal(32).x; }
 inline float Wetness() { return AraGlobal(32).y; }
 inline float Rain() { return AraGlobal(33).y; }
@@ -574,7 +576,7 @@ void AraApply(ShaderMaterial material, float4x4 m, uint object, float3 P, float3
 	ara_buffer = int(data.z) - 1;
 	ara_block = ARA_GLOBALS + data.y * ARA_BLOCK;
 	ara_px = px; ara_py = py; ara_at = P;
-	ara_uv = uv; ara_ux = ux; ara_uy = uy;
+	ara_uv = uv; ara_ux = ux; ara_uy = uy; ara_tint = material.GetBaseColor();
 	ara_sampler = bindless_samplers[NonUniformResourceIndex(descriptor_index(material.sampler_descriptor))];
 	AraSurface s;
 	s.local = P; s.local_up = facing;

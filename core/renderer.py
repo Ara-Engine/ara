@@ -435,6 +435,15 @@ def bent_levels(text):
     return replace(text, "object.lod_bias, 0.0f, lod_max);\n\t\treturn uint32_t(lod);", "object.lod_bias, 0.0f, lod_max);\n\t\treturn lod < 3 && mesh.streamoutBuffer.IsValid() && !mesh.IsSkinned() ? 0 : uint32_t(lod);", "wiScene.cpp")
 
 
+def triangle_groups(text):
+    """The buffer of triangle groups had room for the objects whose boxes are on screen, but the shader that fills it goes by their spheres and knows nothing of what is hidden.
+    Looking down at large tiles of land it ran over, and the normals that contact shadows and reflections start from came from other triangles."""
+    where = "wiRenderer.cpp"
+    text = replace(text, "			const AABB& aabb = vis.scene->aabb_objects[args.jobIndex];\n\n			if ((aabb.layerMask & vis.layerMask) && vis.frustum.CheckBoxFast(aabb))\n			{\n				const ObjectComponent& object = vis.scene->objects[args.jobIndex];\n				bool occluded = false;",
+        "			const AABB& aabb = vis.scene->aabb_objects[args.jobIndex];\n			{\n				const ObjectComponent& ara_object = vis.scene->objects[args.jobIndex];\n				if (ara_object.meshletCount && wi::math::DistanceSquared(vis.camera->Eye, ara_object.center) <= sqr(ara_object.fadeDistance + ara_object.radius) * 1.01f && vis.frustum.CheckSphere(ara_object.center, ara_object.radius * 1.01f))\n					vis.meshlet_counter.fetch_add(ara_object.meshletCount, std::memory_order_relaxed);\n			}\n\n			if ((aabb.layerMask & vis.layerMask) && vis.frustum.CheckBoxFast(aabb))\n			{\n				const ObjectComponent& object = vis.scene->objects[args.jobIndex];\n				bool occluded = false;", where)
+    return replace(text, "					if (filterMask & FILTER_OPAQUE)\n					{\n						vis.meshlet_counter.fetch_add(object.meshletCount, std::memory_order_relaxed);\n					}\n					if (filterMask & FILTER_TRANSPARENT)", "					if (filterMask & FILTER_TRANSPARENT)", where)
+
+
 def far_picture_store(text):
     where = "wiScene.cpp"
     # Sharp enough to stand in for a tree 60 metres away, with room for the kinds there are, in steps of four and up to 16.
@@ -748,7 +757,7 @@ def true_sea(text):
 """, "wiOcean")
 
 
-patches = {"wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::")), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: own_pass_order(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_rain_particles(text))))))}
+patches = {"wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::")), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: own_pass_order(triangle_groups(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text)))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_rain_particles(text))))))}
 
 
 def run(sdk, out):

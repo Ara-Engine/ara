@@ -40,6 +40,8 @@ public sealed unsafe class MeshBuilder
         Sway.Add((byte)(Math.Clamp(Wind, 0, 1) * 255)); swaying |= Wind > 0;
         return Positions.Count - 1;
     }
+    /// <summary>Points that are ready, for meshes made in bulk.</summary>
+    internal void Take(List<Vector3> positions, List<Vector3> normals, List<Vector2> uvs, List<uint> colors, List<uint> index) { Positions.AddRange(positions); Normals.AddRange(normals); Uvs.AddRange(uvs); Colors.AddRange(colors); Indices.AddRange(index); colored = true; }
     public MeshBuilder Triangle(int a, int b, int c) { Indices.Add((uint)a); Indices.Add((uint)b); Indices.Add((uint)c); return this; }
     public MeshBuilder Triangle(Vector3 a, Vector3 b, Vector3 c)
     {

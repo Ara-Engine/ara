@@ -778,6 +778,8 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_physics_world(Vector3 gravity, int substeps);
     [DllImport(Library)] public static extern void ara_physics_step(float dt);
     [DllImport(Library)] public static extern void ara_physics_reset();
+    [DllImport(Library)] public static extern ulong ara_shape_bake(AraShape* shape);
+    [DllImport(Library)] public static extern void ara_shape_free(ulong shape);
     [DllImport(Library)] public static extern uint ara_body_create(AraBody* body, AraShape* shapes, int count);
     [DllImport(Library)] public static extern void ara_body_remove(uint body);
     [DllImport(Library)] public static extern int ara_bodies_moved(AraBodyState** @out);

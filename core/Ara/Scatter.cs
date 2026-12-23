@@ -57,7 +57,7 @@ public sealed unsafe class Scatter : Component
     protected internal override bool InEditor => true;
 
     sealed class Cell { public ulong[] ids = []; public int[] variant = []; public Matrix4x4[] places = []; public int level = -1; public Node? solid; public bool ready, wanted; }
-    sealed class Field { public required Crop crop; public float side; public readonly Dictionary<(int, int), Cell> cells = []; public ulong[] near = [], far = []; public float reach; public bool crowd; }
+    sealed class Field { public required Crop crop; public float side; public readonly Dictionary<(int, int), Cell> cells = []; public ulong[] near = [], far = []; public float reach; public bool crowd; public List<AraPlace>[]? crowds; }
     readonly List<Field> fields = [];
 
     public Scatter Add(Crop crop) { Crops.Add(crop); if (started) Plant(crop); return this; }
@@ -98,7 +98,7 @@ public sealed unsafe class Scatter : Component
                 });
             }
             catch (Exception e) { Log.Error($"Scatter: {e.Message}"); }
-            Assets.Arrivals.Enqueue(() => { if (fields.Contains(f)) for (int k = 0; k < kinds.Length; ++k) fixed (AraPlace* at = CollectionsMarshal.AsSpan(kinds[k])) Native.ara_crowd_places(f.near[k], kinds[k].Count, at); });
+            Assets.Arrivals.Enqueue(() => { if (!fields.Contains(f)) return; f.crowds = kinds; for (int k = 0; k < kinds.Length; ++k) Send(f, k); });
             Interlocked.Decrement(ref Assets.Loading);
         });
     }
@@ -162,6 +162,7 @@ public sealed unsafe class Scatter : Component
             if (Clearings.Any(k => (new Vector2(k.X, k.Y) - new Vector2(x, z)).LengthSquared() < k.Z * k.Z)) continue;
             if (ground(x, z) is not { } g || g.n.Y < steep || g.y < c.Heights.X || g.y > c.Heights.Y) continue;
             var at = new Vector3(x, g.y - c.Sink * size, z);
+            if (land != null && land.Uprooted(x, z, Roots(c))) continue;
             if (c.KeepOffPaths && land != null) { var cover = land.Cover(x, z); if (cover.R > .3f || cover.B > .5f) continue; }
             if (c.Where != null && chance > c.Where(at)) continue;
             var q = Quaternion.CreateFromAxisAngle(Vector3.UnitY, turn);
@@ -172,9 +173,36 @@ public sealed unsafe class Scatter : Component
         cell.places = [.. places]; cell.variant = [.. variants];
     }
 
+    // Metres around its middle in which a plant needs ground: a patch of a carpet covers all of its place, a tree stands on its roots
+    static float Roots(Crop c) => c.Regular > 0 ? c.Every * .6f : c.Every > 2.5f ? .5f : 0;
+    /// <summary>Take away what stood on ground that somebody dug up or buried, between two corners on the map.</summary>
+    internal void Thin(Terrain land, Vector2 low, Vector2 high)
+    {
+        low -= Vector2.One; high += Vector2.One;
+        foreach (var f in fields)
+        {
+            float roots = Roots(f.crop); bool Gone(Vector3 p) => p.X >= low.X && p.X <= high.X && p.Z >= low.Y && p.Z <= high.Y && land.Uprooted(p.X, p.Z, roots);
+            foreach (var (key, cell) in f.cells)
+            {
+                if (!cell.ready || (key.Item1 + 1) * f.side < low.X || key.Item1 * f.side > high.X || (key.Item2 + 1) * f.side < low.Y || key.Item2 * f.side > high.Y) continue;
+                var stay = Enumerable.Range(0, cell.places.Length).Where(i => !Gone(cell.places[i].Translation)).ToArray(); if (stay.Length == cell.places.Length) continue;
+                for (int i = 0; i < cell.ids.Length; ++i) if (Array.BinarySearch(stay, i) < 0) Native.ara_remove(cell.ids[i]);
+                cell.ids = [.. stay.Select(i => cell.ids[i])]; cell.places = [.. stay.Select(i => cell.places[i])]; cell.variant = [.. stay.Select(i => cell.variant[i])];
+                cell.solid?.Destroy(); cell.solid = null;
+            }
+            if (f.crowds != null) for (int k = 0; k < f.crowds.Length; ++k) if (f.crowds[k].RemoveAll(p => Gone(p.at)) > 0) Send(f, k);
+        }
+    }
+    static void Send(Field f, int kind) { fixed (AraPlace* at = CollectionsMarshal.AsSpan(f.crowds![kind])) Native.ara_crowd_places(f.near[kind], f.crowds[kind].Count, at); }
+
     void Show(Field f, Cell cell, float gap)
     {
         cell.ready = true;
+        if (Terrain.Main is { } land && cell.places.Any(m => land.Uprooted(m.M41, m.M43, Roots(f.crop)))) // dug while it grew
+        {
+            var stay = Enumerable.Range(0, cell.places.Length).Where(i => !land.Uprooted(cell.places[i].M41, cell.places[i].M43, Roots(f.crop))).ToArray();
+            cell.places = [.. stay.Select(i => cell.places[i])]; cell.variant = [.. stay.Select(i => cell.variant[i])];
+        }
         int n = cell.places.Length;
         if (n == 0) return;
         cell.ids = new ulong[n];
