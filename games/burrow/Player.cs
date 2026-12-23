@@ -28,7 +28,7 @@ sealed class Digger : Component
         Node.Add<Health>(h => { h.Max = 1e6f; h.Hurt += Hurt; }); c.Landed += hit => { if (hit > 13) { Hurt(new((hit - 12) * 7, Position)); } };
         (body, figure) = Figure(); body.Hide("Bip01 Head"); body.Shadows = false; (var shadow, shade) = Figure(); shadow.OnlyShadow = true; grip = body.Node.Add<Grip>(); hold = shade.Node.Add<Grip>();
         var eyes = View.Camera.Node; pick = eyes.Spawn("Pick", new(.2f, -.3f, .4f)); head = pick.Add<MeshView>(v => { v.Mesh = Kit.Pick(Now.Pick); v.Shadows = false; });
-        Lantern = eyes.Spawn("Lantern", new(-.14f, .15f, -.15f)).Add<Light>(l => { l.Color = new(1, .88f, .72f); l.Range = 18; l.Power = 0; l.Radius = .08f; l.Shadows = true; });
+        Lantern = eyes.Spawn("Lantern", new(-.14f, .15f, -.15f)).Add<Light>(l => { l.Color = new(1, .88f, .72f); l.Range = 18; l.Power = 0; l.Radius = 1.2f; l.Shadows = true; }); // as wide as this, so that a wall before the eyes is not burnt out
         glow = eyes.Spawn("Glow").Add<Light>(l => { l.Color = new(1, .84f, .66f); l.Range = 7; l.Power = 0; l.Radius = .5f; });
         Node.Add<SoundSource>(s => { s.Sound = Sound.Load("engine/sounds/fire.ogg"); s.Gain = .05f; s.Spatial = false; });
     }
@@ -116,7 +116,7 @@ sealed class Digger : Component
         if (body is not { Alive: true }) return; float dt = Time.Delta, clock = (float)Time.Now; var eyes = View.Camera.Node; var move = View.Body.Velocity.Flat(); float speed = move.Length();
         float dark = MathF.Max(1 - Game.Sky.Day, Maths.Smooth(.5f, 5, Land.Below(Position))); Lantern.Power = Maths.Damp(Lantern.Power, dark * 5.5f * (1 + .06f * MathF.Sin(clock * 11) * MathF.Sin(clock * 6.1f)), 5, dt);
         // What the lamp shines on throws some of it back, into the folds of the walls that turn away from the lamp
-        gleam = Maths.Damp(gleam, Facing(out var end, 6) ? end.Distance : 6, 6, dt); glow.Node.LocalPosition = new(0, .1f, MathF.Max(.2f, gleam * .75f)); glow.Power = Lantern.Power * .2f;
+        gleam = Maths.Damp(gleam, Facing(out var end, 6) ? end.Distance : 6, 6, dt); glow.Node.LocalPosition = new(0, .1f, MathF.Max(.2f, gleam * .75f)); glow.Power = dark * 1.1f;
         for (int i = 0; i < 2; ++i) { float h = dt / 2; joltSpeed += (-jolt * 520 - joltSpeed * 24) * h; jolt += joltSpeed * h; }
         var turned = View.Control ? Input.Look : default; lag = Vector2.Lerp(lag, new Vector2(Math.Clamp(turned.X / MathF.Max(dt, .001f), -300, 300), Math.Clamp(turned.Y / MathF.Max(dt, .001f), -300, 300)) * .014f, 1 - MathF.Exp(-10 * dt));
         sprint = Maths.Damp(sprint, View.Running && speed > 4 && swing < 0 ? 1 : 0, 9, dt); thrown = Maths.Toward(thrown, 0, dt * 2.2f); away = Maths.Damp(away, Game.Busy ? 1 : 0, 8, dt); float walk = Maths.Clamp01(speed / 4) * (View.Body.Grounded ? 1 : 0); nextStep += speed * dt * (View.Running ? 2.3f : 3.4f);

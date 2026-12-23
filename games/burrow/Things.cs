@@ -40,7 +40,7 @@ sealed class Lamp : Component
     public static Lamp Set(Vector3 at) => World.Spawn<Lamp>(at);
     public override void Start()
     {
-        All.Add(this); Node.Name = "Lamp"; Node.Add<MeshView>(v => v.Mesh = Home.Lantern.Value); light = Node.Add<Light>(l => { l.Color = new(1, .8f, .57f); l.Power = 0; l.Range = 13; l.Radius = .06f; });
+        All.Add(this); Node.Name = "Lamp"; Node.Add<MeshView>(v => v.Mesh = Home.Lantern.Value); light = Node.Add<Light>(l => { l.Color = new(1, .8f, .57f); l.Power = 0; l.Range = 13; l.Radius = .5f; });
         // It stands on the ground if there is any close below, and otherwise hangs
         if (Physics.Ray(Position, -Vector3.UnitY, out var floor, 1.6f, Layers.Only(Layers.World)) && floor.Distance > .5f) Node.Spawn("Stake", new(0, 1.15f - floor.Distance, 0), Maths.Yaw(phase * 3.6f)).Add<MeshView>(v => v.Mesh = Kit.Stake.Value);
     }
