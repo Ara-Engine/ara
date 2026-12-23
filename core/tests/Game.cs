@@ -253,6 +253,13 @@ static class InputTests
         App.Simulate(1);
         Check.That(pressed == 1 && released == 1 && down is >= 11 and <= 13, $"pressed {pressed}, held {down} ticks, released {released}");
     }
+    /// <summary>Whoever reads the code of a game sees the names of its controls, not the keys.</summary>
+    [Test] static void AScriptPressesControlsByTheirNames()
+    {
+        Input.Bind("Wave", Pad.Y, Key.H); Input.Script("wave@.1-.3,2:Wave@.5-.7"); App.Simulate(.2f); Check.That(Input.Down(Key.H) && Input.Down("Wave"), "Its key is held");
+        App.Simulate(.2f); Check.That(!Input.Down("Wave"), "And let go"); App.Simulate(.2f); Check.That(Input.Down(Pad.Y, 1) && !Input.Down(Key.H), "The second gamepad presses its button");
+        Input.Script("Wive@.1"); string said = ""; try { App.Simulate(.3f); } catch (InvalidOperationException e) { said = e.Message; } Input.Script(""); Check.That(said.Contains("Wive") && said.Contains("Wave"), $"A wrong name is told, with the right ones: {said}");
+    }
     class Reader : Component { public Action? act; public override void Tick() => act?.Invoke(); }
     class Sign : Component { public int Clicks; public Rect At; public override void Draw() { if (Ui.Button(At, "Build")) ++Clicks; } }
     [Test] static void ButtonsAnswerAndPlacesAreFoundWithoutDrawing()

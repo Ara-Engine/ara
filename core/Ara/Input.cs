@@ -105,6 +105,12 @@ public static unsafe class Input
         if (who == 0 || Seats.Count == 1) return all; if (!Seats.Together) return who == 1 ? all : [];
         return who > 2 || all.Length < who ? [] : all.Slice(who - 1, 1);
     }
+    /// <summary>What a script presses for a control of the game: its first key, or its button when it plays a gamepad.</summary>
+    internal static (Key key, Pad? button) Means(string control, bool pad, float at)
+    {
+        if (!actions.TryGetValue(control, out var b)) throw new InvalidOperationException($"The script presses '{control}' at {at} s, which is no key and no control of this game. Its controls: {string.Join(", ", Actions)}. Keys are named as in Key: W, Space, LeftShift, Mouse1.");
+        var keys = For(control, b); return (pad || keys.Length == 0) && b.pads.Length > 0 ? (default, b.pads[0]) : (keys.Length > 0 ? keys[0] : default, null);
+    }
     /// <summary>Names of the controls this game uses.</summary>
     public static IEnumerable<string> Actions => actions.Where(a => a.Value.used).Select(a => a.Key);
     /// <summary>What to press for a control, for prompts: "E", "Left Shift", or the gamepad button while one is in use.</summary>
@@ -194,7 +200,7 @@ public static unsafe class Input
         for (int i = 0; i < 4; ++i) pads[i].frameOld = Buttons(pads[i]);
     }
     internal static void Reset(bool script = true) { Array.Clear(tickTaps); Array.Clear(frameTaps); padUsed = firstPads = false; if (script) Scripted.Load(null); }
-    /// <summary>Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Mouse=4:0@1-2" looks around,
+    /// <summary>Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Fire@2" presses whatever key the game has for its control of that name. "Mouse=4:0@1-2" looks around,
     /// "Click=Play@1" clicks the button with that name, "Click=960:540@1" a place in interface units, Double= does it twice, "At=960:540@1-1.5" glides the pointer there, "Wheel=-1@2" scrolls, "Type=hello@3" types. "2:LX=1@0-3" and "2:PadA@1" are the second gamepad, which is there from then on.</summary>
     public static void Script(string script) => Scripted.Load(script);
 }
@@ -228,7 +234,6 @@ static class Scripted
             bool click = named[0].ToUpperInvariant() is "CLICK" or "DOUBLE", text = click || named[0].Equals("type", StringComparison.OrdinalIgnoreCase);
             if (click && span.Length == 1) to = from + 1; // it may still have to appear
             if (named.Length > 1 && !text) { var v = named[1].Split(':'); value = new(float.Parse(v[0]), v.Length > 1 ? float.Parse(v[1]) : 0); }
-            if (!Known(named[0])) throw new FormatException($"Unknown input {named[0]}. Keys are named as in Key, such as {string.Join(", ", Enum.GetNames<Key>().Where(k => k[^1] == char.ToUpper(named[0][0]) || named[0].Length > 2 && k.StartsWith(named[0][..3], StringComparison.OrdinalIgnoreCase)).DefaultIfEmpty("LeftCtrl").Take(4))}");
             last = MathF.Max(last, to); entries.Add(new() { pad = pad, name = named[0], text = text ? named[1] : "", from = from, to = to, value = value });
         }
     }
@@ -253,8 +258,7 @@ static class Scripted
         if (e.step is 2 or 4) { down[(int)Key.Mouse1] = true; frameTaps[(int)Key.Mouse1]++; tickTaps[(int)Key.Mouse1]++; }
         e.step++;
     }
-    static bool Known(string name) => name.ToUpperInvariant() is "LX" or "LY" or "RX" or "RY" or "LT" or "RT" or "MOUSE" or "AT" or "WHEEL" or "TYPE" or "CLICK" or "DOUBLE"
-        || name.StartsWith("PAD", StringComparison.OrdinalIgnoreCase) && Enum.TryParse<Pad>(name[3..], true, out _) || Enum.TryParse<Key>(name, true, out _);
+    static void Push(ref Input.Controller pad, Pad b) { if (b == Pad.LeftTrigger) pad.triggers.X = 1; else if (b == Pad.RightTrigger) pad.triggers.Y = 1; else pad.buttons |= 1u << (int)b; }
     public struct Result { public Vector2 mouse, wheel, delta; public string? typed; }
     public static void Apply(bool[] down, int[] frameTaps, int[] tickTaps, ref Result r)
     {
@@ -279,9 +283,9 @@ static class Scripted
                 case "WHEEL": if (first) r.wheel.Y += e.value.X; break;
                 case "CLICK" or "DOUBLE": int end = e.name.Length == 5 ? 4 : 6; if (!clicking && e.step < end) { Click(ref e, ref r, down, frameTaps, tickTaps, now); entries[i] = e; clicking = e.step < end; } break;
                 case "TYPE": if (first) r.typed += e.text; break;
-                case var n when n.StartsWith("PAD") && Enum.TryParse<Pad>(n[3..], true, out var b): if (b == Pad.LeftTrigger) pad.triggers.X = 1; else if (b == Pad.RightTrigger) pad.triggers.Y = 1; else pad.buttons |= 1u << (int)b; break;
+                case var n when n.StartsWith("PAD") && Enum.TryParse<Pad>(n[3..], true, out var b): Push(ref pad, b); break;
                 default:
-                    var k = Enum.Parse<Key>(e.name, true);
+                    if (!Enum.TryParse<Key>(e.name, true, out var k)) { (k, var button) = Input.Means(e.name, e.pad >= 0, e.from); if (button is { } own) { Push(ref pad, own); break; } }
                     down[(int)k] = true;
                     if (first) { frameTaps[(int)k]++; tickTaps[(int)k]++; }
                     break;

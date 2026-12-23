@@ -46,7 +46,7 @@ sealed class Soldier : Component
             weapons.Add(new() { Name = name, Node = n, Gun = gun, Hip = hip, Aim = aimed, Left = left, Zoom = zoom, Kick = up, Back = back }); n.Active = false;
         }
         Add("Carbine", Arms.Carbine.Value, new(.145f, -.205f, .35f), new(0, -Arms.SightLine, .15f), Arms.CarbineHand, Arms.CarbineEnd, 52, .55f, .032f,
-            g => { g.Damage = 34; g.Rate = 720; g.Spread = .55f; g.Punch = 7; g.Magazine = 30; g.Reserve = 180; g.ReloadTime = 2.1f; });
+            g => { g.Damage = 34; g.Rate = 720; g.Spread = .55f; g.Punch = 7; g.Magazine = 30; g.Reserve = 180; g.ReloadTime = 2.1f; g.Loudness = .7f; });
         weapons[0].Magazine = weapons[0].Node.Spawn("Magazine"); weapons[0].Magazine!.Add<MeshView>(v => { v.Mesh = Arms.Magazine.Value; v.Shadows = false; });
         Add("Launcher", Arms.Launcher.Value, new(.15f, -.21f, .31f), new(0, -Arms.LauncherSight, .17f), Arms.LauncherHand, Arms.LauncherEnd, 58, 2.6f, .07f,
             g => { g.Auto = false; g.Rate = 95; g.Spread = .3f; g.Magazine = 6; g.Reserve = 12; g.ReloadTime = 3.2f; g.Flash = 1.4f; g.Loudness = .8f; g.Sound = "engine/sounds/boom_small"; g.Pellets = 0; });

@@ -665,7 +665,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static void Bind(string action, Pad button, params Key[] keys)` Keys and a gamepad button at once: Input.Bind("Reload", Pad.X, Key.R).
 - `static string Keys(string action)` What to press for a control, for prompts: "E", "Left Shift", or the gamepad button while one is in use.
 - `static float Axis(Key negative, Key positive)` -1 to 1 from two keys.
-- `static void Script(string script)` Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Mouse=4:0@1-2" looks around, "Click=Play@1" clicks the button with that name, "Click=960:540@1" a place in interface units, Double= does it twice, "At=960:540@1-1.5" glides the pointer there, "Wheel=-1@2" scrolls, "Type=hello@3" types. "2:LX=1@0-3" and "2:PadA@1" are the second gamepad, which is there from then on.
+- `static void Script(string script)` Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Fire@2" presses whatever key the game has for its control of that name. "Mouse=4:0@1-2" looks around, "Click=Play@1" clicks the button with that name, "Click=960:540@1" a place in interface units, Double= does it twice, "At=960:540@1-1.5" glides the pointer there, "Wheel=-1@2" scrolls, "Type=hello@3" types. "2:LX=1@0-3" and "2:PadA@1" are the second gamepad, which is there from then on.
 - `static bool Down(Key k)`
 - `static bool Pressed(Key k)`
 - `static bool Released(Key k)`

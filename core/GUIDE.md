@@ -533,7 +533,7 @@ As the camera comes in over `Blend` metres, the picture turns into that of the z
 
 `World.Picture` holds the quality settings. A window chooses a quality for the graphics card and keeps looking at the clock in the first minutes; players change it in the pause menu. Captures use High. `World.Picture.Most` is how many million pixels are drawn at most, and larger screens are filled from those by the upscaler. `World.Picture.Exposure`, `Contrast`, `Saturation` and `Grade` on the weather set the look.
 
-`--stats` on any command prints times per pass, or press F3 in a game. The first line in the log says what the start took and which components spent it. What costs most, in order: lamps with shadows, extra cameras (`Mirror`, `Portal`, `Camera.Into`), grass density, many different materials. Copies of the same mesh and material are drawn together, so thousands are fine. Give trees a `Mesh.Impostor` or a `Crop.PictureFrom`. Use `World.Everything` and `World.All` once and keep the result rather than in every tick.
+`--stats` on any command prints times per pass, or press F3 in a game. The first line in the log says what the start took and which components spent it. What costs most, in order: lamps with shadows, extra cameras (`Mirror`, `Portal`, `Camera.Into`), grass density, many different materials. Copies of the same mesh and material are drawn together, so thousands are fine. A crowd of 1000 people, each with a movement and a shadow of their own, takes 53 ms at High and 32 at Low on the small chip of the README's table; count 2 MB for each. Give trees a `Mesh.Impostor` or a `Crop.PictureFrom`. Use `World.Everything` and `World.All` once and keep the result rather than in every tick.
 
 In a window `--stats` also names every slow frame and what took the time, component by component: `A frame of 61 ms at 12.3 s: 48 for 1 ticks … Guard 44`. Hunt stutters with it. Images, sounds and models that a session loads while playing are written down in `.ara/cache/late.txt`, and the next start loads them behind the loading screen, so play once before you pack: the package carries the list.
 
@@ -641,7 +641,7 @@ ara check . a.png                                                   # finds mist
 ara test .                                                          # runs the [Test] methods. ara test . Door,Lamp only those
 ```
 
-Keys are called as in `Key`: `W Space Enter Escape Tab LeftShift F1 Mouse1`, and `PadA PadStart LX=1` on a gamepad. A game that begins with a title shows that title from everywhere, with `--eye` too: press `--input "Enter@.2"` as a player would, or call the method that starts it with `--do`.
+Keys are called as in `Key`: `W Space Enter Escape Tab LeftShift F1 Mouse1`, and `PadA PadStart LX=1` on a gamepad. The names a game gave its controls with `Input.Bind` work as well: `--input "Fire@2-3,Reload@4"`. A game that begins with a title shows that title from everywhere, with `--eye` too: press `--input "Enter@.2"` as a player would, or call the method that starts it with `--do`.
 
 A moment that takes minutes to play to, such as an ending, deserves a method that brings the game there: `static void Dawn() { ... }`, then `--do Night.Dawn`. Values go in brackets, `--do "Night.At(3, storm)"`, and a method of a component in the world works too.
 
