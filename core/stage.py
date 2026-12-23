@@ -531,13 +531,19 @@ def open_sky(text):
 
 
 def open_place(where, line, place="surface.P, surface.N"):
-    return lambda text: replace(text, line, f"	ara_open = AraOpen({place});\n"+line, where)
+    return lambda text: replace(text, line, f"	ara_open = AraOpen({place}, true);\n"+line, where)
 
 
 def open_probes(text):
     """Probes in the rock over a cave would hand the light of the sky down from one to the next."""
     text = replace(text, "			radiance += envColor;\n", "			radiance += envColor * smoothstep(0, 0.05, AraOpen(ray.Origin, 0));\n", "ddgi")
     return replace(text, "				ddgi *= energy_conservation;\n", "				ddgi *= energy_conservation; { const half open = AraOpen(surface.P, surface.facenormal); ddgi *= surface.IsBackface() ? open : lerp(0.4, 1, open); }\n", "ddgi")
+
+
+def open_bounce(text):
+    text = replace(text, "surface.dominant_lightdir, surface.dominant_lightcolor);\n", "surface.dominant_lightdir, surface.dominant_lightcolor) * lerp(0.6, 1, ara_open);\n", "shadingHF")
+    # In a wide land the probes stand far apart, some of them inside of hills, and whole walls would be black. Where the map tells how much of the sky a place sees it gets at least that.
+    return replace(text, "			lighting.indirect.diffuse = irradiance;\n", "			lighting.indirect.diffuse = ara_mapped ? max(irradiance, lighting.indirect.diffuse) : irradiance;\n", "shadingHF")
 
 
 def open_fog(text):
@@ -555,7 +561,7 @@ patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_fi
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
            "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: film(dithering(t)), "volumetricCloud_reprojectCS.hlsl": clouds,
-           "fogHF.hlsli": lambda t: open_fog(fog(t)), "lightingHF.hlsli": lambda t: open_sky(lamp_size(mirrored_once(far_lights(glow_in_gas(sky_light(sun_shadow(t))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: replace(figure_shade(t), "surface.dominant_lightdir, surface.dominant_lightcolor);\n", "surface.dominant_lightdir, surface.dominant_lightcolor) * lerp(0.6, 1, ara_open);\n", "shadingHF"), "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: sky_detail(emission_once(t))}
+           "fogHF.hlsli": lambda t: open_fog(fog(t)), "lightingHF.hlsli": lambda t: open_sky(lamp_size(mirrored_once(far_lights(glow_in_gas(sky_light(sun_shadow(t))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: open_bounce(figure_shade(t)), "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: sky_detail(emission_once(t))}
 for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "rtdiffuseCS", "raytraceCS", "raytraceCS_rtapi",
              "renderlightmapPS", "renderlightmapPS_rtapi"):
     patches[name+".hlsl"] = (lambda first: lambda text: every_surface(first(text) if first else text))(patches.get(name+".hlsl"))

@@ -53,7 +53,7 @@ static class Home
         });
         World.Show(inside, null, Room + new Vector3(0, .02f, 0), body: BodyKind.Static).Name = "Inside";
         Fx.Fire(Hearth + new Vector3(.35f, .3f, 0), .7f, false); Fx.SmokeColumn(Land.Ground.On(-3.2f, 20.4f, .7f), .3f, new(.6f, .6f, .63f, .4f)); World.Show(Pipe.Value, null, Land.Ground.On(-3.2f, 20.4f, -.6f)).Name = "Chimney";
-        World.Lamp(Room + new Vector3(1.2f, 2.2f, -.4f), new(1, .68f, .36f), 9, 9, true); World.Show(Lantern.Value, null, Room + new Vector3(1.2f, 2.2f, -.4f)); World.Lamp(Door + new Vector3(1.75f, 2.35f, -.55f), new(1, .66f, .33f), 14, 11, true); World.Show(Lantern.Value, null, Door + new Vector3(1.75f, 2.35f, -.55f));
+        World.Lamp(Room + new Vector3(1.2f, 2.2f, -.4f), new(1, .78f, .52f), 9, 9, true); World.Show(Lantern.Value, null, Room + new Vector3(1.2f, 2.2f, -.4f)); World.Lamp(Door + new Vector3(1.75f, 2.35f, -.55f), new(1, .76f, .5f), 14, 11, true); World.Show(Lantern.Value, null, Door + new Vector3(1.75f, 2.35f, -.55f));
     }
     static readonly Lazy<Mesh> Pipe = new(() => Mesh.Build(b => b.Part(Stone).Cylinder(new(0, .6f, 0), .42f, .34f, 1.7f, 14).Cylinder(new(0, 1.5f, 0), .42f, .42f, .14f, 14)));
     /// <summary>A lantern that hangs from a ring. Its flame is at the origin.</summary>
