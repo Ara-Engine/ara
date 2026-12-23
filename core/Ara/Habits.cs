@@ -259,9 +259,13 @@ public sealed partial class Mind
                     if (flank && new Place(Last, 16) { Of = Last, Least = 6, Most = 16, Side = aside, HiddenFrom = eye, For = this }.Find(out var at) || Nav.Cover(Position, Last, out at, 14, p => !Taken(p, 1.2f))) { Step = flank ? "goes around the side" : "runs to cover"; Go(at, true); if (Far > 9) Face((Node?)null); foreach (var w in Until(8)) yield return w; Face(e.Node); }
                 }
                 Step = Physics.Clear(eye, Position + Vector3.UnitY * .75f, Nav.Mask) ? "in the open" : "in cover"; Duck(true); if (gun.Magazine > 0 && gun.Loaded < gun.Magazine * .4f) { gun.Reload(); while (gun.Reloading) yield return .1f; } yield return Dice.Range(.5f, Maths.Lerp(2.4f, 1.1f, Skill));
-                Duck(false); Step = "shoots"; yield return .35f;
+                // Over what it hides behind, or a step out from behind a wall
+                Duck(false); Vector3? back = null; var side = Vector3.Cross(Vector3.UnitY, (Last - Position).Flat().Unit()); bool Free(Vector3 step, float high) => Physics.Clear(eye, Position + step + Vector3.UnitY * high, Nav.Mask);
+                if (!Free(default, 1.55f)) foreach (var step in (ReadOnlySpan<Vector3>)[side * 1.1f, -side * 1.1f]) if (back == null && Free(step, 1.4f)) { back = Position; Step = "steps out"; Go(Position + step); }
+                if (back != null) foreach (var w in Until(1.5f)) yield return w;
+                Step = "shoots"; yield return .35f;
                 for (int i = Dice.Range(2, 5); i > 0 && Unseen < 2 && gun.Loaded != 0; --i) { error = Dice.Direction * Far * Maths.Lerp(.05f, .012f, Skill); gun.Trigger = true; yield return Dice.Range(.12f, .5f); gun.Trigger = false; yield return Dice.Range(.25f, .6f); }
-                if (Dice.Chance(Hurt ? .8f : .3f) || Unseen > 2) placed = false;
+                if (Dice.Chance(Hurt ? .8f : .3f) || Unseen > 2) placed = false; else if (back is { } b) { Step = "steps back"; Go(b, true); foreach (var w in Until(1.5f)) yield return w; }
             }
         }
         finally { gun.Trigger = false; gun.Aim = aim; walker.Near = near; Duck(false); }

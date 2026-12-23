@@ -71,7 +71,7 @@ public sealed partial class Mind : Component
         get
         {
             if (Senses == null) return ""; var s = new StringBuilder();
-            foreach (var k in Senses.Known) s.Append(s.Length > 0 ? "; " : "").Append(k.Who.Node.Name).Append($" {Vector3.Distance(k.At, Position):0.0} m, ").Append(k.Seen ? "in sight" : $"{(k.Told ? "told" : "seen")} {Time.Now - k.When:0.0} s ago").Append(k == fact ? " (after this one)" : "");
+            foreach (var k in Senses.Known) s.Append(s.Length > 0 ? "; " : "").Append(k.Who.Node.Name).Append($" {Vector3.Distance(k.At, Position):0.0} m, ").Append(k.Seen ? "in sight" : $"{(k.Told ? "told" : "seen")} {Time.Now - k.When:0.0} s ago").Append(k == fact ? " (the one it wants)" : "");
             if (Senses.Known.Count == 0 && Senses.Alarm > 0) s.Append($"thinks it saw something ({Senses.Alarm:0%})"); if (Noise is { } n) s.Append(s.Length > 0 ? "; " : "").Append($"a noise {Vector3.Distance(n, Position):0} m away"); if (s.Length == 0) s.Append("of nobody");
             return s.Append($"; courage {Courage:0%}").Append(turn ? "; its turn to attack" : "").ToString();
         }
