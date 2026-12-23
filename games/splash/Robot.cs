@@ -53,7 +53,7 @@ public sealed class Robot : Component
     public override void Draw()
     {
         if (Out || Get<Pilot>() is { Enabled: true }) return; var at = Camera.ToScreen(Position + Vector3.UnitY * 2.15f); if (at.Z <= 0) return;
-        float size = Math.Clamp(260 / at.Z, 13, 24), wide = Ui.Measure(Name, size, Font.Strong) + 34; var r = new Rect(at.X - wide / 2, at.Y - size, wide, size * 1.5f);
+        float size = Math.Clamp(260 / at.Z, 16, 24), wide = Ui.Measure(Name, size, Font.Strong) + 34; var r = new Rect(at.X - wide / 2, at.Y - size, wide, size * 1.5f);
         using var fade = Ui.Fade(Maths.Clamp01(3 - at.Z / 22)); Ui.Box(r, "#0c1418a0", r.H / 2); Ui.Circle(new(r.X + r.H / 2, r.Y + r.H / 2), size * .3f, Color); Ui.Text(Name, r.X + r.H * .95f, r.Y + size * .2f, size, font: Font.Strong);
     }
 }

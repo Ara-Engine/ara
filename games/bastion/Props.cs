@@ -23,7 +23,7 @@ static class Props
         // Fences follow the outside of some bends
         for (float m = Route.Entry + 14; m < Route.Length - 30; m += 34) Fence(m, m + rng.Range(13f, 19f), (int)(m / 34) % 2 == 0 ? 3.5f : -3.5f);
         // The attackers' camp in the west, and what they left along the road
-        foreach (var (x, z) in Camp) World.Show(Tent, null, land.On(x, z), rng.Turn, name: "Tent");
+        foreach (var (x, z) in Camp) { land.Flatten(land.On(x, z), 4.5f); World.Show(Tent, null, land.On(x, z), rng.Turn, name: "Tent"); }
         foreach (var (x, z) in new[] { (-64f, -1f), (-64f, -23f) }) Fx.Fire(land.On(x, z), 1.3f);
         foreach (var (x, z) in new[] { (-55.5f, -1.4f), (-55.5f, -11f) }) World.Show(Totem, null, land.On(x, z), Maths.Yaw(90), name: "Totem");
         // Birds, and a flag of ours along the last stretch

@@ -11,7 +11,7 @@ static class Castle
     public static void Make(Vector3 at)
     {
         var keep = World.Show(mesh ??= Mesh.Build(Build), null, at, body: BodyKind.Static, name: "Castle");
-        foreach (var (x, y, z) in new[] { (-Half, 14.4f, -Half), (Half, 14.4f, -Half), (0f, 24.6f, 2.5f) })
+        foreach (var (x, y, z) in new[] { (-Half, 14.4f, -Half), (Half, 14.4f, -Half), (0f, 22.8f, 2.5f) })
         {
             World.Show(Mesh.Cylinder(.06f, 3, 8), timber, at + new Vector3(x, y, z)).SetParent(keep);
             World.Spawn("Flag", at + new Vector3(x + 1.05f, y + .85f, z)).Add<Cloth>(c => { c.Size = new(2, 1.2f); c.Pinned = Pin.Left; c.Material = blue; c.Detail = .3f; });

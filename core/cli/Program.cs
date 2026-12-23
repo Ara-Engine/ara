@@ -13,6 +13,8 @@ static class Program
                                             --at 1..3 is nine moments on one picture, --sheet puts several times on one too
           ara film [GAME] OUT.mp4           save a film with sound    --at 0   --seconds 10   --fps 60   --size 1920x1080
           ara hear [GAME] OUT.wav           what it sounds like: the sound, a picture of it, what was played when, and how loud    --at 0   --seconds 10
+          ara check [GAME] [OUT.png]        look for what is wrong: things twice in one place, flickering, in the air, under the ground, without a body, missing files,
+                                            texts that are cut or lie on each other. OUT.png shows each one    --at 3   --do METHOD   --scene FILE
           ara test [GAME] [FILTER]          run its [Test] methods, with a filter such as Door,Lamp only those
           ara pack [GAME]                   make a folder and a zip that run on any PC    --for linux|windows   --to FOLDER
           ara find [WORDS] [OUT.png]        search free models: props, plants, rocks, furniture, people of every trade, animals. With OUT.png also what they look like
@@ -53,7 +55,7 @@ static class Program
         {
             if (Engine.Root == "" && args[0] is not ("engine" or "setup")) return Shell.Run(Book.Installs.FirstOrDefault()?.Tool ?? throw new Stop("There is no engine on this computer yet. Run: ara setup"), args);
             // A game that belongs to another engine is that engine's work.
-            if (args[0] is "edit" or "run" or "shot" or "film" or "hear" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return Shell.Run(other, args);
+            if (args[0] is "edit" or "run" or "shot" or "film" or "hear" or "check" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return Shell.Run(other, args);
             switch (args[0])
             {
                 case "new": Game.New(rest); break;
@@ -63,6 +65,7 @@ static class Program
                 case "shot": return Picture(rest, "--shot", ".png", ".jpg");
                 case "film": return Picture(rest, "--film", ".mp4", ".webm");
                 case "hear": return Picture(rest, "--hear", ".wav");
+                case "check": var seen = rest.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (seen != null) rest.Remove(seen); return Game.Take(rest).Play(["--check", .. seen != null ? [Path.GetFullPath(seen)] : Array.Empty<string>(), .. rest]);
                 case "pack": Pack.Run(rest); break;
                 case "find": var wall = rest.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (wall != null) rest.Remove(wall); var found = Models.Find(rest); if (wall != null) Models.Wall(found, Path.GetFullPath(wall)); break;
                 case "get": Models.Get(rest); break;

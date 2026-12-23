@@ -19,6 +19,7 @@ sealed class Mcp
         Ara is a game engine for C#. A game is a folder with a .csproj, *.cs files, Assets/ and Shaders/. Edit those files yourself; these tools build, show and play the game.
         Before writing code call "guide" without a topic once: it is the whole idea of the engine in a few minutes. Use "api" to look up exact names.
         After every visual change take a "shot" and look at it. "It builds" says nothing about how it looks. Try rules and controls with "play" and "step", or with [Test] methods and "test".
+        "check" finds mistakes that are easy to overlook, with a picture of each: call it before you say that a place is done.
         When the person you work for says that something went wrong while they played, look at it: "shot" with replay: "last" and at: -5.
         Start a new game with "new" from the example that is closest, and copy from the examples in the engine's games folder.
         """;
@@ -48,6 +49,9 @@ sealed class Mcp
                 var file = Path.ChangeExtension(Picture(), ".wav"); var run = Shell.Read(At(a).Build(), ["--hear", file, .. Pass(a, "at", "seconds", "input", "replay", "do", "command")]); var seen = Path.ChangeExtension(file, ".png");
                 if (Text(a, "file") is { } keep && File.Exists(file)) File.Copy(file, Path.GetFullPath(keep), true); return File.Exists(seen) ? Show(seen, Clean(run.Text)) : throw new Stop(Report(run));
             });
+        Add("check", "Let the engine look for mistakes in a game: the same thing twice in one place, surfaces that flicker, things that hang in the air, are buried or fell out of the world, large things without a body, a black picture, files that are missing, texts that are cut, too small or lie on each other in windows of three shapes. A picture shows each one. Do this whenever a place has changed.",
+            [("game", game), ("at", "Second of game time, 3 without it", "number"), ("scene", "A scene file"), ("do", "Call this static method of the game first"), ("input", input), ("replay", replay)],
+            a => { var file = Picture(); var g = At(a); var run = Shell.Read(g.Build(), ["--check", file, .. Pass(a, "at", "scene", "do", "input", "replay")]); var text = Clean(run.Text) + (g.Advice() is { Length: > 0 } note ? "\n" + note : ""); return File.Exists(file) ? Show(file, text) : throw new Stop(Report(run)); });
         Add("test", "Run the [Test] methods of a game.", [("game", game), ("filter", "Only tests with this in their name, several with commas")], a => Say(Report(Shell.Read(At(a).Build(), Text(a, "filter") is { } f ? ["--test", f] : ["--test"]))));
         Add("pack", "Make a folder and a zip that run on any PC. Takes a minute or more.", [("game", game), ("for", "windows or linux. Without it this system")], a => Say(Quiet(() => Pack.Run(Text(a, "for") is { } system ? [At(a).Folder, "--for", system] : [At(a).Folder]))));
         Add("models", "Search free models: props, plants, rocks, furniture, people of every trade, animals. The first ones come with a small picture. Without words: the categories.", [("words", "Such as 'wooden barrel' or 'police woman'"), ("pictures", "So many of them, 12 without it, up to 40", "integer")], a =>

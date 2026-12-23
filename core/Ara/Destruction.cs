@@ -252,9 +252,11 @@ public sealed class Supported : Component
     static int spread; int seen, turn; float first = -1; Vector3 half;
     public override void Start() { turn = ++spread % 10; seen = Changes; }
     /// <summary>Square metres of static things right below it.</summary>
+    /// <summary>What it consists of. A ladder or a lamp that hangs on it carries nothing.</summary>
+    static IEnumerable<MeshView> Parts(Node n) => n.Get<MeshView>() is { Mesh: not null } own ? [own] : n.Below<MeshView>();
     float Held()
     {
-        static Bounds? Around(Node n) { Bounds? all = null; foreach (var v in n.Below<MeshView>()) if (v.Mesh != null) { var b = v.Mesh.Bounds.Moved(v.Node.Matrix); all = all?.With(b) ?? b; } return all; }
+        static Bounds? Around(Node n) { Bounds? all = null; foreach (var v in Parts(n)) if (v.Mesh != null) { var b = v.Mesh.Bounds.Moved(v.Node.Matrix); all = all?.With(b) ?? b; } return all; }
         if (Around(Node) is not { } mine) return 0;
         float area = 0; var met = new HashSet<Node>(); var plate = Shape.Box(new(MathF.Max(.02f, half.X * 2 - .06f), .12f, MathF.Max(.02f, half.Z * 2 - .06f)));
         foreach (var h in Physics.Overlap(plate, Node.ToWorld(middle - Vector3.UnitY * half.Y), Node.Rotation, Layers.Only(Layers.World, Layers.Debris)))
@@ -270,7 +272,7 @@ public sealed class Supported : Component
         if (first < 0)
         {
             if (Get<Body>() is not { Handle: not 0 } || Time.Tick < 2) return;
-            Bounds box = default; bool any = false; foreach (var v in Node.Below<MeshView>()) if (v.Mesh != null) { var b = v.Node == Node ? v.Mesh.Bounds : v.Mesh.Bounds.Moved(Matrix4x4.CreateFromQuaternion(v.Node.LocalRotation) * Matrix4x4.CreateTranslation(v.Node.LocalPosition)); box = any ? box.With(b) : b; any = true; }
+            Bounds box = default; bool any = false; foreach (var v in Parts(Node)) if (v.Mesh != null) { var b = v.Node == Node ? v.Mesh.Bounds : v.Mesh.Bounds.Moved(Matrix4x4.CreateFromQuaternion(v.Node.LocalRotation) * Matrix4x4.CreateTranslation(v.Node.LocalPosition)); box = any ? box.With(b) : b; any = true; }
             half = box.Size / 2; middle = box.Center; first = Held(); seen = Changes; if (first == 0) Log.Warn($"{Node.Path} is Supported, but nothing is below it"); return;
         }
         if (seen == Changes || (Time.Tick + turn) % 10 != 0 || first == 0) return;

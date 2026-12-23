@@ -446,6 +446,7 @@ ara shot . a.png --quality low --size 1280x720
 ara show . Models/car/car.gltf a.png                                # a model from four sides, on squares of a metre: size, front, names of its parts
 ara film . a.mp4 --seconds 10                                       # with sound
 ara hear . a.wav --at 5 --seconds 20                                # sound without a picture: how loud, and what plays when, how far away
+ara check . a.png                                                   # finds mistakes: in the air, twice, flickering, missing, cut off. a.png shows each
 ara test .                                                          # runs the [Test] methods. ara test . Door,Lamp only those
 ```
 
@@ -483,6 +484,8 @@ A test can press buttons too. `Input.Script("Click=Play@.2")` then `App.Simulate
 The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` with a seed, instead of `System.Random`.
 
 **For an AI agent** `ara mcp` offers all of this as tools (`claude mcp add ara -- ara mcp`; new games bring a `.mcp.json`). Pictures come back as pictures. `play` keeps a game open without a window: `step` lets it go on with input and shows what it looks like then, `look` goes around in it while time stands still, `nodes` and `node` read what is in it, `change` tries values, `call` runs a method of yours or a line of the console, `hear` listens. An idea costs seconds that way, because nothing starts again. Write the code when it is right.
+
+**The engine looks for mistakes too.** `ara check` plays three seconds, or up to `--at`, and then goes through the place: things that are twice in one spot, surfaces in one plane that will flicker, things that hang in the air, lie under the ground, stand on a slope with one side free or fell out of the world, large things without a body, a picture that is black or burnt out, undefined pixels, files and components that are named and do not exist, and texts that are cut, too small, off the screen or written over each other, in windows of three shapes. Each line says where and ends with an `--eye` from which it can be seen, and with `a.png` there is a picture of each. Faults are certain and make the command fail; what is listed under "Look at" is sometimes meant, like a lamp that floats by magic. Whatever moves may be in the air. `--do` and `--scene` check other places than the first.
 
 **Sound can be checked by eye.** `ara hear` plays the game without drawing it, much faster than it runs, and writes the sound, a picture `a.png` of its tones and loudness per group, and a list: every sound with its times, its distance and side, the loudness in LUFS (games aim at -23 to -16), moments the limiter had to hold back, and silences. A step that never plays or music that buries the voices shows there.
 

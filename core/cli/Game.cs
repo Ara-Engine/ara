@@ -112,6 +112,7 @@ sealed record Game(string Folder)
             - `ara find WORDS` and `ara get . NAME` bring free models, `ara show . NAME out.png` shows one from four sides with its size. Look before you place it.
             - `ara test .` runs the methods marked `[Test]`, which play the game at full speed.
             - The MCP server `ara mcp` offers the same as tools, plus a running game that can be stepped, looked at and changed: the fastest way to try things.
+            - `ara check . out.png` finds what is easily overlooked, with a picture of each: things in the air or in the ground, flickering surfaces, missing files, texts that are cut. Run it before you call a place done.
             - When somebody says that something went wrong while they played: `ara shot . out.png --replay last --at -5` shows what they saw five seconds before they stopped, `ara film . out.mp4 --replay last --at 60` more of it.
             - Chance comes from `Rng.Game`, so the same input always gives the same game.
             - Game code is in `*.cs`, files in `Assets/`, surface shaders in `Shaders/`. `.ara/` is generated.

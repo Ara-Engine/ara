@@ -83,7 +83,7 @@ public static unsafe class App
 
     internal sealed class Options
     {
-        public bool Flaws, Saves, Remote, Bare, Sketch; public string? Replay, Shot, Film, Hear, Scene, Model, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
+        public bool Check, Flaws, Saves, Remote, Bare, Sketch; public string? Replay, Shot, Film, Hear, Scene, Model, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
         public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
@@ -152,7 +152,7 @@ public static unsafe class App
     static bool Moving => World.Playing && !Paused;
 
     /// <summary>What the command line takes besides words for the game. Those have no dashes in front, or come after a lone "--".</summary>
-    const string Known = "--shot --film --hear --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
+    const string Known = "--shot --film --hear --check --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
     static bool Parse(string[] args)
     {
         if (Array.IndexOf(args, "--") is >= 0 and var end) { Arguments.AddRange(args[(end + 1)..]); args = args[..end]; }
@@ -189,6 +189,7 @@ public static unsafe class App
                     case "--model": o.Model = Value(); break;
                     case "--set": o.Overrides.AddRange(Value().Split(',')); break;
                     case "--test": o.Test = Headless = true; if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Filter = Value(); break;
+                    case "--check": o.Check = Headless = true; if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Shot = Value(); break;
                     case "--cook": o.Cook = Value(); Headless = true; break;
                     case "--remote": o.Remote = Headless = true; break;
                     case "--edit": o.Edit = true; break;
@@ -486,8 +487,8 @@ public static unsafe class App
         dt += undrawn;
         if (tool == null) World.Present(dt); // places the camera, so that labels and handles drawn next sit exactly on their objects
         Ui.Begin(Width, Height);
-        if (!options.Bare) World.RunDraw();
-        if (Editing) Editor.Studio.Frame(); else { if (!options.Bare) Subtitles.Draw(); if (ShowStats) Hud.Stats(); Sketch.Values(); Commands.Frame(); Terminal.Draw(); }
+        bool bare = options.Bare || Inspection.Alone; if (!bare) World.RunDraw();
+        if (Editing) Editor.Studio.Frame(); else { if (!bare) Subtitles.Draw(); if (ShowStats) Hud.Stats(); Sketch.Values(); Commands.Frame(); Terminal.Draw(); Inspection.Over?.Invoke(); }
         Ui.End();
         Ui.Flush();
         if (tool == null) World.Sync(); long ready = Stopwatch.GetTimestamp();
@@ -561,6 +562,7 @@ public static unsafe class App
     static int Offline()
     {
         float dt = options.Film != null ? 1f / options.Fps : Time.Step;
+        if (options.Check) return Inspection.Run(options.Shot, options.Shots.Count > 0 ? options.Shots.Min() : 3);
         if (options.Hear != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Hearing.Run(options.Hear, options.Seconds); }
         if (options.Film != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Film(dt); }
         if (options.Model != null && !options.Model.StartsWith('@')) return Exhibit.Save(options.Shot!) ? 0 : 1;
@@ -605,6 +607,8 @@ public static unsafe class App
             undrawn = skip ? undrawn + dt : 0;
         }
     }
+    /// <summary>Draw this moment again, with the interface, while time stands still.</summary>
+    internal static void Still() { Poll(0); Step(0, 0); }
     /// <summary>Write the last frame to a file.</summary>
     internal static bool Save(string path)
     {

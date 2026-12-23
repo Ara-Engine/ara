@@ -332,6 +332,7 @@ public static unsafe class Ui
         float baseline = MathF.Round(origin.Y + y * scale + (px * 1.25f + up - down) / 2);
         var c = (color ?? Theme.Text).Raw; var ink = color ?? Theme.Text; float drop = Math.Clamp(MathF.Round(px * .05f), 1, MathF.Max(1, MathF.Round(3 * scale))), halo = Math.Clamp(px * .2f, 2, MathF.Max(2, 9 * scale));
         var shade = ink.R + ink.G + ink.B > 1.2f ? (Theme.Shade with { A = Theme.Shade.A * ink.A }).Raw : default;
+        int first = layers[layer].Count;
         void Letter(in AraGlyph g, float at, float rise, int number)
         {
             float there = shown == float.MaxValue ? 1 : Maths.Clamp01((shown - number) / 3); if (g.w <= 0 || there <= 0) return;
@@ -351,10 +352,18 @@ public static unsafe class Ui
             pen += g.advance + spacing * scale;
         }
         foreach (var letter in letters) { var q = letter; Put(ref q); } // after every shade, so that none falls on the letter before it
+        if (Inspection.Reading is { } words && !sketching && !onCanvas && opacity * ink.A > .35f && letters.Count > 0 && clip.Z > clip.X && clip.W > clip.Y)
+            words.Add(new(text.ToString(), new(MathF.Max(start, clip.X), MathF.Max(baseline - up * .8f, clip.Y), MathF.Min(pen, clip.Z), MathF.Min(baseline + down * .5f, clip.W)), clip.X <= origin.X && clip.Z >= origin.X + Width * scale ? new(start, baseline - up * .8f, pen, baseline + down * .5f) : default, px, layer, first, layers[layer].Count));
         letters.Clear();
         return (pen - start) / scale;
     }
     static readonly List<AraQuad> letters = [];
+    /// <summary>Between these two moments of a layer something was drawn that hides this point, such as a window over a text.</summary>
+    internal static bool Covered(int layer, int from, int till, Vector2 at)
+    {
+        for (int i = from; i < till && i < layers[layer].Count; ++i) { var q = layers[layer][i]; if ((q.kind == 5 || q.kind == 0 && q.border == 0 && q.soft == 0 && q.color.W > .6f) && at.X >= q.rect.X && at.Y >= q.rect.Y && at.X <= q.rect.X + q.rect.Z && at.Y <= q.rect.Y + q.rect.W) return true; }
+        return false;
+    }
     static readonly HashSet<string> cuts = [];
     static readonly Dictionary<(uint font, int size, int width, float spacing), Dictionary<string, string>> cut = [];
     /// <summary>One line of text, centred vertically in a rectangle and cut with an ellipsis when it does not fit.</summary>
