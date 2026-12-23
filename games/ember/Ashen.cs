@@ -2,15 +2,15 @@
 static class Ashen
 {
     /// <summary>A figure turned to coal, with embers in its cracks that go out when it falls.</summary>
-    static Node Body(string model, string name, Vector3 at, float yaw, float life, float scale = 1, float heat = 1.6f)
+    static Node Body(string model, string name, Vector3 at, float yaw, float life, float scale = 1, float heat = 1.6f, float cracks = 0)
     {
-        var view = World.Model($"engine/models/{model}.glb", at, scale, Maths.Yaw(yaw)); view.Node.Name = name; foreach (var m in view.Model!.Materials) view.Dress(m.Name, Burnt(m)); view.Glow = new(heat, heat, heat); view.Node.Add<Embers>(e => e.Heat = heat); view.Node.Add<Health>(h => { h.Team = 2; h.Max = life; }); return view.Node;
+        var view = World.Model($"engine/models/{model}.glb", at, scale, Maths.Yaw(yaw)); view.Node.Name = name; foreach (var m in view.Model!.Materials) view.Dress(m.Name, Burnt(m, cracks)); view.Glow = new(heat, heat, heat); view.Node.Add<Embers>(e => e.Heat = heat); view.Node.Add<Health>(h => { h.Team = 2; h.Max = life; }); return view.Node;
     }
     static readonly Dictionary<Material, Material> burnt = [];
-    static Material Burnt(Material m) { if (burnt.TryGetValue(m, out var b)) return b; b = m.Copy(); b.Surface = "Ash"; b.Weathering = .2f; b.Glow = new(1, .3f, .05f); b.GlowPower = 1; return burnt[m] = b; }
+    static Material Burnt(Material m, float cracks) { if (burnt.TryGetValue(m, out var b)) return b; b = m.Copy(); b.Surface = "Ash"; b.Weathering = .2f; b.Glow = new(1, .3f, .05f); b.GlowPower = 1; b[0] = new(cracks, 0, 0, 0); return burnt[m] = b; }
 
     /// <summary>Sword or axe, sometimes a shield. They hunt together, wait for their turn and block. Those with nothing to do sit by the cold hearths, or walk the round they always walked.</summary>
-    public static Mind Husk(Vector3 at, float yaw, string band, bool shield = false, bool axe = false, bool torch = false, params Vector3[] round)
+    public static Mind Husk(Vector3 at, float yaw, string band, bool shield = false, bool axe = false, params Vector3[] round)
     {
         var n = Body("raider", "Husk", at, yaw, 70); n.Add<Fighter>(f => { f.Weapon = axe ? Arms.Axe(.85f, .2f) : Arms.Sword(.86f); if (shield) f.Shield = Arms.Shield("#2a2320", true); f.Strength = .7f; f.Skin = Stuff.Soft; f.Light = [new("slash", 18), new("backslash", 18), new("chop", 26, 1.5f)]; f.Heavy = [new("cleave", 36, 2) { Often = .4f, Rest = 5 }]; });
         return n.Add<Mind>(m =>
@@ -45,8 +45,8 @@ static class Ashen
     }
     /// <summary>Before anything else: who is cold sits there like a figure of coal.</summary>
     static void Sleep(Mind m) { var heat = m.Get<Embers>()!; m.When(_ => heat.Cold).Do("lie cold", x => x.Settle("sit")); }
-    public static Node Burning(Vector3 at, float yaw) => Body("knight", "Abbot", at, yaw, 1150, 1.5f, 2.2f);
-    public static Attack Leap => new("leap", 50, 3) { Quake = 2.6f, Sure = true, Range = new(4.2f, 8), Rest = 9, Often = 2 };
+    public static Node Burning(Vector3 at, float yaw) => Body("knight", "Abbot", at, yaw, 1000, 1.7f, 2.6f, 4);
+    public static Attack Leap => new("leap", 42, 3) { Quake = 2.6f, Sure = true, Range = new(4.2f, 8), Rest = 9, Often = 2 };
 }
 
 /// <summary>The heat in somebody burnt: it flares when they are hit and goes out when they fall. Then they turn to ash.</summary>

@@ -13,7 +13,7 @@ sealed class Brazier : Component
     public bool Lit
     {
         get => lit;
-        set { if (lit == value) return; lit = value; if (!value) { fire?.Destroy(); fire = null; return; } fire = Fx.Fire(new(0, 1.1f, 0), 1.15f * Size, light: false, parent: Node); fire.Spawn("Glow", new(0, .75f, 0)).Add<Flicker>(f => { f.Color = new(1, .5f, .2f); f.Power = 150 * Size * Size; f.Range = 15 * Size; f.Size = .3f * Size; f.Shadows = Size > 1; }); }
+        set { if (lit == value) return; lit = value; if (!value) { fire?.Destroy(); fire = null; return; } fire = Fx.Fire(new(0, 1.1f, 0), 1.15f * Size, light: false, parent: Node); fire.Spawn("Glow", new(0, .75f, 0)).Add<Flicker>(f => { f.Color = new(1, .56f, .27f); f.Power = 150 * MathF.Pow(Size, 1.1f); f.Range = 15 * Size; f.Size = .3f * Size; f.Shadows = Size > 1; }); }
     }
     public override void Start() { if (Size == 1) Node.Add<MeshView>(v => v.Mesh = Bowl); Node.Add<Body>(b => { b.Kind = BodyKind.Static; b.Shapes.Add(Shape.Cylinder(.45f * Size, 1.3f).At(Vector3.UnitY * .65f)); }); }
     /// <summary>With a burst of sparks and a ring of light, as the player sees it happen.</summary>

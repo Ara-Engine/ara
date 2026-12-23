@@ -24,7 +24,7 @@ sealed class Quest : Component
     /// <summary>Wake up at a fire, with everyone still in the way who stands above it. 0 is the beginning of the road.</summary>
     public void Begin(int lit)
     {
-        Phase = Phase.Playing; Lit = lit; Since = 0; Time.Scale = 1; foreach (var (_, m) in Foes) if (m.Alive) m.Node.Destroy(); Foes.Clear(); foreach (var c in (Component?[])[Hero, Bran, Abbot]) if (c is { Alive: true }) c.Node.Destroy(); gate?.Destroy(); gate = null; foreach (var f in Fires) f.Lit = f.Index <= lit; Hud.Clear();
+        Phase = Phase.Playing; Lit = lit; Since = 0; Time.Scale = 1; foreach (var (_, m) in Foes) if (m.Alive) m.Node.Destroy(); Foes.Clear(); foreach (var c in (Component?[])[Hero, Bran, Abbot]) if (c is { Alive: true }) c.Node.Destroy(); Open(); foreach (var f in Fires) f.Lit = f.Index <= lit; Hud.Clear();
         var (at, yaw) = lit == 0 ? (Abbey.On(Abbey.Start.X, Abbey.Start.Z), -18f) : (places[lit - 1].wake, places[lit - 1].yaw); Hero = Knight.Make(at + Vector3.UnitY * .05f, yaw); World.Ready(Hero);
         Bran = lit == 0 ? Bran.Make(new(-6.1f, Abbey.Court, -52.2f), 110, Hero, false) : Bran.Make(at + new Vector3(-1.6f, .05f, -1.4f), yaw, Hero, true); People(); Abbot = Abbot.Make(Abbey.Altar with { Y = Abbey.Nave, Z = 98 }, 0, Hero); World.Ready(Abbot); if (lit < 4) Shut(); Play("calm");
     }
@@ -32,9 +32,9 @@ sealed class Quest : Component
     {
         const float c = Abbey.Court, g = Abbey.Garth; void Add(int stage, Func<Mind> make) { if (stage < Lit) return; var m = make(); World.Ready(m); m.Get<Embers>()!.Cold = stage > Lit; Foes.Add((stage, m)); m.Life.Died += d => { if (d.From == Hero.Node) Hud.Hit(true); World.After(1, () => Bran.Cheer(), Node); }; }
         Vector3 P(float x, float y, float z) => new(x, y + .05f, z); var road = Abbey.On(-10, -93);
-        Add(0, () => Ashen.Husk(road, 200, "road")); Add(0, () => Ashen.Husk(P(1.5f, c, -63.5f), 180, "gate", torch: true)); Add(0, () => Ashen.Husk(P(-1.8f, c, -60.5f), 160, "gate", shield: true));
-        Add(1, () => Ashen.Husk(P(-12, c, -47), 90, "court", true, false, true, P(-14, c, -47), P(2, c, -48), P(12, c, -40), P(9, c, -24), P(-2, c, -23), P(-3, c, -38))); Add(1, () => Ashen.Husk(P(-12, c, -34), 40, "court", axe: true)); Add(1, () => Ashen.Husk(P(-14, c, -31), 140, "court")); Add(1, () => Ashen.Archer(P(19, c + 3.25f, -41), 250, "court")); Add(1, () => Ashen.Archer(P(19, c + 3.25f, -30), 230, "court")); Add(1, () => Ashen.Husk(P(1.4f, g, -7.4f), 180, "stair", shield: true));
-        Add(2, () => Ashen.Brute(P(2, g, 12), 200, "garth")); Add(2, () => Ashen.Husk(P(-15.4f, g, 9), 0, "garth", false, true, false, P(-15.4f, g, 0), P(-15.4f, g, 20))); Add(2, () => Ashen.Husk(P(8, g, 24.4f), 270, "garth", shield: true));
+        Add(0, () => Ashen.Husk(road, 200, "road")); Add(0, () => Ashen.Husk(P(1.5f, c, -63.5f), 180, "gate")); Add(0, () => Ashen.Husk(P(-1.8f, c, -60.5f), 160, "gate", shield: true));
+        Add(1, () => Ashen.Husk(P(-12, c, -47), 90, "court", true, false, P(-14, c, -47), P(2, c, -48), P(12, c, -40), P(9, c, -24), P(-2, c, -23), P(-3, c, -38))); Add(1, () => Ashen.Husk(P(-12, c, -34), 40, "court", axe: true)); Add(1, () => Ashen.Husk(P(-14, c, -31), 140, "court")); Add(1, () => Ashen.Archer(P(19, c + 3.25f, -41), 250, "court")); Add(1, () => Ashen.Archer(P(19, c + 3.25f, -30), 230, "court")); Add(1, () => Ashen.Husk(P(1.4f, g, -7.4f), 180, "stair", shield: true));
+        Add(2, () => Ashen.Brute(P(2, g, 12), 200, "garth")); Add(2, () => Ashen.Husk(P(-15.4f, g, 9), 0, "garth", false, true, P(-15.4f, g, 0), P(-15.4f, g, 20))); Add(2, () => Ashen.Husk(P(8, g, 24.4f), 270, "garth", shield: true));
         Add(3, () => Ashen.Husk(P(-.8f, 13, 44), 180, "bridge", true)); Add(3, () => Ashen.Husk(P(.9f, 13.4f, 47), 180, "bridge", axe: true)); Add(3, () => Ashen.Archer(P(-5, 14, 65.5f), 180, "bridge")); Add(3, () => Ashen.Archer(P(5, 14, 66.5f), 180, "bridge"));
     }
     public void Light(Brazier fire)

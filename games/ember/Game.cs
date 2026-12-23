@@ -16,6 +16,7 @@ static class Climb
         return q;
     }
     /// <summary>Moments for pictures: ara shot . a.png --do Climb.Last</summary>
-    static void Last() { var q = Quest.Now!; q.Begin(4); q.Hero.Node.Teleport(new(0, Abbey.Nave + .1f, 86)); }
+    static void Last() { var q = Quest.Now!; q.Begin(4); q.Hero.Node.Teleport(new(0, Abbey.Nave + .1f, 86)); if (App.Arguments.Contains("auto")) Autoplay.On(q); }
+    static void Rage() { Last(); World.After(1.5f, () => { var a = Quest.Now!.Abbot; a.Life.Take(new(420, a.Position + Vector3.UnitY)); }); }
     static void Won() { Last(); World.After(1, () => Quest.Now!.Light(Quest.Now.Fires[4])); }
 }

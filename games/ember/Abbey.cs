@@ -10,7 +10,7 @@ static class Abbey
     public static void Make()
     {
         Sky(); land = World.Terrain(2048, 2048, Height, Ground());
-        land.PaintPath(road, 3.2f, new Color(1, 0, 0), .5f); Cliffs(); Gatehouse(); LowerCourt(); Cloister(); Bridge(); Forecourt(); Church(); Drifts(); Trees();
+        land.PaintPath(road, 3.2f, new Color(1, 0, 0), .5f); Cliffs(); Gatehouse(); LowerCourt(); Cloister(); Bridge(); Forecourt(); Church(); Drifts(); Things(); Trees();
     }
     static Material Ground() { var m = Surfaces.Terrain(rock: .3f, stone: "#77706b", stoneScan: Scan.Cliff, snowScan: Scan.Snow); m.Surface = "Mountain"; return m; }
     static void Sky()
@@ -110,6 +110,15 @@ static class Abbey
         Against(21, -57.9f, 11.2f, -57.9f, c - .1f, 1, 2.8f); Against(-10.8f, -57.9f, -21, -57.9f, c - .1f, .7f, 2); Against(-7.4f, -42.4f, -12.6f, -42.4f, c, .7f); Against(-15.2f, -42.4f, -18, -42.4f, c, .5f); Against(-7.4f, -26.5f, -7.4f, -29, c, .5f, 1.2f); Against(-17.8f, -41.5f, -15.3f, -41.5f, c, .4f, 1); Against(-6.5f, -41.6f, -6.5f, -32.4f, c, .5f, 1.3f); Against(-17.8f, -25.5f, -7, -25.5f, c, .7f, 1.8f);
         Against(-3.2f, 27.2f, -19, 27.2f, g, .35f, 1.1f); Against(19, 27.2f, 3.2f, 27.2f, g, .6f, 1.7f); Against(18.8f, -8, 18.8f, 27, g, .8f, 2.3f); Against(3.2f, -8.3f, 18.6f, -8.3f, g, .6f); Against(-18.6f, -8.3f, -3.2f, -8.3f, g, .45f); Against(-11.3f, 20.6f, -11.3f, 10.8f, g, .4f, 1.3f); Against(-11.3f, 7.8f, -11.3f, -1.6f, g, .35f, 1.2f); Against(11, 20.8f, 1.8f, 20.8f, g, .4f, 1.3f); Against(-1.8f, 20.8f, -11, 20.8f, g, .35f, 1.2f);
         Against(10.4f, 72, 10.4f, 115, n, .7f, 2); Against(-10.4f, 115, -10.4f, 72, n, .5f, 1.6f); Against(10.4f, 115.2f, -10.4f, 115.2f, n, .4f, 1.2f); Against(10.6f, 69.9f, 3, 69.9f, n - 1, .6f, 1.6f); m.Make("Drifts");
+    }
+    /// <summary>What somebody left behind: saints by the way, a fallen trunk, crates by the stair to the wall.</summary>
+    static void Things()
+    {
+        const string saint = "gothic_statue", trunk = "dead_tree_trunk_02", crate = "wooden_crate_01";
+        void Plinth(Vector3 at, float yaw) { var m = new Mason((uint)(200 + at.X)) { Casts = true }.Move(at, yaw); m.Block(new(0, .15f, 0), new(1.1f, .4f, 1.1f)); m.Block(new(0, .62f, 0), new(.8f, .56f, .8f)); m.Block(new(0, .95f, 0), new(.98f, .14f, .98f)); m.Solid(new(0, .5f, 0), new(1, 1, 1), false); m.Make("Plinth"); Rock(saint, at + Vector3.UnitY * 1.01f, yaw, 1.2f).Tint = new(1.9f, 1.95f, 2); }
+        Plinth(On(-9.4f, -117), 60); Plinth(new(-18.2f, Court, -19.2f), 135); Plinth(new(-17.6f, Garth, 26), 150); Plinth(new(17.6f, Garth, 26), 210); Plinth(new(-8.8f, Nave, 112), 150); Plinth(new(8.8f, Nave, 112), 210);
+        Rock(trunk, On(-1.2f, -114.5f), 20, 1); Rock(trunk, On(-13.5f, -82), 130, 1);
+        foreach (var (x, y, z, yaw) in ((float, float, float, float)[])[(16.2f, Court, -20, 12), (16.4f, Court, -21.3f, 40), (16.25f, Court + .62f, -20.6f, 70), (-5, Court, -40.4f, 20), (18, Garth, -6.6f, 65)]) Rock(crate, new(x, y + .02f, z), yaw, 1);
     }
     static void Well(Vector3 at)
     {

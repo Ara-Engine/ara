@@ -12,7 +12,7 @@ sealed class Interface : Component
     static void Letters(string text, float x, float y, float size, Color color, float gap, Align align = Align.Left) { Ui.Shadow(new(x - 40, y - 10, 700, size + 30), Coal.Fade(.35f), 90); Ui.Text(text, x, y, size, color, align, Font.Display, gap); }
     void Title()
     {
-        Ui.Shade(new(0, 0, 980, 1080), Coal.Fade(.72f), Coal.Fade(0)); float x = 150; Letters("EMBER", x - 6, 250, 210, Bone, 34); Ui.Box(new(x, 492, 420, 2), Fire); Ui.Text("The abbey's fire has gone out. You carry the last of it.", x, 516, 29, Dim);
+        Ui.Shade(new(0, 0, 980, 1080), Coal.Fade(.72f), Coal.Fade(0)); float x = 150; Letters("EMBER", x - 6, 250, 210, Bone, 34); Ui.Box(new(x, 492, 420, 2), Fire); Ui.Text("The abbey's fire has gone out. You carry the last of it.", x, 516, 29, Bone.Fade(.88f));
         var r = new Rect(x, 610, 420, 420); if (quest.Saved.Lit > 0 && Ui.Button(r.CutTop(62, gap: 14), "Continue", strong: true, icon: "flame")) Go(quest.Saved.Lit); if (Ui.Button(r.CutTop(62, gap: 14), quest.Saved.Lit > 0 ? "Begin again" : "Begin", strong: quest.Saved.Lit == 0, icon: "swords")) { quest.Saved = new() { Best = quest.Saved.Best }; Go(0); }
         if (Ui.Button(r.CutTop(54, gap: 14), "Settings", icon: "settings")) settings = !settings; if (Ui.Button(r.CutTop(54), "Quit", icon: "log-out")) App.Quit(); if (quest.Saved.Best > 0) Ui.Text($"Best time {Clock(quest.Saved.Best)}", x, 1010, 23, Dim);
         if (settings) { var s = new Rect(Ui.Width - 760, 190, 640, 700); Ui.Glass(s, "#0d0a08d8", 4); Settings.Draw(s.Shrink(38)); }
