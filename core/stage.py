@@ -942,7 +942,7 @@ def table(names, folder):
     return "\n".join(code)+"\n"
 
 
-def publish(target, data):
+def write(target, data):
     """Write only real changes. Compiled shaders are rebuilt when a source is newer."""
     if not target.exists() or target.read_bytes() != data:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -951,8 +951,27 @@ def publish(target, data):
     return 0
 
 
+def forget(shaders, compiled, sources):
+    """What an older version staged or compiled would otherwise stay for ever, and be shipped."""
+    for p in shaders.rglob("*"):
+        if p.is_file() and p not in sources:
+            p.unlink()
+    stems, surfaces = {p.stem for p in sources}, {p.stem for p in sources if p.parent.name == "surfaces"}
+    for p in compiled.glob("*.*"):
+        name, _, surface = p.name.partition(".")[0].partition("-")
+        while name not in stems and "_" in name:
+            name = name.rpartition("_")[0]  # the rest are switches it was compiled with
+        if name not in stems or surface and surface not in surfaces:
+            p.unlink()
+
+
 def run(sdk, engine):
     source, target = sdk/"shaders", engine/"shaders"
+    sources = set()
+
+    def publish(at, data):
+        sources.add(at)
+        return write(at, data)
     changed = 0
     for p in source.rglob("*"):
         if p.is_file() and p.suffix in (".hlsl", ".hlsli", ".h"):
@@ -967,6 +986,7 @@ def run(sdk, engine):
     for n in names:
         changed += publish(target/"surfaces"/f"{n}.hlsl", functions((here/f"shaders/surfaces/{n}.hlsl").read_text()).encode())
     changed += publish(target/"araGame.hlsli", table(names, "surfaces").encode())
+    forget(target, engine/"spirv", sources)
     for name in ("libdxcompiler.so", "dxcompiler.dll"):
         if (sdk/name).exists() and not (engine/name).exists():
             shutil.copy2(sdk/name, engine/name)
