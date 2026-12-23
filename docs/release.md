@@ -12,7 +12,7 @@ You need a 64-bit PC with a graphics card that speaks Vulkan 1.3, and the .NET 1
 
 ## First steps
 
-Press **New game** in the Hub, choose one of the twelve examples or describe your game, and open the editor or hand it to your coding agent. On the command line: `ara new MyGame --from wilds`, `cd MyGame`, `ara edit`.
+Press **New game** in the Hub, choose one of the examples or describe your game, and open the editor or hand it to your coding agent. On the command line: `ara new MyGame --from wilds`, `cd MyGame`, `ara edit`.
 
 ## What it does not do
 

@@ -110,6 +110,10 @@ def prove(engine_file):
         if said.returncode:
             sys.exit(f"{engine_file.name} does not pass the tests:\n" + "\n".join(l for l in said.stdout.splitlines() if not l.startswith("  ok "))[-4000:])
         print(f"{engine_file.name}: {said.stdout.splitlines()[-1]}")
+        with tempfile.TemporaryDirectory() as alone:  # the installer puts a copy of the tool where no engine is, so that "ara" works everywhere
+            said = subprocess.run([shutil.copy(tool, alone), "engine"], timeout=60, **about)
+            if said.returncode:
+                sys.exit(f"{tool.name} without an engine around it does not list the engines:\n{said.stdout[-2000:]}")
 
 
 def setup(hub_file, engine_file):
