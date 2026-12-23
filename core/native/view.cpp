@@ -1058,6 +1058,7 @@ ARA void ara_camera(const AraCamera* v) {
     lens.cut=cut;
     place_camera();
 }
+// The picture shakes by less than a pixel for smooth edges. What is drawn over it must not shake along.
 ARA void ara_project(int count,const vec3* world,vec3* screen) {
     auto matrix=camera.GetViewProjection();
     auto flat=camera.GetView();
@@ -1066,11 +1067,11 @@ ARA void ara_project(int count,const vec3* world,vec3* screen) {
         auto c=XMVector4Transform(p,matrix);
         float w=XMVectorGetW(c),depth=XMVectorGetZ(XMVector4Transform(p,flat));
         float d=std::abs(w)>1e-6f?1/w:0;
-        screen[i]={frame.left+(XMVectorGetX(c)*d*.5f+.5f)*frame_width(),frame.top+(.5f-XMVectorGetY(c)*d*.5f)*frame_height(),depth};
+        screen[i]={frame.left+((XMVectorGetX(c)*d-camera.jitter.x)*.5f+.5f)*frame_width(),frame.top+(.5f-(XMVectorGetY(c)*d-camera.jitter.y)*.5f)*frame_height(),depth};
     }
 }
 ARA void ara_unproject(vec2 pixel,vec3* origin,vec3* direction) {
-    float x=(pixel.x-frame.left)/frame_width()*2-1,y=1-(pixel.y-frame.top)/frame_height()*2;
+    float x=(pixel.x-frame.left)/frame_width()*2-1+camera.jitter.x,y=1-(pixel.y-frame.top)/frame_height()*2+camera.jitter.y;
     auto inverse=camera.GetInvViewProjection();
     auto a=XMVector3TransformCoord(XMVectorSet(x,y,1,1),inverse),b=XMVector3TransformCoord(XMVectorSet(x,y,.0001f,1),inverse);
     XMFLOAT3 o,d;

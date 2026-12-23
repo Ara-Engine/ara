@@ -580,7 +580,7 @@ public static unsafe class App
     static int RunTests()
     {
         var tests = game.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-            .Where(m => m.GetCustomAttribute<TestAttribute>() != null && (options.Filter == null || (m.DeclaringType!.Name + "." + m.Name).Contains(options.Filter, StringComparison.OrdinalIgnoreCase)))
+            .Where(m => m.GetCustomAttribute<TestAttribute>() != null && (options.Filter == null || options.Filter.Split(',').Any(f => (m.DeclaringType!.Name + "." + m.Name).Contains(f, StringComparison.OrdinalIgnoreCase))))
             .OrderBy(m => m.DeclaringType!.Name + m.Name, StringComparer.Ordinal).ToList();
         int failed = 0;
         foreach (var test in tests)

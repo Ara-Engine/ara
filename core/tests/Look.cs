@@ -7,7 +7,7 @@ static class LookTests
     [Test] static void AZoneBlendsInAndTheHigherOneWins()
     {
         World.Picture.AutoExposure = false; World.Sun(150, 40); World.Ground(100, Surfaces.Concrete()); var eye = World.Camera(new(0, 2, 0), new(0, 1, 5)).Node; void Go(float x) { eye.Position = new(x, 2, 0); }
-        var plain = Seen(); var red = World.Spawn<LookZone>(new(30, 0, 0), z => { z.Size = new(10, 10, 10); z.Blend = 10; z.Tint = new(1, .2f, .2f); z.Exposure = .5f; });
+        Seen(); var plain = Seen(); var red = World.Spawn<LookZone>(new(30, 0, 0), z => { z.Size = new(10, 10, 10); z.Blend = 10; z.Tint = new(1, .2f, .2f); z.Exposure = .5f; });
         var outside = Seen(); Go(20); var edge = Seen(); float half = red.Share; Go(30); var inside = Seen();
         World.Spawn<LookZone>(new(30, 0, 0), z => { z.Size = new(4, 10, 4); z.Round = true; z.Priority = 1; z.Exposure = 1; z.Tint = Color.White; }); var over = Seen();
         Check.That((plain - outside).Length() < 1.5f, $"Far from the zone nothing may change: {plain} and {outside}"); Check.That(half is > .4f and < .6f && red.Share == 1, $"Half way in it is {half:0.00}");

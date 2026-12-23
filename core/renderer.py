@@ -254,6 +254,12 @@ def light_ray_scene(text):
     return replace(text, "instance.bottom_level = &mesh.BLASes[object.lod];", "instance.bottom_level = &mesh.BLASes[0];", where)
 
 
+def no_ghosts(text):
+    """The list of what rays can hit is only written while there is anything. In a world that was just emptied they would go on through the structures of its last things,
+    whose memory is free by then, and the graphics card hangs. So an empty world gets an empty list."""
+    return replace(text, "if (instanceArraySize > 0 && IsAccelerationStructureUpdateRequested()", "if ((instanceArraySize > 0 || TLAS.IsValid()) && IsAccelerationStructureUpdateRequested()", "wiScene.cpp")
+
+
 def steady_rays(text):
     """Figures bend, so what rays see of each has to follow its pose. A crowd would pay for that in every frame and nobody could tell in bounced light:
     32 meshes a frame take turns, which is all of them in most games."""
@@ -748,7 +754,7 @@ def true_sea(text):
 """, "wiOcean")
 
 
-patches = {"wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::")), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: own_pass_order(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_rain_particles(text))))))}
+patches = {"wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::")), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: own_pass_order(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_ghosts(no_rain_particles(text)))))))}
 
 
 def run(sdk, out):
