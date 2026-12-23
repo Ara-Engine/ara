@@ -43,13 +43,38 @@ cd MyGame
 
 On Windows it is `ara.cmd`. **[core/GUIDE.md](core/GUIDE.md) explains everything in one read.** [core/API.md](core/API.md) lists every type and method, to search.
 
-**With an AI agent.** Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with the tools of `ara mcp`. With them it plays a game without a window, looks around in it, reads and changes values while it runs, searches models by their looks, and gets pictures back in seconds: 4 to 11 for a picture of the examples, build included. In one test an agent made a complete small game from one sentence in 16 minutes.
+## With an AI agent
+
+Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with the tools of `ara mcp`. The loop is short. A change in code is on a picture 4 to 11 seconds later, build included, and values tried in a running game show at once. In one test an agent made a complete small game from one sentence in 16 minutes.
+
+| It wants to | It uses |
+|---|---|
+| see | `shot` from any place at any second with any input, nine moments on one picture, one thing from its best side |
+| play | `play` and `step`: a game that stands still between its moves, with every value to read and change |
+| hear | `hear`: a picture of the sound, how loud each group is, what was played when and how far away |
+| find mistakes | `check`: things in the air, in the ground or twice in one place, surfaces that flicker, missing files, texts that are cut or lie on each other, with a picture of each |
+| know what the player saw | `--replay last`: every game keeps what the player did and plays it again to the tick. "It broke just now" is enough of a report |
+| find models | `models`: 670 free ones by words, with their pictures, and people and animals that already move |
+
+![ara check shows each mistake it found](docs/pictures/check.jpg)
+
+## What is in it
+
+- **Places.** Lands with erosion, rivers, lakes, an ocean, roads, forests and meadows up to the horizon, weather that wets and snows things in, day and night, scanned surfaces, and thirty materials that need no textures.
+- **Light.** Bounced light without baking, soft shadows, reflections, volumetric fog and clouds, rays on cards that have them, a look for each place.
+- **People and animals.** Figures of many trades with a shared set of movements, movement graphs, feet on the ground, hands on things, faces that speak, capes and tails that swing, ragdolls that get up again.
+- **Play.** First and third person, cars, boats, planes, gliders, riding, guns and explosions, walls that break where they are hit and buildings that fall, dents, cloth, water that carries.
+- **Sound.** Steps, knocks, engines, rain and wind come from what things are made of. Walls muffle, rooms echo, groups duck each other, music has layers.
+- **Stories.** Conversations with conditions and choices in plain text files, films with a timeline, videos, subtitles, interface texts in 21 languages, with their own scripts and from right to left.
+- **2D.** Pixel art from Aseprite and Tiled, tile maps with rules, soft light with shadows, water, particles, platform movement that forgives.
+- **Together.** Up to eight players over a network. Each machine moves what is its own, the others see it smoothly, and the same game plays alone. Vehicles, health, shots and broken walls are shared already.
+- **For players.** Settings, moved keys, gamepads, a pause menu, saves, a console, mods.
 
 ## The editor
 
 ![The film panel of the editor](docs/pictures/editor.jpg)
 
-Everything built in code can be looked at, moved and changed, everything built here can be saved as a scene. There are panels for assets, a library of free models, materials, terrain and tile map painting, films with a timeline, movements as a graph, weather, the look of the picture, a profiler and a console. New C# code comes in while it stays open.
+Everything built in code can be looked at, moved and changed, everything built here can be saved as a scene. There are panels for assets, a library of free models, materials, terrain and tile map painting, films with a timeline, movements as a graph, weather, the look of the picture, a profiler, a console and a list of what looks wrong. A scene can stand in another as often as you like, and each copy keeps only what differs. New C# code comes in while it stays open.
 
 ## How it is built
 
@@ -58,14 +83,14 @@ core/Ara/         the engine that games use, in C#: world, components, players, 
 core/native/      a thin C++ layer over the renderer, physics, sound and text. api.h is the whole border
 core/shaders/     surfaces, sky, rain, interface. core/stage.py and core/renderer.py patch the renderer
 core/models/      people and animals that move; core/sounds/, core/effects/, core/fonts/
-core/tests/       about 140 checks of what games rely on:  ./ara test core/tests
+core/tests/       about 150 checks of what games rely on:  ./ara test core/tests
 core/cli/         the ara command and the tools for agents; core/hub/ is the Hub, itself made with Ara
 games/            the examples
 ```
 
 - **The game is a normal .NET 10 program.** The engine is a library it calls. There is no plugin, no special build and no engine loop to fight.
 - **Fixed ticks.** Game logic runs 60 times a second, pictures are blended between ticks. The same input gives the same game, so tests can play it at once.
-- **One way to look at everything.** `--shot`, `--film`, `--input`, `--at`, `--eye`, `--set`, `--stats`, `--buffer` work for every game, with no window and no display.
+- **One way to look at everything.** `--shot`, `--film`, `--input`, `--at`, `--eye`, `--set`, `--stats`, `--replay` work for every game, with no window and no display.
 - **Everything looks right without tuning.** Bounced light, sky light, reflections, contact shadows, rain that wets surfaces and dust with the colour of the soil come from what things are made of.
 - **Rendering** is [Wicked Engine](https://github.com/turanszkij/WickedEngine) 0.72 on Vulkan with fixes and additions in about seventy of its files, physics is Jolt. `core/GUIDE.md` says how to add your own surfaces.
 
