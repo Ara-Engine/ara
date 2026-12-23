@@ -18,7 +18,7 @@ struct PoolInfo {
     vec4 color;
     vec3 loss; float glow;
 };
-constexpr int most_solids=64,most_drains=16,turns=22;
+constexpr int most_drains=16,turns=22;
 struct Step {std::vector<AraBlocker> solids;std::vector<vec4> drains;};
 struct Pool {
     AraPool set{};
@@ -51,11 +51,11 @@ static void load_shaders() { // when a game has its first liquid
     load(ShaderStage::CS,smooth,"araWetCS.cso",{"SMOOTH"});load(ShaderStage::CS,shade,"araWetCS.cso",{"SHADE"});load(ShaderStage::CS,put,"araWetCS.cso",{"PUT"});
     load(ShaderStage::VS,drop_vs,"araDropVS.cso");load(ShaderStage::PS,front_ps,"araDropPS.cso");load(ShaderStage::PS,wide_ps,"araDropPS.cso",{"WIDE"});
 }
-bool fluids_pending() {return wi::jobsystem::IsBusy(loading);}
-bool cook_fluids() {load_shaders();wi::jobsystem::Wait(loading);return pipelines();}
-void clear_fluids() {wi::jobsystem::Wait(loading);pools.clear();}
+bool fluids_pending() {return wi::jobsystem::IsBusy(loading) || gases_pending();}
+bool cook_fluids() {load_shaders();wi::jobsystem::Wait(loading);return cook_gases() && pipelines();}
+void clear_fluids() {wi::jobsystem::Wait(loading);pools.clear();clear_gases();}
 
-static GPUBuffer buffer(const char* name,uint64_t count,uint32_t stride,bool raw=false,ResourceMiscFlag more=ResourceMiscFlag::NONE,Usage usage=Usage::DEFAULT) {
+GPUBuffer buffer(const char* name,uint64_t count,uint32_t stride,bool raw,ResourceMiscFlag more,Usage usage) {
     GPUBufferDesc d;
     d.usage=usage;
     d.size=count*stride;
@@ -69,10 +69,10 @@ static GPUBuffer buffer(const char* name,uint64_t count,uint32_t stride,bool raw
     GetDevice()->SetName(&b,name);
     return b;
 }
-static gpu::Texture grid(const char* name,const AraPool& p,Format format,const void* data=nullptr) {
+gpu::Texture grid(const char* name,int nx,int ny,int nz,Format format,const void* data) {
     TextureDesc d;
     d.type=TextureDesc::Type::TEXTURE_3D;
-    d.width=uint32_t(p.nx);d.height=uint32_t(p.ny);d.depth=uint32_t(p.nz);
+    d.width=uint32_t(nx);d.height=uint32_t(ny);d.depth=uint32_t(nz);
     d.format=format;
     d.bind_flags=BindFlag::SHADER_RESOURCE|(data?BindFlag::NONE:BindFlag::UNORDERED_ACCESS);
     d.layout=ResourceState::SHADER_RESOURCE_COMPUTE;
@@ -82,6 +82,12 @@ static gpu::Texture grid(const char* name,const AraPool& p,Format format,const v
     if (data) GetDevice()->CreateTexture(&d,&init,&t); else GetDevice()->CreateTextureZeroed(&d,&t);
     GetDevice()->SetName(&t,name);
     return t;
+}
+
+void into_cells(AraBlocker& b,vec3 origin,float cell) {
+    auto in=[&](vec3 v) {return vec3{v.x/cell,v.y/cell,v.z/cell};};
+    b.at=in({b.at.x-origin.x,b.at.y-origin.y,b.at.z-origin.z});
+    b.half=in(b.half);b.radius/=cell;b.speed=in(b.speed);b.push/=cell;
 }
 
 static Pool* find(uint32_t id) {auto it=pools.find(id);return it==pools.end()?nullptr:it->second.get();}
@@ -116,12 +122,12 @@ ARA uint32_t ara_pool_create(const AraPool* set) {
     p->counts=buffer("ara_pool.counts",4,4,true,ResourceMiscFlag::INDIRECT_ARGS);
     p->columns=buffer("ara_pool.columns",uint64_t(s.nx)*uint64_t(s.nz),sizeof(vec4));
     for (auto& b:p->back) b=buffer("ara_pool.back",uint64_t(s.nx)*uint64_t(s.nz),sizeof(vec4),false,ResourceMiscFlag::NONE,Usage::READBACK);
-    p->before=grid("ara_pool.before",s,Format::R16G16B16A16_FLOAT);
-    p->wall=grid("ara_pool.wall",s,Format::R16G16B16A16_FLOAT);
-    p->flow=grid("ara_pool.flow",s,Format::R16G16B16A16_FLOAT);
-    p->open=grid("ara_pool.open",s,Format::R8G8B8A8_UNORM);
-    p->rest=grid("ara_pool.rest",s,Format::R32_FLOAT);
-    p->pressure=grid("ara_pool.pressure",s,Format::R32_FLOAT);
+    p->before=grid("ara_pool.before",s.nx,s.ny,s.nz,Format::R16G16B16A16_FLOAT);
+    p->wall=grid("ara_pool.wall",s.nx,s.ny,s.nz,Format::R16G16B16A16_FLOAT);
+    p->flow=grid("ara_pool.flow",s.nx,s.ny,s.nz,Format::R16G16B16A16_FLOAT);
+    p->open=grid("ara_pool.open",s.nx,s.ny,s.nz,Format::R8G8B8A8_UNORM);
+    p->rest=grid("ara_pool.rest",s.nx,s.ny,s.nz,Format::R32_FLOAT);
+    p->pressure=grid("ara_pool.pressure",s.nx,s.ny,s.nz,Format::R32_FLOAT);
     p->away.assign(cells,255);
     p->look=true;
     pools[++names]=std::move(p);
@@ -141,11 +147,7 @@ ARA void ara_pool_step(uint32_t id,const AraBlocker* solids,int count,const vec4
     Step s;
     s.solids.assign(solids,solids+std::min(count,most_solids));
     s.drains.assign(drains,drains+std::min(holes,most_drains));
-    for (auto& b:s.solids) {
-        auto in=[&](vec3 v) {return vec3{v.x/p->set.cell,v.y/p->set.cell,v.z/p->set.cell};};
-        b.at=in({b.at.x-p->set.origin.x,b.at.y-p->set.origin.y,b.at.z-p->set.origin.z});
-        b.half=in(b.half);b.radius/=p->set.cell;b.speed=in(b.speed);b.push/=p->set.cell;
-    }
+    for (auto& b:s.solids) into_cells(b,p->set.origin,p->set.cell);
     for (auto& d:s.drains) d={(d.x-p->set.origin.x)/p->set.cell,(d.y-p->set.origin.y)/p->set.cell,(d.z-p->set.origin.z)/p->set.cell,d.w/p->set.cell};
     p->due.push_back(std::move(s));
 }
@@ -250,7 +252,7 @@ void step_fluids(CommandList cmd,bool measured) {
     card->EventBegin("Liquids",cmd);
     for (auto& [id,each]:pools) {
         auto& p=*each;
-        if (p.look) {p.still=grid("ara_pool.still",p.set,Format::R8_UNORM,p.away.data());p.look=false;}
+        if (p.look) {p.still=grid("ara_pool.still",p.set.nx,p.set.ny,p.set.nz,Format::R8_UNORM,p.away.data());p.look=false;}
         if (!p.coming.empty()) {
             const uint32_t room=uint32_t(p.set.room);
             if (p.coming.size()>room) p.coming.erase(p.coming.begin(),p.coming.end()-room);
@@ -293,9 +295,11 @@ void step_fluids(CommandList cmd,bool measured) {
 }
 
 ARA void ara_pools_run() {
-    if (pools.empty()) return;
+    if (pools.empty() && !gases_due()) return;
     cook_fluids();
-    step_fluids(GetDevice()->BeginCommandList(),false);
+    auto cmd=GetDevice()->BeginCommandList();
+    step_fluids(cmd,false);
+    step_gases(cmd,false);
     GetDevice()->SubmitCommandLists();
 }
 
@@ -318,6 +322,20 @@ static bool pipelines() {
     d.ps=&wide_ps;d.bs=&sum;d.dss=&none;
     GetDevice()->CreatePipelineState(&d,&wide_pso);
     return front_pso.IsValid() && wide_pso.IsValid();
+}
+
+ScreenPart part_of(const wi::RenderPath3D& path,XMFLOAT3 lo,XMFLOAT3 hi,uint32_t wide,uint32_t high,int more) {
+    XMFLOAT2 first{1,1},last{0,0};
+    for (int i=0;i<8;++i) {
+        const auto c=XMVector4Transform(XMVectorSet(i&1?hi.x:lo.x,i&2?hi.y:lo.y,i&4?hi.z:lo.z,1),path.camera->GetViewProjection());
+        const float far=XMVectorGetW(c);
+        if (far<.05f) {first={0,0};last={1,1};break;} // a corner is behind the eye
+        const float x=XMVectorGetX(c)/far*.5f+.5f,y=.5f-XMVectorGetY(c)/far*.5f;
+        first={std::min(first.x,x),std::min(first.y,y)};last={std::max(last.x,x),std::max(last.y,y)};
+    }
+    const auto at=[](float part,uint32_t all,int more) {return uint32_t(std::clamp(int(std::clamp(part,-1.f,2.f)*float(all))+more,0,int(all)));};
+    const XMUINT2 start{at(first.x,wide,-more)&~7u,at(first.y,high,-more)&~7u},end{at(last.x,wide,more+1),at(last.y,high,more+1)};
+    return {start,{end.x>start.x?(end.x-start.x+7)/8:0,end.y>start.y?(end.y-start.y+7)/8:0}};
 }
 
 // Between what is solid and what is seen through. The nearest drops go into the depth, so whatever is drawn later knows them.
@@ -375,21 +393,8 @@ void draw_fluids(const wi::RenderPath3D& path,const gpu::Texture& light,const gp
         GPUBarrier back[]={GPUBarrier::Buffer(&p.drops,ResourceState::SHADER_RESOURCE,read),GPUBarrier::Buffer(&p.about,ResourceState::SHADER_RESOURCE,read)};
         card->Barrier(back,arraysize(back),cmd);
 
-        // The part of the screen where it can be, and around it as far as smoothing reaches
-        XMFLOAT2 first{1,1},last{0,0};
-        bool close=false;
-        for (int i=0;i<8;++i) {
-            const auto c=XMVector4Transform(XMVectorSet(i&1?hi.x:lo.x,i&2?hi.y:lo.y,i&4?hi.z:lo.z,1),path.camera->GetViewProjection());
-            const float far=XMVectorGetW(c);
-            if (far<.05f) {close=true;break;}
-            const float x=XMVectorGetX(c)/far*.5f+.5f,y=.5f-XMVectorGetY(c)/far*.5f;
-            first={std::min(first.x,x),std::min(first.y,y)};last={std::max(last.x,x),std::max(last.y,y)};
-        }
-        if (close) {first={0,0};last={1,1};}
-        const auto corner=[](float part,uint32_t all,int more) {return uint32_t(std::clamp(int(part*float(all))+more,0,int(all)));};
-        const XMUINT2 start{corner(first.x,wide,-32)&~7u,corner(first.y,high,-32)&~7u},end{corner(last.x,wide,33),corner(last.y,high,33)};
-        const uint32_t across=end.x>start.x?(end.x-start.x+7)/8:0,down=end.y>start.y?(end.y-start.y+7)/8:0;
-        struct {XMINT2 way;float size,pixels;XMUINT2 from;} push{{1,0},p.set.cell*1.5f,path.camera->Projection._22*high*.5f,start};
+        const auto part=part_of(path,lo,hi,wide,high,32); // smoothing reaches so far around it
+        struct {XMINT2 way;float size,pixels;XMUINT2 from;} push{{1,0},p.set.cell*1.5f,path.camera->Projection._22*high*.5f,part.from};
         const gpu::Texture* from=&w.front;
         card->BindComputeShader(&smooth,cmd);
         for (int i=0;i<4;++i) {
@@ -399,7 +404,7 @@ void draw_fluids(const wi::RenderPath3D& path,const gpu::Texture& light,const gp
             card->Barrier(GPUBarrier::Image(&to,read,write),cmd);
             card->BindResource(from,0,cmd);card->BindUAV(&to,0,cmd);
             card->PushConstants(&push,sizeof push,cmd);
-            card->Dispatch(across,down,1,cmd);
+            card->Dispatch(part.groups.x,part.groups.y,1,cmd);
             card->Barrier(GPUBarrier::Image(&to,write,read),cmd);
             from=&to;
         }
@@ -409,7 +414,7 @@ void draw_fluids(const wi::RenderPath3D& path,const gpu::Texture& light,const gp
         card->BindResource(&p.about,0,cmd);card->BindResource(from,1,cmd);card->BindResource(&w.thick,2,cmd);card->BindResource(&light,3,cmd);card->BindResource(&p.flow,4,cmd);
         card->BindUAV(&w.wet,0,cmd);
         card->PushConstants(&push,sizeof push,cmd);
-        card->Dispatch(across,down,1,cmd);
+        card->Dispatch(part.groups.x,part.groups.y,1,cmd);
         card->Barrier(GPUBarrier::Image(&w.wet,write,read),cmd);
         card->Barrier(GPUBarrier::Image(&light,read,write),cmd);
         const bool moves=velocity.IsValid() && has_flag(velocity.desc.bind_flags,BindFlag::UNORDERED_ACCESS);
@@ -419,7 +424,7 @@ void draw_fluids(const wi::RenderPath3D& path,const gpu::Texture& light,const gp
         GPUResource nothing;
         card->BindUAV(&light,0,cmd);card->BindUAV(moves?&velocity:&nothing,1,cmd);
         card->PushConstants(&push,sizeof push,cmd);
-        card->Dispatch(across,down,1,cmd);
+        card->Dispatch(part.groups.x,part.groups.y,1,cmd);
         card->Barrier(GPUBarrier::Image(&light,write,light.desc.layout),cmd);
         if (moves) card->Barrier(GPUBarrier::Image(&velocity,write,velocity.desc.layout),cmd);
         wi::profiler::EndRange(range);

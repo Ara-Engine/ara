@@ -88,6 +88,7 @@ inline void AraLamps(inout Surface surface, inout Lighting lighting, uint lamps,
 				[branch] if (light.IsCastingShadow() && WaveActiveAnyTrue(reached && shadows))
 				{
 					if (type == ENTITY_TYPE_DIRECTIONALLIGHT && (GetFrame().options & OPTION_BIT_VOLUMETRICCLOUDS_CAST_SHADOW)) shadow *= shadow_2D_volumetricclouds(surface.P);
+					if (type == ENTITY_TYPE_DIRECTIONALLIGHT) shadow *= AraSmokeShadow(surface.P);
 					const uint own = index - all.first_item();
 					[branch] if (masks && own < 16) shadow *= bindless_textures2DArray_half4[descriptor_index(camera.texture_rtshadow_index)][uint3(surface.pixel, own)].r;
 					[branch] if (maps)

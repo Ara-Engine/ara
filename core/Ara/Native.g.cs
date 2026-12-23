@@ -557,6 +557,42 @@ namespace Ara;
     public float life;
 }
 
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraGas
+{
+    public Vector3 origin;
+    public float cell;
+    public int nx;
+    public int ny;
+    public int nz;
+    public Vector3 up;
+    public Vector3 wind;
+    public float weight;
+    public float cool;
+    public float fade;
+    public float burn;
+    public float soot;
+    public float curl;
+    public float swell;
+    public Vector3 color;
+    public float thick;
+    public Vector3 flame;
+    public float bright;
+    public uint flags;
+    public Vector3 lamp;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraVent
+{
+    public Vector3 at;
+    public float radius;
+    public Vector3 speed;
+    public float smoke;
+    public float heat;
+    public float fuel;
+    public float push;
+    public int spare;
+}
+
 [StructLayout(LayoutKind.Sequential)] internal unsafe struct AraShape
 {
     public int kind;
@@ -927,7 +963,6 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_instance_sway(ulong instance, float seconds, Vector3 wind);
     [DllImport(Library)] public static extern int ara_model_bones(int model, AraBone* @out, int max);
     [DllImport(Library)] public static extern uint ara_pool_create(AraPool* pool);
-    [DllImport(Library)] public static extern void ara_pools_run();
     [DllImport(Library)] public static extern void ara_pool_size(uint pool, int* nx, int* ny, int* nz);
     [DllImport(Library)] public static extern void ara_pool_set(uint pool, AraPool* set);
     [DllImport(Library)] public static extern void ara_pool_remove(uint pool);
@@ -936,6 +971,14 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_pool_step(uint pool, AraBlocker* solids, int count, Vector4* drains, int holes);
     [DllImport(Library)] public static extern void ara_pool_ahead(float seconds);
     [DllImport(Library)] public static extern int ara_pool_look(uint pool, Vector4* columns);
+    [DllImport(Library)] public static extern uint ara_gas_create(AraGas* gas);
+    [DllImport(Library)] public static extern void ara_gas_size(uint gas, int* nx, int* ny, int* nz);
+    [DllImport(Library)] public static extern void ara_gas_set(uint gas, AraGas* set);
+    [DllImport(Library)] public static extern void ara_gas_remove(uint gas);
+    [DllImport(Library)] public static extern void ara_gas_walls(uint gas, byte* away);
+    [DllImport(Library)] public static extern void ara_gas_step(uint gas, AraBlocker* solids, int count, AraVent* vents, int holes, float seconds);
+    [DllImport(Library)] public static extern int ara_gas_look(uint gas, Vector4* fire);
+    [DllImport(Library)] public static extern void ara_pools_run();
     [DllImport(Library)] public static extern int ara_solid_key(Vector3 min, Vector3 max, uint mask);
     [DllImport(Library)] public static extern void ara_solid_field(Vector3 origin, float cell, int nx, int ny, int nz, uint mask, byte* away);
     [DllImport(Library)] public static extern int ara_blockers(Vector3 min, Vector3 max, uint mask, AraBlocker* @out, int max_count);

@@ -263,6 +263,28 @@ public static class Fx
         Gas(p, "smoke", color); p.Max = 120; p.Rate = 3.2f; p.Life = 6; p.Size = width * .75f; p.Grow = 4.2f; p.Random = .5f; p.Spread = width * .35f; p.Velocity = Vector3.UnitY * (.9f + width * .55f); p.Gravity = World.Weather.Wind * .12f; p.Spin = .3f; p.FadeIn = .1f; p.FadeOut = .2f; p.Sorted = true;
     });
 
+    /// <summary>A fire that really burns: its flames lick around what stands in them, its smoke gathers under a ceiling and drifts with the wind. One of 1.6 m costs about 2 ms at 1080p on an integrated chip, so take it for those that someone stands before, and Fire for the rest.
+    /// Change it through its Gas, and with the Vent in it.</summary>
+    public static Gas Blaze(Vector3 at, float height = 1.5f, Node? parent = null)
+    {
+        var n = Make("Blaze", at, parent); var gas = n.Add<Gas>(g => { g.Fire(); g.Size = new(height * 1.6f, height * 3, height * 1.6f); g.Cell = height / 26; g.Rise = 9 + height * 3; });
+        n.Spawn("Vent", new(0, height * .06f, 0)).Add<Vent>(v => { v.Radius = height * .17f; v.Speed = height * .5f; }).Node.Angles = new(-90, 0, 0);
+        Foley.Loop(n, "fire", MathF.Min(1.6f, .5f + height * .35f) * Foley.Volume, 14 + height * 9, .8f + height * .4f, Math.Clamp(1.15f - height * .08f, .7f, 1.2f)); return gas;
+    }
+    /// <summary>Smoke that really rises, whirls and runs around things. color white makes it steam. Change it through its Gas, and with the Vent in it.</summary>
+    public static Gas Plume(Vector3 at, float width = .5f, Color? color = null, Node? parent = null)
+    {
+        var n = Make("Plume", at, parent); var gas = n.Add<Gas>(g => { g.Smoke(); if (color is { } c) g.Color = c; g.Size = new(width * 7, width * 12, width * 7); g.Cell = width / 9; });
+        n.Spawn("Vent", new(0, width * .4f, 0)).Add<Vent>(v => { v.Radius = width / 2; v.Fuel = 0; v.Smoke = .8f; v.Heat = .5f; v.Speed = width * 2; }).Node.Angles = new(-90, 0, 0); return gas;
+    }
+
+    /// <summary>A ball of fire that swells, rolls up into the sky and turns to smoke, all of it simulated: it goes around walls and lights the whole place. It is gone after some ten seconds. It neither hurts nor throws anything: that is up to Explosive.Blast.</summary>
+    public static Gas Fireball(Vector3 at, float radius = 1)
+    {
+        var gas = World.Spawn("Fireball", at - Vector3.UnitY * radius * 1.2f).Add<Gas>(g => { g.Fireball(); g.Size = new(radius * 8, radius * 13, radius * 8); g.Cell = radius / 8; }); gas.Burst(at, radius);
+        World.After(11, () => gas.Node.Destroy(), gas.Node); return gas;
+    }
+
     /// <summary>A jet of flame along the node's forward direction: rockets, thrusters, exhausts. Change Power while it burns.</summary>
     public static Jet Jet(Node parent, Vector3 local, float length = 2, float radius = .15f, Color? color = null, float brightness = 22)
         => parent.Spawn("Jet", local).Add<Jet>(j => { j.Length = length; j.Radius = radius; if (color is { } c) j.Color = c; j.Brightness = brightness; });

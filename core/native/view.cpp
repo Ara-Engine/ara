@@ -835,6 +835,7 @@ ARA void ara_render(float dt) {
         upload_materials(cmd);
         draw_canvases(cmd);
         step_fluids(cmd);
+        step_gases(cmd);
     }
     ribbons_drawn=std::move(ribbons);
     ribbons.clear();

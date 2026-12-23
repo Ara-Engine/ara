@@ -107,13 +107,18 @@ public sealed unsafe class Liquid : Component
     /// <summary>Look again at what stands in the box. It does that by itself about once a second when something came or went.</summary>
     public void Look()
     {
-        away = new byte[nx * ny * nz]; fixed (byte* a = away) Native.ara_solid_field(origin, Cell, nx, ny, nz, Layers.Solid, a);
+        fixed (byte* a = away = Walls(origin, Cell, nx, ny, nz)) Native.ara_pool_walls(id, a); key = Key();
+    }
+    /// <summary>How far from each cell of a grid the next solid thing is: 128 on its skin, 32 more for every cell away from it.</summary>
+    internal static byte[] Walls(Vector3 origin, float cell, int nx, int ny, int nz)
+    {
+        var away = new byte[nx * ny * nz]; fixed (byte* a = away) Native.ara_solid_field(origin, cell, nx, ny, nz, Layers.Solid, a);
         if (Terrain.Main is { } land) for (int z = 0; z < nz; ++z) for (int x = 0; x < nx; ++x)
                 {
-                    float wx = origin.X + (x + .5f) * Cell, wz = origin.Z + (z + .5f) * Cell; if (!land.Covers(wx, wz)) continue; float h = (land.Height(wx, wz) - origin.Y) / Cell; // a landscape is only a skin for the physics
+                    float wx = origin.X + (x + .5f) * cell, wz = origin.Z + (z + .5f) * cell; if (!land.Covers(wx, wz)) continue; float h = (land.Height(wx, wz) - origin.Y) / cell; // a landscape is only a skin for the physics
                     for (int y = 0; y < ny && y + .5f < h; ++y) { ref var v = ref away[(z * ny + y) * nx + x]; v = (byte)Math.Clamp(Math.Min(v < 128 ? v : 128, 128 - (h - y - .5f) * 32), 0, 255); }
                 }
-        fixed (byte* a = away) Native.ara_pool_walls(id, a); key = Key();
+        return away;
     }
     int Key() => Native.ara_solid_key(origin, origin + new Vector3(nx, ny, nz) * Cell, Layers.Solid);
 

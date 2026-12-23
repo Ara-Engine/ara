@@ -1059,7 +1059,7 @@ def seats(text):
     """Several people at one window, see Seat in view.cpp: the arms of one are not in the picture of another, the body that is only a shadow for one stands there for the others,
     and particles move on once in a frame, not once for everybody who sees them."""
     where = "wiRenderer.cpp"
-    text = replace(text, "namespace wi::renderer\n{\n", "namespace ara { extern int viewer; }\nnamespace wi::renderer\n{\n", where)
+    text = replace(text, "namespace wi::renderer\n{\n", "namespace ara { extern int viewer; int smoke_shadows(); }\nnamespace wi::renderer\n{\n", where)
     text = replace(text, "			if (maincamera && object.IsNotVisibleInMainCamera())\n				continue;\n", """			if (maincamera && object.IsNotVisibleInMainCamera() && int(object._flags >> 30) == ara::viewer)
 				continue;
 			if (foreground && int(object._flags >> 30) != ara::viewer)
@@ -1697,7 +1697,7 @@ void ChooseClusters(const Visibility& vis)
 }
 
 void RenderMeshes(\n	const Visibility& vis,""", where)
-    text = replace(text, "	frameCB.cluster_lod_threshold = CLUSTER_LOD_ERROR_THRESHOLD;\n", "	frameCB.cluster_lod_threshold = (float)device->GetDescriptorIndex(&seen.read, SubresourceType::SRV);\n", where)
+    text = replace(text, "	frameCB.cluster_lod_threshold = CLUSTER_LOD_ERROR_THRESHOLD;\n", "	frameCB.cluster_lod_threshold = (float)device->GetDescriptorIndex(&seen.read, SubresourceType::SRV);\n	frameCB.padding_clusterlod0 = (float)ara::smoke_shadows();\n", where)
     text = replace(text, "	PushBarrier(GPUBarrier::Memory(&counterBuffer));\n", """	PushBarrier(GPUBarrier::Memory(&counterBuffer));
 	if (seen.read.IsValid() && seen.frame == device->GetFrameCount())
 	{
@@ -1763,7 +1763,7 @@ def each_pixel_once(text):
     """The picture goes the way of once.cpp whenever visibility_shading_in_compute is on, which used to choose the renderer's own version of that."""
     where = "wiRenderPath3D.cpp"
     text = replace(text, "namespace wi\n{\n", "#include \"once.hpp\"\n#include \"fluid.hpp\"\nnamespace wi\n{\n", where)
-    text = replace(text, "	void RenderPath3D::RenderTransparents(CommandList cmd) const\n	{\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", "	void RenderPath3D::RenderTransparents(CommandList cmd) const\n	{\n		GraphicsDevice* device = wi::graphics::GetDevice();\n		ara::draw_fluids(*this, rtMain, depthBuffer_Main, rtVelocity, cmd);\n", where)
+    text = replace(text, "	void RenderPath3D::RenderTransparents(CommandList cmd) const\n	{\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", "	void RenderPath3D::RenderTransparents(CommandList cmd) const\n	{\n		GraphicsDevice* device = wi::graphics::GetDevice();\n		ara::draw_fluids(*this, rtMain, depthBuffer_Main, rtVelocity, cmd);\n		ara::draw_gases(*this, rtMain, depthBuffer_Main, rtVelocity, cmd);\n", where)
     text = replace(text, "		prerender_happened = false;\n\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", "		prerender_happened = false;\n		if (visibility_shading_in_compute) ara::once_of(*this).prepare(*scene, rtMain);\n\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", where)
     text = replace(text, "			desc.bind_flags = BindFlag::DEPTH_STENCIL;\n			device->CreateTexture(&desc, nullptr, &depthBuffer_Main);\n", "			desc.bind_flags = BindFlag::DEPTH_STENCIL | BindFlag::SHADER_RESOURCE;\n			device->CreateTexture(&desc, nullptr, &depthBuffer_Main);\n", where)
     frame = "ara::Once::Frame{ &depthBuffer_Main, visibilityResources.depthbuffer, &rtVelocity, &rtMain, &visibilityResources.texture_normal_roughness }"

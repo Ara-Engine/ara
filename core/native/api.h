@@ -474,7 +474,6 @@ struct AraPool {
 struct AraBlocker {vec3 at; int kind; quat turn; vec3 half; float radius; vec3 speed; float push; vec3 spin; int spare;}; // something solid that moves. 0 ball, 1 box with round edges, 2 capsule along its y. Or 3, a blast, which pushes everything away at that speed
 struct AraDrop {vec3 at; float foam; vec3 speed; float life;};
 ARA uint32_t ara_pool_create(const AraPool* pool);
-ARA void ara_pools_run(); // do the steps that are due without drawing a picture
 ARA void ara_pool_size(uint32_t pool,int* nx,int* ny,int* nz); // at least 8 and at most 256
 ARA void ara_pool_set(uint32_t pool,const AraPool* set); // all but its size and room
 ARA void ara_pool_remove(uint32_t pool);
@@ -483,6 +482,30 @@ ARA void ara_pool_pour(uint32_t pool,const AraDrop* drops,int count); // in metr
 ARA void ara_pool_step(uint32_t pool,const AraBlocker* solids,int count,const vec4* drains,int holes); // the next 1/60 s, with the next picture. drains: middle and radius
 ARA void ara_pool_ahead(float seconds); // how long ago the last step was
 ARA int ara_pool_look(uint32_t pool,vec4* columns); // for every x and z: its top in cells, 0 where it is dry, its bottom, and the speed to the sides in cells per second. A few pictures old
+
+// ---- gases: smoke, fire and steam that rise, whirl and find their way around things. See gas.cpp
+struct AraGas {
+    vec3 origin; float cell;    // the lowest corner of its box, and metres per cell of the grid
+    int nx,ny,nz;               // cells
+    vec3 up;                    // m/s² with which something as hot as a flame rises
+    vec3 wind;                  // m/s, in an open box
+    float weight;               // how much smoke sinks
+    float cool,fade,burn;       // how fast it loses heat and smoke, and how fast it burns
+    float soot,curl,swell;      // smoke from burning, how much it whirls, how much burning swells it
+    vec3 color; float thick;    // of the smoke, and how much light a metre of it takes away
+    vec3 flame; float bright;
+    uint32_t flags;             // 1 walls at the sides and above, 2 not drawn
+    vec3 lamp;                  // where the lamp that goes with its fire is. It does not light this gas, which knows its own fire
+};
+struct AraVent {vec3 at; float radius; vec3 speed; float smoke,heat,fuel,push; int spare;}; // where it streams in. With push it only blows away
+ARA uint32_t ara_gas_create(const AraGas* gas);
+ARA void ara_gas_size(uint32_t gas,int* nx,int* ny,int* nz); // at least 8 and at most 256
+ARA void ara_gas_set(uint32_t gas,const AraGas* set); // all but its size
+ARA void ara_gas_remove(uint32_t gas);
+ARA void ara_gas_walls(uint32_t gas,const uint8_t* away); // see ara_solid_field
+ARA void ara_gas_step(uint32_t gas,const AraBlocker* solids,int count,const AraVent* vents,int holes,float seconds); // happens with the next picture, all that has come together until then at once
+ARA int ara_gas_look(uint32_t gas,vec4* fire); // the middle of its flames and how strong a lamp in their place would be, a few pictures old
+ARA void ara_pools_run(); // do the steps of liquids and gases that are due without drawing a picture
 ARA int ara_solid_key(vec3 min,vec3 max,uint32_t mask); // another number when other things stand there
 ARA void ara_solid_field(vec3 origin,float cell,int nx,int ny,int nz,uint32_t mask,uint8_t* away); // how far the nearest thing that does not move is from each cell: 128 at its surface, 32 more for each cell further away
 ARA int ara_blockers(vec3 min,vec3 max,uint32_t mask,AraBlocker* out,int max_count); // what moves there

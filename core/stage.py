@@ -523,7 +523,7 @@ def sun_haze(text):
 		}
 		accumulation += shadow;
 """, "volumetricLight_Directional")
-    text = replace(text, "		// Evaluate sample height for height fog", "		shadow *= saturate(AraOpen(P, 0) * 40); // not in caves, see open_sky\n\n		// Evaluate sample height for height fog", "volumetricLight_Directional")
+    text = replace(text, "		// Evaluate sample height for height fog", "		shadow *= AraSmokeShadow(P);\n		shadow *= saturate(AraOpen(P, 0) * 40); // not in caves, see open_sky\n\n		// Evaluate sample height for height fog", "volumetricLight_Directional")
     return replace(text, "* atmosphere_transmittance, 1)));", "* atmosphere_transmittance * (1 - 0.85 * AraOvercast()) * tint, 1)));", "volumetricLight_Directional")
 
 
@@ -1100,6 +1100,11 @@ def upscaler_input(text):
 
 patches["ffx-fsr2/ffx_fsr2_callbacks_hlsl.h"] = upscaler_input
 patches["temporalaaCS.hlsl"] = lambda text: (here/"shaders/araTemporalCS.hlsl").read_text()
+def smoke_shadow(text): # what stands in the smoke of a Gas, seen from the sun
+    text = replace(text, '#include "shadowHF.hlsli"\n', '#include "shadowHF.hlsli"\n#include "araSmokeShadow.hlsli"\n', "lightingHF")
+    return replace(text, "			light_color *= shadow_2D_volumetricclouds(surface.P);\n		}\n", "			light_color *= shadow_2D_volumetricclouds(surface.P);\n		}\n		light_color *= AraSmokeShadow(surface.P);\n", "lightingHF")
+lit = patches["lightingHF.hlsli"]
+patches["lightingHF.hlsli"] = lambda text: smoke_shadow(lit(text))
 
 
 # Far things fade into the sky behind them, which is as bright as the weather says.

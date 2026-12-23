@@ -43,7 +43,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
-- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Side RoomPlan Opening Lamps Building Caves Cinema Dialogue DoorKind Door FixtureKind Fixture Face Feet Bone TrackKind Cue Track Film Flashlight Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language Liquid Spout LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap Usable VideoOn Video VolumeKind Volume Ask Answer Web Corner WorldMap MapMark Shroud Sight
+- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Side RoomPlan Opening Lamps Building Caves Cinema Dialogue DoorKind Door FixtureKind Fixture Face Feet Bone TrackKind Cue Track Film Flashlight Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Gas Vent Place Pastime Mind Texts Language Liquid Spout LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap Usable VideoOn Video VolumeKind Volume Ask Answer Web Corner WorldMap MapMark Shroud Sight
 
 ## App
 
@@ -1322,6 +1322,9 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Decal Mark(Hit hit, Texture map, float size, Color? color = null, float seconds = 30)` A mark on a surface that fades away after a while. Old ones go first when there are many.
 - `static Node Fire(Vector3 at, float height = 1.5, bool smoke = true, bool light = true, Node parent = null)` A fire of about this height in metres, with embers, smoke and flickering light.
 - `static Node SmokeColumn(Vector3 at, float width = 1, Color? color = null, Node parent = null)` Smoke or steam that keeps rising: chimneys, wrecks, vents.
+- `static Gas Blaze(Vector3 at, float height = 1.5, Node parent = null)` A fire that really burns: its flames lick around what stands in them, its smoke gathers under a ceiling and drifts with the wind. One of 1.6 m costs about 2 ms at 1080p on an integrated chip, so take it for those that someone stands before, and Fire for the rest. Change it through its Gas, and with the Vent in it.
+- `static Gas Plume(Vector3 at, float width = 0.5, Color? color = null, Node parent = null)` Smoke that really rises, whirls and runs around things. color white makes it steam. Change it through its Gas, and with the Vent in it.
+- `static Gas Fireball(Vector3 at, float radius = 1)` A ball of fire that swells, rolls up into the sky and turns to smoke, all of it simulated: it goes around walls and lights the whole place. It is gone after some ten seconds. It neither hurts nor throws anything: that is up to Explosive.Blast.
 - `static Jet Jet(Node parent, Vector3 local, float length = 2, float radius = 0.15, Color? color = null, float brightness = 22)` A jet of flame along the node's forward direction: rockets, thrusters, exhausts. Change Power while it burns.
 - `static void Gas(Particles p, string sheet, Color color, Color? glow = null, float power = 0)` Set particles up for one of the baked sheets: explosion, smoke, dust or fire. glow is the colour of the hottest gas.
 - `static Particles Shared(string name, Action<Particles> setup)` An emitter that lives as long as the scene and only emits with Burst.
@@ -2196,6 +2199,43 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 **struct Haul** — What digging brought out, or filling used up, in cubic metres.
 - `float Total` All of it together.
 - `Earth Most` The kind there is most of.
+
+**component Gas** — Smoke, fire and steam that move by themselves: they rise, whirl, burn, find their way around everything solid, gather under a ceiling and pour out of a door. It lives in a box, whose floor has its middle at the node. Nothing is in it at the start: a Vent streams all the time, Puff and Burst let some in at once. Its fire is a lamp, and sun and lamps shine through its smoke. The quickest way to one is Fx.Blaze or Fx.Plume. It costs by how much of the box is full. For fires far away or by the dozen use Fx.Fire, which plays films.
+- `Vector3 Size` Metres of the box it lives in: across, up and along. What leaves it is gone, so leave some room above.
+- `float Cell` Metres of one cell of its grid. Half the cell gives finer whirls and costs eight times as much.
+- `bool Closed` The box is a room: it has walls and a ceiling of its own.
+- `Color Color` Of the smoke.
+- `float Thick` How much light a metre of thick smoke takes away.
+- `Color Flame` The colour of its flames where they are neither dark nor white.
+- `float Bright` How brightly it burns.
+- `float Rise` How hard what is as hot as a flame is pulled up, in m/s².
+- `float Weight` How hard thick smoke is pulled down, as a share of Rise. Above 0 it creeps along the floor once it is cold.
+- `float Cool` How fast it gets cold. Less makes taller flames.
+- `float Fade` The share of the smoke that vanishes in a second.
+- `float Burn` How fast fuel burns.
+- `float Soot` How much smoke that makes.
+- `float Swell` How much burning swells it. A lot makes balls of fire.
+- `float Curl` How much it whirls.
+- `float Windy` The share of the wind of World.Weather that gets to it. 0 indoors.
+- `bool Shines` Its fire lights what is around it.
+- `(Vector3, float)? Fires` The middle of its flames, and how strong a lamp of the same light would be there. Nothing while it does not burn.
+- `Gas Fire()` Make it burn in long flames with little smoke. It wants a Vent with Fuel.
+- `Gas Smoke()` Make it thick and slow to vanish. Darker colours make it smoke of oil or tyres.
+- `Gas Fireball()` Make it swell while it burns and leave black smoke behind, for Burst.
+- `Gas Steam()` Make it white and quick to vanish.
+- `Gas Mist()` Make it white and heavy, so that it creeps along the floor and down stairs.
+- `Gas Poison()` Make it green and heavy.
+- `void Puff(Vector3 at, float radius, float smoke = 1, float heat = 0.3, float fuel = 0, Vector3 speed = default)` Let a ball of it in at once: smoke and heat from 0 to about 1, fuel burns to both.
+- `void Burst(Vector3 at, float radius)` A ball of fire that rolls up into smoke. Fireball sets it up for that, and the box wants some ten times the radius upwards. Fx.Fireball does it all.
+- `void Push(Vector3 at, float radius, float speed)` Blow everything within a radius away from a place, at up to this speed in m/s. Explosive.Blast does it to every Gas by itself.
+- `void Look()` Look again at what stands in the box. It does that by itself about once a second when something came or went.
+
+**component Vent** — Lets smoke, heat or fuel stream into the Gas around it, along the blue axis of its node: a hearth, a chimney, a burning wreck, a broken pipe.
+- `float Fuel` What burns. Up to 1 it is a camp fire, 3 a furnace.
+- `float Smoke` How thick the smoke is that comes out by itself. Fire makes its own.
+- `float Heat` How hot it is, 1 being a flame. Only what is hot rises.
+- `float Speed` Metres per second at which it comes out.
+- `float Radius` Metres of the opening.
 
 **struct Place** — Looks for a good place near somewhere. Set what matters and leave out the rest: if (new Place(mind.Position, 12) { HiddenFrom = eye, Of = foe.Position, Least = 6, For = mind }.Find(out var at)) mind.Go(at);
 - `new Place(Vector3 near, float reach)` Looks for a good place near somewhere. Set what matters and leave out the rest: if (new Place(mind.Position, 12) { HiddenFrom = eye, Of = foe.Position, Least = 6, For = mind }.Find(out var at)) mind.Go(at);
