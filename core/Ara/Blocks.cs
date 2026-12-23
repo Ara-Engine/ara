@@ -190,7 +190,7 @@ public sealed class Blocks : Component
         set
         {
             if (!begun) { waits = value; return; } var old = edits.Keys.ToArray(); Take(value); foreach (var (x, z) in old.Union(edits.Keys)) { columns.TryRemove((x, z), out _); for (int i = -1; i <= 1; ++i) { Touch(x + i, z); Touch(x, z + i); } }
-            flow.Clear(); Skylight.Changed(new(float.MinValue), new(float.MaxValue)); Together.Replaced(this);
+            flow.Clear(); Skylight.Changed(new(float.MinValue), new(float.MaxValue)); Together.Replaced(this); for (int i = 0; i < 2; ++i) Step(true); // whoever stands in what was dug must not fall through
         }
     }
     byte[]? waits;

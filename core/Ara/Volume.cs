@@ -65,7 +65,7 @@ public sealed class Volume : Component
     Haul Change(Voxels.Do what, Form form, int kind, float strength = 1) { if (what == Voxels.Do.Dig) Fx.Wipe(form); return (mass ?? throw Early).Change(what, form.Seen(Inward), kind, strength, this); }
     internal void Hear(int op, Wire w) => mass?.Hear(op, w);
     /// <summary>Everything that was dug, filled and painted since it was made, in few bytes. Put it into your save, and give it back to the same volume.</summary>
-    [Hide] public byte[] Changes { get => mass?.Pack() ?? []; set { if (mass == null) { waits = value; return; } mass.Unpack(value, true); Together.Replaced(this); } }
+    [Hide] public byte[] Changes { get => mass?.Pack() ?? []; set { if (mass == null) { waits = value; return; } mass.Unpack(value, true); mass.Step(true); Together.Replaced(this); } }
     byte[]? waits; object? waiting;
     internal override object? Keep() => mass?.Kept;
     internal override void Return(object state) { if (mass == null) waiting = state; else mass.Return((Dictionary<(int, int, int), (short[]?, byte[]?, bool)>)state); }

@@ -104,15 +104,16 @@ public static class Fx
     {
         // Sunlit dust is brighter than the ground it comes from
         Shared("cloud", p => { Gas(p, "dust", Color.White); p.Life = 1.1f; p.LifeRandom = .6f; p.Size = .32f; p.Grow = 3; p.Random = .7f; p.Turn = .15f; p.Spread = 1.5f; p.Velocity = Vector3.UnitZ * .7f; p.Drag = .92f; p.FadeIn = 0; p.FadeOut = .05f; }).Burst(4, at, way, (color * .5f).Fade(Loose(of) ? .22f : .16f), size);
-        Shared("crumbs", p => { p.Material = new(Color.White, .95f) { Map = Clod, Blend = Blend.Alpha }; p.Look = ParticleLook.Lit; p.Max = 3000; p.Life = 1.7f; p.LifeRandom = .6f; p.Size = .05f; p.Random = 1.4f; p.Spread = 2.2f; p.Velocity = Vector3.UnitZ * 2.6f; p.Gravity = Physics.Gravity; p.Turn = .6f; p.Drag = .99f; p.Collide = true; p.Bounce = .25f; p.FadeIn = 0; p.FadeOut = .9f; }).Burst((int)(48 * MathF.Min(3, size)), at, way, color * .7f, size);
+        Shared("crumbs", p => { p.Material = new(Color.White, .95f) { Map = Clod, Blend = Blend.Alpha }; p.Look = ParticleLook.Lit; p.Max = 3000; p.Life = 1.7f; p.LifeRandom = .6f; p.Size = .042f; p.Random = 1.1f; p.Spread = 2.2f; p.Velocity = Vector3.UnitZ * 2.6f; p.Gravity = Physics.Gravity; p.Turn = .6f; p.Drag = .99f; p.Collide = true; p.Bounce = .25f; p.FadeIn = 0; p.FadeOut = .9f; }).Burst((int)(48 * MathF.Min(3, size)), at, way, color * .5f, size);
         Foley.Break(at, of, size * .5f);
     }
 
-    // A lump with corners, lit from above
+    // A chip of ground: a few flat sides, the upper ones lighter
     static Texture Clod => field ??= Texture.Paint(64, 64, (u, v) =>
     {
-        float x = u * 2 - 1, y = v * 2 - 1, turn = MathF.Atan2(y, x), edge = .72f + .14f * MathF.Sin(turn * 3 + 1) + .09f * MathF.Sin(turn * 5 + 4), far = MathF.Sqrt(x * x + y * y) / edge;
-        float light = .62f - .3f * y + .5f * (Noise.At(u * 7, v * 7, 3) - .5f); return new Color(light, light, light, Maths.Smooth(1, .86f, far));
+        float x = u * 2 - 1, y = v * 2 - 1, turn = MathF.Atan2(y, x), edge = .8f + .07f * MathF.Sin(turn * 3 + 1) + .05f * MathF.Sin(turn * 4 + 4), far = MathF.Sqrt(x * x + y * y) / edge, near = 9; int side = 0;
+        for (int i = 0; i < 6; ++i) { float a = i * 1.18f + .4f, r = i == 5 ? 0 : .62f; float d = new Vector2(x - MathF.Cos(a) * r, y - MathF.Sin(a) * r).Length(); if (d < near) (near, side) = (d, i); }
+        float light = side == 5 ? .66f : .60f - .30f * MathF.Sin(side * 1.18f + .4f); light += (Noise.At(u * 16, v * 16, 3) - .5f) * .16f; return new Color(light, light, light, Maths.Smooth(1, .9f, far));
     });
 
     /// <summary>Colour of the dust a thing gives off when it is hit there. Landscapes give the colour of their soil.</summary>

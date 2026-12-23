@@ -51,7 +51,7 @@ public sealed partial class Terrain
     Haul Change(Voxels.Do what, Form form, int kind, float strength = 1) { if (what == Voxels.Do.Dig) Fx.Wipe(form); return Soils.Change(what, form.Moved(-Position), kind, strength, this); }
     internal void Hear(int op, Wire w) => Soils.Hear(op, w);
     /// <summary>Everything that was dug, filled and painted in the ground since the land was made, in few bytes. Put it into your save, and give it back to the same land.</summary>
-    [Hide] public byte[] Changes { get => earth?.Pack() ?? []; set { if (!started) { waits = value; return; } if (earth == null && value.Length == 0) return; Soils.Unpack(value, true); Together.Replaced(this); } }
+    [Hide] public byte[] Changes { get => earth?.Pack() ?? []; set { if (!started) { waits = value; return; } if (earth == null && value.Length == 0) return; Soils.Unpack(value, true); Soils.Step(true); Together.Replaced(this); } }
     byte[]? waits; object? waiting;
 
     /// <summary>True in the ground, false in the air and in what was dug.</summary>
