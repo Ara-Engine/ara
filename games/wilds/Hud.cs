@@ -73,11 +73,12 @@ public sealed class Hud : Component
         [Explorer.Way.Foot] = [("Space", "A", "Jump, again in the air to open the wing"), ("H", "↓", "Whistle for the horse"), ("M", "Back", "Map")], [Explorer.Way.Glide] = [("W", "↑", "Dive"), ("S", "↓", "Rise"), ("Space", "A", "Let go")],
         [Explorer.Way.Ride] = [("Shift", "RT", "Gallop"), ("Space", "A", "Jump"), ("E", "X", "Get off")], [Explorer.Way.Sail] = [("W", "RT", "Set the sail"), ("E", "X", "Go ashore")], [Explorer.Way.Swim] = [("Shift", "", "Swim faster")]
     };
-    static readonly Dictionary<Explorer.Way, double> learned = []; static Explorer.Way shown;
+    static readonly Dictionary<Explorer.Way, double> learned = []; static Explorer.Way shown; static float room = 1;
     static void Hints(Explorer me)
     {
-        // Each way of moving explains itself the first times, then keeps quiet.
-        if (me.Now != shown) { shown = me.Now; } double seen = learned[shown] = learned.GetValueOrDefault(shown) + App.FrameStep; float k = (float)(1 - Maths.Smooth(16, 18, (float)seen)); if (k <= 0) return;
+        // Each way of moving explains itself the first times, then keeps quiet. While somebody speaks it waits.
+        shown = me.Now; double seen = learned.GetValueOrDefault(shown); if (seen >= 18) return;
+        room = Maths.Damp(room, Subtitles.Showing.Any() ? 0 : 1, 9, App.FrameStep); learned[shown] = seen + App.FrameStep * room; float k = (1 - Maths.Smooth(16, 18, (float)seen)) * room; if (k < .01f) return;
         float y = Ui.Height - 58; foreach (var (key, pad, text) in keys[shown].Reverse()) { var what = T(text); var name = Input.UsingPad ? pad : key; if (name == "") continue; float w = MathF.Max(34, Ui.Measure(name, 16, Font.Bold) + 18); using (Ui.Fade(k)) { Ui.Shadow(new(48, y + 6, w + 14 + Ui.Measure(what, 21, Font.Medium), 20), new(.02f, .03f, .04f, .6f), 50, 10); Cap(new(48, y, w, 32), name); Ui.Text(what, 48 + w + 14, y + 4, 21, Ink, font: Font.Medium); } y -= 44; }
     }
     void Announce()
