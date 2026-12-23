@@ -807,6 +807,38 @@ static void choose_way() {
 
 static bool veiled=false;
 ARA void ara_veil(int on) {veiled=on!=0;}
+// Where the particles of an emitter can be: around every place that has put some out for as long as these live, as far as they fly
+struct Plume { wi::primitive::AABB now,before; float age=0; };
+static std::unordered_map<Entity,Plume> plumes;
+static void spread_plume(Entity id,const wi::EmittedParticleSystem& p,const XMFLOAT4X4& world) {
+    using wi::primitive::AABB;
+    const auto* mesh=scene->meshes.GetComponent(p.meshID);
+    bool body=mesh || p.IsVolumeEnabled();
+    auto m=XMLoadFloat4x4(&world);
+    AABB box=body?(mesh?mesh->aabb:AABB(XMFLOAT3(-1,-1,-1),XMFLOAT3(1,1,1))).transform(m):AABB(XMFLOAT3(world._41,world._42,world._43),XMFLOAT3(world._41,world._42,world._43));
+    float scale=std::max(1.f,XMVectorGetX(XMVector3Length(m.r[0]))), life=p.life*(1+p.random_life*.5f), speed=wi::math::Length(p.velocity)+std::abs(p.normal_factor)*(1+p.random_factor);
+    float far=(speed*life+p.size*(1+p.random_factor)*std::max(1.f,p.scaleX))*(body?1:scale)+wi::math::Length(p.gravity)*life*life*.5f;
+    auto& now=plumes[id].now;
+    XMFLOAT3 low(box._min.x-far,box._min.y-far,box._min.z-far), high(box._max.x+far,box._max.y+far,box._max.z+far);
+    now=AABB::Merge(now,AABB(low,high));
+}
+static void follow_plumes(float dt) {
+    for (auto it=plumes.begin();it!=plumes.end();) if (scene->emitters.Contains(it->first)) ++it; else it=plumes.erase(it);
+    for (size_t i=0;i<scene->emitters.GetCount();++i) {
+        const auto& p=scene->emitters[i];
+        if (p.IsPaused() || p.IsInactive()) continue;
+        auto& plume=plumes[scene->emitters.GetEntity(i)];
+        if ((plume.age+=dt)>p.life*(1+p.random_life*.5f)+.1f) { plume.before=plume.now; plume.now={}; plume.age=0; }
+        if (p.count>0) spread_plume(scene->emitters.GetEntity(i),p,p.worldMatrix);
+    }
+}
+// The shadow maps ask: smoke is only drawn into those it can reach, see coloured_maps in renderer.py
+bool ara::plume_box(uint64_t id,wi::primitive::AABB& box) {
+    auto it=plumes.find(id);
+    if (it==plumes.end()) return false;
+    box=wi::primitive::AABB::Merge(it->second.now,it->second.before);
+    return box._min.x<=box._max.x;
+}
 ARA void ara_render(float dt) {
     using Clock=std::chrono::steady_clock;
     auto start=Clock::now();
@@ -848,6 +880,7 @@ ARA void ara_render(float dt) {
         choose_way();
         view->Update(std::max(dt,1e-6f)); // the renderer takes no notice of new objects when no time passes at all
         view->PostUpdate();
+        follow_plumes(dt);
         stats.update_ms=since();
         view->PreRender();
         view->Render();
@@ -1334,7 +1367,7 @@ ARA void ara_emitter_set(uint64_t id,const AraEmitter* v) {
     }
 }
 ARA void ara_emitter_burst(uint64_t id,int count,const mat4* world,vec4 color) {
-    if (auto* p=scene->emitters.GetComponent(id)) p->Burst(count,xm(*world),wi::Color::fromFloat4(xm(color)));
+    if (auto* p=scene->emitters.GetComponent(id)) { p->Burst(count,xm(*world),wi::Color::fromFloat4(xm(color))); if (count>0) spread_plume(id,*p,xm(*world)); }
 }
 
 static void apply_grass(Entity e,const AraGrass* v,const float* lengths,int count) {

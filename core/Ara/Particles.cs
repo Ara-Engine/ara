@@ -54,7 +54,8 @@ public sealed unsafe class Particles : Component
         fade_in = FadeIn, fade_out = FadeOut, velocity = Velocity, gravity = Gravity, normal_speed = Spread, shader = Math.Min(3, (int)Look), turn = Turn, frame_rate = Fps,
         flags = (Collide ? 1u : 0) | (Sorted ? 2u : 0) | (Volume ? 8u : 0) | (Sheet != Vector2.One ? 16u : 0) | (Look == ParticleLook.Gas ? 192u : 0), columns = (int)Sheet.X, rows = (int)Sheet.Y, frames = (int)(Sheet.X * Sheet.Y), material = Material?.Id ?? 0
     };
-    void Ready() { if (Material is not { } m) return; if (Look == ParticleLook.Distort) m.NoShadow = true; _ = m.Ready; }
+    // Hot air bends light, fire and sparks add their own: neither stands in anybody else's
+    void Ready() { if (Material is not { } m) return; if (Look == ParticleLook.Distort || m.Blend == Blend.Add) m.NoShadow = true; _ = m.Ready; }
     void Make() { if (id != 0) return; Ready(); var d = Data; id = Native.ara_emitter_create(&d); Node.Follow(id); }
     protected override void Apply() { Make(); Ready(); var d = Data; Native.ara_emitter_set(id, &d); }
     protected override void Toggled(bool on) => Apply();

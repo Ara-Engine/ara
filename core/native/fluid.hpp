@@ -20,6 +20,7 @@ void clear_gases();
 void step_gases(wi::graphics::CommandList cmd,bool measured=true);
 void draw_gases(const wi::RenderPath3D& path,const wi::graphics::Texture& light,const wi::graphics::Texture& depth,const wi::graphics::Texture& velocity,wi::graphics::CommandList cmd); // called by the renderer
 
+bool plume_box(uint64_t emitter,wi::primitive::AABB& box); // in view.cpp
 int smoke_shadows();            // for the frame: where the list is that araSmokeShadow.hlsli reads, and 0 without one
 
 // The frame debugger, in frame.cpp

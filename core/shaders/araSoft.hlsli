@@ -73,8 +73,11 @@ inline half3 AraSoftShadow(in ShaderEntity light, in Surface surface, float2 siz
 	}
 #ifndef DISABLE_TRANSPARENT_SHADOWMAP
 	Texture2D<half4> colours = bindless_textures_half4[descriptor_index(GetFrame().texture_shadowatlas_transparent_index)];
-	const half4 tint = colours.SampleLevel(sampler_linear_clamp, base, 0);
-	shadow *= lerp(1, tint.rgb, step((half)at.z, tint.a));
+	[branch] if (light.HasGlass())
+	{
+		const half4 tint = colours.SampleLevel(sampler_linear_clamp, base, 0);
+		shadow *= lerp(1, tint.rgb, step((half)at.z, tint.a));
+	}
 #endif
 	return there ? shadow : 1;
 #endif
@@ -138,15 +141,18 @@ inline half3 AraSoftCube(in ShaderEntity light, in Surface surface, float3 to)
 #ifndef DISABLE_TRANSPARENT_SHADOWMAP
 	// What glass lets through
 	Texture2D<half4> colours = bindless_textures_half4[descriptor_index(GetFrame().texture_shadowatlas_transparent_index)];
-	float4 through = 0;
-	for (i = 0; i < 4 / ARA_STEP; ++i)
+	[branch] if (light.HasGlass())
 	{
-		float there;
-		const half4 tint = colours.SampleLevel(sampler_linear_clamp, AraCubePlace(light, surface, AraSpot(i * ARA_STEP + AraFirst(), 4, turn) * spread, side, other, to, plane, there), 0);
-		through += float4(lerp(1, tint.rgb, step((half)(near + far / deep), tint.a)), 1);
+		float4 through = 0;
+		for (i = 0; i < 4 / ARA_STEP; ++i)
+		{
+			float there;
+			const half4 tint = colours.SampleLevel(sampler_linear_clamp, AraCubePlace(light, surface, AraSpot(i * ARA_STEP + AraFirst(), 4, turn) * spread, side, other, to, plane, there), 0);
+			through += float4(lerp(1, tint.rgb, step((half)(near + far / deep), tint.a)), 1);
+		}
+		through = AraSum(through);
+		shadow *= through.rgb / through.a;
 	}
-	through = AraSum(through);
-	shadow *= through.rgb / through.a;
 #endif
 	return shadow;
 #endif

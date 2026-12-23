@@ -240,6 +240,7 @@ public static class Fx
         n.Spawn("Flames", new(0, height * .47f, 0)).Add<Particles>(p =>
         {
             Gas(p, "fire", new(.2f, .19f, .18f), new(1, .5f, .16f), 8); p.Max = 24; p.Rate = 2.4f; p.Life = 1.5f; p.Size = height * .56f; p.Random = .3f; p.Turn = 0; p.Spread = height * .1f; p.Fps = 32; p.FadeIn = .35f; p.FadeOut = .55f;
+            p.Material!.NoShadow = true; // they stand around their own light, whose shadows would have to be drawn anew for every picture
         });
         n.Spawn("Embers", new(0, height * .2f, 0)).Add<Particles>(p =>
         {

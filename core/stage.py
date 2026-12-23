@@ -516,6 +516,48 @@ def sun_haze(text):
 
 	float marchedDistance = 0;
 """, "volumetricLight_Directional")
+    # A straight line stays one in the space of each shadow map, and it only gets nearer: no place has to be turned into every map at every step
+    text = replace(text, "	// Perform ray marching to integrate light volume along view ray:\n", """	const uint cascades = light.GetShadowCascadeCount();
+	uint cascade = 0;
+	float3 at = 0, along = 0, next = 0, next_along = 0; // in the map that is looked up, and in the next smaller one
+	[loop]
+	for (; cascade < cascades; ++cascade)
+	{
+		const float4x4 map = load_entitymatrix(light.GetMatrixIndex() + cascade);
+		at = mul(map, float4(P, 1)).xyz;
+		along = mul((float3x3)map, V * stepSize);
+		if (is_saturated(clipspace_to_uv(at))) break;
+	}
+	[branch]
+	if (cascade > 0)
+	{
+		const float4x4 map = load_entitymatrix(light.GetMatrixIndex() + cascade - 1);
+		next = mul(map, float4(P, 1)).xyz;
+		next_along = mul((float3x3)map, V * stepSize);
+	}
+	const float3 start = P;
+	// Perform ray marching to integrate light volume along view ray:
+""", "volumetricLight_Directional")
+    a, b = text.index("		for (uint cascade = 0;"), text.index("		if (GetFrame().options & OPTION_BIT_VOLUMETRICCLOUDS_CAST_SHADOW)")
+    text = text[:a]+"""		[loop]
+		while (cascade > 0 && is_saturated(clipspace_to_uv(next + next_along * i)))
+		{
+			at = next;
+			along = next_along;
+			[branch]
+			if (--cascade > 0)
+			{
+				const float4x4 map = load_entitymatrix(light.GetMatrixIndex() + cascade - 1);
+				next = mul(map, float4(start, 1)).xyz;
+				next_along = mul((float3x3)map, V * stepSize);
+			}
+		}
+		shadow = saturate(AraOpen(P, 0) * 40); // not in caves, see open_sky
+		[branch]
+		if (cascade < cascades && shadow.r > 0)
+			shadow *= shadow_2D(light, at.z + along.z * i, clipspace_to_uv(at.xy + along.xy * i), cascade, input.pos.xy);
+
+"""+text[b:]
     text = replace(text, "		accumulation += shadow;\n", """		[branch]
 		if (under)
 		{
@@ -524,7 +566,7 @@ def sun_haze(text):
 		}
 		accumulation += shadow;
 """, "volumetricLight_Directional")
-    text = replace(text, "		// Evaluate sample height for height fog", "		shadow *= AraSmokeShadow(P);\n		shadow *= saturate(AraOpen(P, 0) * 40); // not in caves, see open_sky\n\n		// Evaluate sample height for height fog", "volumetricLight_Directional")
+    text = replace(text, "		// Evaluate sample height for height fog", "		shadow *= AraSmokeShadow(P);\n\n		// Evaluate sample height for height fog", "volumetricLight_Directional")
     return replace(text, "* atmosphere_transmittance, 1)));", "* atmosphere_transmittance * (1 - 0.85 * AraOvercast()) * tint, 1)));", "volumetricLight_Directional")
 
 
@@ -684,7 +726,52 @@ def figure_shade(text):
 
 
 def light_range(text):
+    # Whether something that colours light is in a step of the sun's shadow map or in the map of a lamp, see coloured_maps in renderer.py
+    text = replace(text, "	inline bool IsStaticLight()\n", "	inline bool HasGlass(uint cascade = 0)\n	{\n		return GetFlags() & (32u << min(cascade, 2u));\n	}\n	inline bool IsStaticLight()\n", "ShaderInterop_Renderer")
     return replace(text, "\tinline half GetRange2Rcp()\n\t{\n\t\treturn GetColor().a;", "\tinline float GetRange2Rcp()\n\t{\n\t\tconst float rcp = GetColor().a;\n\t\treturn rcp * rcp;", "ShaderInterop_Renderer")
+
+
+def shadow_colours(text):
+    """What glass lets through is only looked up in maps that hold some, see coloured_maps in renderer.py."""
+    text = replace(text, "half2 radius, min16uint2 pixel)\n", "half2 radius, min16uint2 pixel, bool glass)\n", "shadowHF")
+    a, b = text.index("	half3 shadow = 0;\n	const half cmpf16 = (half)cmp;\n"), text.index("// This is used to clamp the uvs to last texel center")
+    text = text[:a]+"""	half3 shadow = 0;
+#ifdef DISABLE_SOFT_SHADOWMAP
+	const float2 at = clamp(uv, uv_clamping.xy, uv_clamping.zw);
+	[branch]
+	if (glass)
+	{
+		const half4 tint = texture_shadowatlas_transparent.SampleLevel(sampler_linear_clamp, at, 0);
+		shadow = texture_shadowatlas.SampleCmpLevelZero(sampler_cmp_depth, at, cmp).r * lerp(1, tint.rgb, step((half)cmp, tint.a));
+	}
+	else shadow = texture_shadowatlas.SampleCmpLevelZero(sampler_cmp_depth, at, cmp).r;
+	return shadow;
+#else
+	const float2 spread = GetFrame().shadow_atlas_resolution_rcp.xy * mad(radius, 8, 2); // remap radius to try to match ray traced shadow result
+	[branch]
+	if (glass)
+	{
+		[loop]
+		for (min16uint i = 0; i < soft_shadow_sample_count; ++i)
+		{
+			const float2 at = clamp(mad(vogel_points[i], spread, uv), uv_clamping.xy, uv_clamping.zw);
+			const half4 tint = texture_shadowatlas_transparent.SampleLevel(sampler_linear_clamp, at, 0);
+			shadow += texture_shadowatlas.SampleCmpLevelZero(sampler_cmp_depth, at, cmp).r * lerp(1, tint.rgb, step((half)cmp, tint.a));
+		}
+	}
+	else
+	{
+		[loop]
+		for (min16uint i = 0; i < soft_shadow_sample_count; ++i)
+			shadow += texture_shadowatlas.SampleCmpLevelZero(sampler_cmp_depth, clamp(mad(vogel_points[i], spread, uv), uv_clamping.xy, uv_clamping.zw), cmp).r;
+	}
+	return shadow * soft_shadow_sample_count_rcp;
+#endif
+}
+
+"""+text[b:]
+    text = replace(text, ": light.GetRadius(), pixel);\n", ": light.GetRadius(), pixel, light.HasGlass(cascade));\n", "shadowHF")
+    return replace(text, "shadow_border_clamp(light, uv_slice.z), light.GetRadius(), pixel);\n", "shadow_border_clamp(light, uv_slice.z), light.GetRadius(), pixel, light.HasGlass());\n", "shadowHF")
 
 
 def contact_shadows(text):
@@ -1000,7 +1087,7 @@ patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_fi
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
            "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: shown("tonemap")(film(dithering(t))), "volumetricCloud_reprojectCS.hlsl": clouds,
-           "fogHF.hlsli": lambda t: shown("fogHF")(open_fog(fog(t))), "lightingHF.hlsli": lambda t: shown("lightingHF")(soft_lamps(open_sky(lamp_size(mirrored_once(panel_power(far_lights(glow_in_gas(sky_light(panel_shadow(sun_shadow(t))))))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: shared_lamps(open_bounce(figure_shade(t))), "globals.hlsli": lambda t: seen_clusters(mirrored(t)), "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: probe_edge(sky_detail(emission_once(t)))}
+           "fogHF.hlsli": lambda t: shown("fogHF")(open_fog(fog(t))), "lightingHF.hlsli": lambda t: shown("lightingHF")(soft_lamps(open_sky(lamp_size(mirrored_once(panel_power(far_lights(glow_in_gas(sky_light(panel_shadow(sun_shadow(t))))))))))), "ShaderInterop_Renderer.h": light_range, "shadowHF.hlsli": shadow_colours, "shadingHF.hlsli": lambda t: shared_lamps(open_bounce(figure_shade(t))), "globals.hlsli": lambda t: seen_clusters(mirrored(t)), "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: probe_edge(sky_detail(emission_once(t)))}
 for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "rtdiffuseCS", "raytraceCS", "raytraceCS_rtapi",
              "renderlightmapPS", "renderlightmapPS_rtapi"):
     patches[name+".hlsl"] = (lambda first: lambda text: every_surface(first(text) if first else text))(patches.get(name+".hlsl"))
@@ -1103,6 +1190,22 @@ def under_water(text):
     return replace(text, "(1 - ocean.extinction_color.rgb) * saturate(exp(-camera_depth * 0.25 * ocean.water_color.a));", "ocean.water_color.rgb / max(0.001, max3(ocean.water_color.rgb)) * exp(-camera_depth * 0.5 * ocean.extinction_color.rgb);", where)
 
 
+def mirror_tiles(text):
+    """Which tiles hold something that mirrors. Four pixels are read at once, and the rows take turns: every pixel is still seen, with a quarter of the reads."""
+    a, b = text.index("	[loop]\n"), text.index("	tile_minmax_roughness_horizontal[DTid.xy]")
+    return text[:a]+"""	[loop]
+	for (uint i = 0; i < SSR_TILESIZE / 4; ++i)
+	{
+		const float2 uv = float2(tile_upperleft.x + i * 4 + (DTid.y & 1) * 2 + 1, DTid.y + 1) / dim;
+		const float4 there = texture_depth.GatherRed(sampler_point_clamp, uv), rough = select(there == 0, 1, texture_normal_roughness.GatherBlue(sampler_point_clamp, uv));
+		maxRoughness = max(maxRoughness, max(max(rough.x, rough.y), max(rough.z, rough.w)));
+		minRoughness = min(minRoughness, min(min(rough.x, rough.y), min(rough.z, rough.w)));
+	}
+
+"""+text[b:]
+
+
+patches["ssr_tileMaxRoughness_horizontalCS.hlsl"] = mirror_tiles
 patches["underwaterCS.hlsl"] = under_water
 patches["oceanSurfacePS.hlsl"] = lambda text: (here/"shaders/araSeaPS.hlsl").read_text()
 patches["oceanUpdateGradientFoldingCS.hlsl"] = lambda text: (here/"shaders/araSeaFoldCS.hlsl").read_text()

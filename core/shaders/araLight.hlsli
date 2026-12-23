@@ -22,11 +22,19 @@ inline half3 AraSunShadow(in ShaderEntity light, in Surface surface, half NdotL)
 	const float2 spread = GetFrame().shadow_atlas_resolution_rcp.xy * mad(light.GetRadius(), 8, 2), base = mad(clipspace_to_uv(at.xy) + float2(cascade, 0), light.shadowAtlasMulAdd.xy, light.shadowAtlasMulAdd.zw);
 	const float4 border = shadow_border_clamp(light, cascade);
 	float4 lit = float4(0, 0, 0, taps / ARA_STEP);
-	[unroll] for (uint k = 0; k < taps / ARA_STEP; ++k)
+	[branch] if (light.HasGlass(cascade))
 	{
-		const float2 uv = clamp(mad(vogel_points[k * ARA_STEP + AraFirst()], spread, base), border.xy, border.zw);
-		const half4 tint = colours.SampleLevel(sampler_linear_clamp, uv, 0);
-		lit.rgb += atlas.SampleCmpLevelZero(sampler_cmp_depth, uv, at.z).r * lerp(1, tint.rgb, step((half)at.z, tint.a));
+		[unroll] for (uint k = 0; k < taps / ARA_STEP; ++k)
+		{
+			const float2 uv = clamp(mad(vogel_points[k * ARA_STEP + AraFirst()], spread, base), border.xy, border.zw);
+			const half4 tint = colours.SampleLevel(sampler_linear_clamp, uv, 0);
+			lit.rgb += atlas.SampleCmpLevelZero(sampler_cmp_depth, uv, at.z).r * lerp(1, tint.rgb, step((half)at.z, tint.a));
+		}
+	}
+	else
+	{
+		[unroll] for (uint k = 0; k < taps / ARA_STEP; ++k)
+			lit.rgb += atlas.SampleCmpLevelZero(sampler_cmp_depth, clamp(mad(vogel_points[k * ARA_STEP + AraFirst()], spread, base), border.xy, border.zw), at.z).r;
 	}
 	if (cascade == count) lit.rgb = lit.a;
 	lit = AraSum(lit);
