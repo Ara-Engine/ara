@@ -331,7 +331,8 @@ struct AraWeather {
 ARA void ara_weather(const AraWeather* value);
 ARA void ara_globals(const vec4* values,int count); // Global(0..31) in surface functions
 ARA void ara_dry(const vec4* boxes,int count);       // spaces without sea, four rows each, up to 12
-ARA void ara_open_sky(const uint8_t* cells,int x,int y,int z); // how much sky each of 128x64x128 cubic metres sees, from this corner on, see araOpen.hlsli. Null for none
+ARA void ara_open_fill(const uint8_t* cells); // the next map, on any thread, one at a time
+ARA void ara_open_sky(int on,int x,int y,int z); // on: show the map that was filled last
 ARA void ara_shallows(const vec4* water);             // the nearest water, two rows, see AraShallows in araSurface.hlsli. Null for none
 ARA int ara_ocean_height(int count,const vec3* at,vec3* surface);
 

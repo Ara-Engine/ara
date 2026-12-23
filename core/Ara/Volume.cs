@@ -165,7 +165,7 @@ public static partial class World
     public static Haul Dig(Form form)
     {
         var got = Ara.Terrain.Main is { } land && land.Reaches(form.Bounds) ? land.Dig(form) : default;
-        foreach (var v in All<Volume>()) if (v.Near(form.Bounds) && v.Dig(form) is { Total: > 0 } more && more.Total > got.Total) got = more;
+        foreach (var b in All<Blocks>()) b.Dig(form); foreach (var v in All<Volume>()) if (v.Near(form.Bounds) && v.Dig(form) is { Total: > 0 } more && more.Total > got.Total) got = more;
         return got;
     }
 }
