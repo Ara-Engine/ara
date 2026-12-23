@@ -14,7 +14,7 @@ static class Bastion
             p.Title = "Paused"; p.Restart = match.Begin;
             p.Entries.Add(("Main menu", () => { p.Show(false); match.ShowMenu(); }));
         });
-        Sound.Load("engine/sounds/music_calm.ogg")?.Play(.35f, 1, Bus.Music, loop: true);
+        Match.Theme.Play("build", 3);
         Staging.Apply(match);
         return match;
     }

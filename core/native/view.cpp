@@ -80,8 +80,8 @@ static bool picture_set=false;
 static AraCamera lens{};
 static Entity weather_entity;
 static std::vector<std::unique_ptr<wi::TrailRenderer>> ribbons,ribbons_drawn;
-static wi::Resource grade_lut;
-static uint32_t grade_id=~0u,panorama_id=~0u;
+static wi::Resource grading; // a cube of colours
+static uint32_t panorama_id=~0u;
 static AraStats stats{};
 static Sampler default_sampler;
 static double elapsed_time;
@@ -280,8 +280,10 @@ ARA const AraInput* ara_poll() {
     case SDL_TEXTINPUT: {
         size_t n=std::strlen(e.text.text);
         if (typed+n<sizeof input.text) {std::memcpy(input.text+typed,e.text.text,n+1);typed+=n;}
+        input.composing[0]=0;
         break;
     }
+    case SDL_TEXTEDITING: std::snprintf(input.composing,sizeof input.composing,"%s",e.edit.text);break;
     case SDL_MOUSEMOTION: {
         int w,h;
         SDL_GetWindowSize(window,&w,&h);
@@ -356,6 +358,15 @@ ARA void ara_cursor(int captured,int visible) {
     SDL_SetRelativeMouseMode(captured?SDL_TRUE:SDL_FALSE);
     SDL_ShowCursor(visible && !captured?SDL_ENABLE:SDL_DISABLE);
 }
+ARA void ara_type_at(vec4 r) {
+    if (!window) return;
+    int w,h;
+    SDL_GetWindowSize(window,&w,&h);
+    float sx=float(w)/std::max(1,out_width),sy=float(h)/std::max(1,out_height);
+    SDL_Rect rect{int(r.x*sx),int(r.y*sy),std::max(1,int(r.z*sx)),std::max(1,int(r.w*sy))};
+    SDL_SetTextInputRect(&rect);
+}
+
 ARA void ara_cursor_shape(int shape) {
     static SDL_Cursor* made[7]={};
     static constexpr SDL_SystemCursor kinds[7]={SDL_SYSTEM_CURSOR_ARROW,SDL_SYSTEM_CURSOR_IBEAM,SDL_SYSTEM_CURSOR_HAND,SDL_SYSTEM_CURSOR_SIZEWE,
@@ -580,6 +591,8 @@ ARA void ara_render(float dt) {
     {
         auto cmd=device->BeginCommandList();
         upload_textures(cmd);
+        clear_canvases(cmd);
+        draw_videos(cmd);
         upload_materials(cmd);
         draw_canvases(cmd);
     }
@@ -683,6 +696,32 @@ bool small_image(const uint8_t* file,size_t size,int side,bool fit,uint8_t* rgba
     stbi_image_free(pixels);
     return true;
 }
+}
+ARA void ara_grade(const uint32_t* cube,int side) {
+    grading={};
+    if (cube) {
+        gpu::TextureDesc desc;
+        desc.type=gpu::TextureDesc::Type::TEXTURE_3D;
+        desc.width=desc.height=desc.depth=uint32_t(side);
+        desc.format=gpu::Format::R10G10B10A2_UNORM;
+        desc.bind_flags=gpu::BindFlag::SHADER_RESOURCE;
+        gpu::SubresourceData data;
+        data.data_ptr=cube;data.row_pitch=uint32_t(side*4);data.slice_pitch=uint32_t(side*side*4);
+        gpu::Texture t;
+        if (device->CreateTexture(&desc,&data,&t)) grading.SetTexture(t);
+    }
+    scene->weather.colorGradingMap=grading;
+}
+ARA int ara_image(const char* path,uint8_t* rgba,int* width,int* height) {
+    wi::vector<uint8_t> file;
+    int parts=0;
+    if (!wi::helper::FileRead(path,file)) return 0;
+    if (!rgba) return stbi_info_from_memory(file.data(),int(file.size()),width,height,&parts);
+    auto* data=stbi_load_from_memory(file.data(),int(file.size()),width,height,&parts,4);
+    if (!data) return 0;
+    std::memcpy(rgba,data,size_t(*width)*size_t(*height)*4);
+    stbi_image_free(data);
+    return 1;
 }
 ARA int ara_image_small(const char* path,int side,uint8_t* rgba,int* width,int* height) {
     wi::vector<uint8_t> file;
@@ -1073,6 +1112,7 @@ ARA void ara_camera(const AraCamera* v) {
     lens.cut=cut;
     place_camera();
 }
+// The picture shakes by less than a pixel for smooth edges. What is drawn over it must not shake along.
 ARA void ara_project(int count,const vec3* world,vec3* screen) {
     auto matrix=camera.GetViewProjection();
     auto flat=camera.GetView();
@@ -1081,11 +1121,11 @@ ARA void ara_project(int count,const vec3* world,vec3* screen) {
         auto c=XMVector4Transform(p,matrix);
         float w=XMVectorGetW(c),depth=XMVectorGetZ(XMVector4Transform(p,flat));
         float d=std::abs(w)>1e-6f?1/w:0;
-        screen[i]={frame.left+(XMVectorGetX(c)*d*.5f+.5f)*frame_width(),frame.top+(.5f-XMVectorGetY(c)*d*.5f)*frame_height(),depth};
+        screen[i]={frame.left+((XMVectorGetX(c)*d-camera.jitter.x)*.5f+.5f)*frame_width(),frame.top+(.5f-(XMVectorGetY(c)*d-camera.jitter.y)*.5f)*frame_height(),depth};
     }
 }
 ARA void ara_unproject(vec2 pixel,vec3* origin,vec3* direction) {
-    float x=(pixel.x-frame.left)/frame_width()*2-1,y=1-(pixel.y-frame.top)/frame_height()*2;
+    float x=(pixel.x-frame.left)/frame_width()*2-1+camera.jitter.x,y=1-(pixel.y-frame.top)/frame_height()*2+camera.jitter.y;
     auto inverse=camera.GetInvViewProjection();
     auto a=XMVector3TransformCoord(XMVectorSet(x,y,1,1),inverse),b=XMVector3TransformCoord(XMVectorSet(x,y,.0001f,1),inverse);
     XMFLOAT3 o,d;
@@ -1110,8 +1150,9 @@ ARA void ara_weather(const AraWeather* v) {
     w.sky_rotation=v->panorama_angle;
     w.horizon=xm(v->horizon);w.zenith=xm(v->zenith);w.ambient=xm(v->ambient);
     w.skyExposure=v->exposure;w.stars=v->stars;
-    w.SetOverrideFogColor(v->fog_tinted);
-    if (v->fog_tinted) w.horizon=xm(v->fog_color);
+    w.SetOverrideFogColor(v->fog_tinted>=1);
+    w.rain_splash_scale=v->fog_tinted; // for fogHF: how much of its own colour the fog has already
+    if (v->fog_tinted>0) w.horizon=xm(v->fog_color);
     w.fogStart=v->fog_start;w.fogDensity=v->fog_density;
     w.SetHeightFog(v->fog_height);
     w.fogHeightStart=v->fog_bottom;w.fogHeightEnd=v->fog_top;
@@ -1163,12 +1204,8 @@ ARA void ara_weather(const AraWeather* v) {
     if (old.wind_dir.x*o.wind_dir.x+old.wind_dir.y*o.wind_dir.y>.94f && was) o.wind_dir=old.wind_dir;
     bool changed=old.patch_length!=o.patch_length || old.wind_dir.x!=o.wind_dir.x || old.wind_dir.y!=o.wind_dir.y;
     if (v->ocean && was && changed && scene->ocean.IsValid()) scene->ocean.Create(o);
-    if (grade_id!=v->grade) {
-        grade_id=v->grade;
-        auto* t=texture(grade_id);
-        w.colorGradingMap=t?t->resource:wi::Resource{};
-        w.colorGradingMapName=t?"grade":"";
-    }
+    w.colorGradingMap=grading;
+    w.colorGradingMapName=grading.IsValid()?"grade":"";
     w.rain_scale=float(surface_blocks()+1); // for araDry.hlsli
     scene->weather=w;
     globals.wetness=v->wetness;globals.puddles=v->puddles;globals.snow=v->snow;

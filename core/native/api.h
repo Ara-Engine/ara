@@ -41,7 +41,8 @@ struct AraInput {
     uint32_t mouse_buttons; // bit 0 left, 1 right, 2 middle, 3 and 4 side buttons
     uint32_t mouse_taps;
     AraPad pads[4];
-    char text[64];          // UTF-8 typed since the previous poll
+    char text[256];         // UTF-8 typed since the previous poll
+    char composing[128];    // UTF-8 that an input method is still working on, for Chinese, Japanese and Korean
     int width,height;       // drawable size in pixels
     int focused,closed;
 };
@@ -73,6 +74,7 @@ ARA void ara_window(int width,int height,int fullscreen,int vsync);
 ARA void ara_viewport(int x,int y,int width,int height); // part of the output that shows the 3D view, all zero fills it
 ARA void ara_title(const char* title);
 ARA void ara_cursor(int captured,int visible);
+ARA void ara_type_at(vec4 rect); // where typed text goes, in pixels, so that the list of an input method opens beside it
 ARA void ara_cursor_shape(int shape);           // 0 arrow, 1 text, 2 hand, 3 sideways, 4 up and down, 5 move, 6 crosshair
 ARA const char* ara_clipboard();
 ARA void ara_clipboard_set(const char* text);
@@ -313,7 +315,7 @@ struct AraWeather {
     uint32_t panorama; float panorama_angle;
     vec3 horizon,zenith,ambient;
     float exposure,stars;
-    vec3 fog_color; int fog_tinted;
+    vec3 fog_color; float fog_tinted; // 0 takes the colour of the sky
     float fog_start,fog_density,fog_bottom,fog_top; int fog_height;
     float haze;             // multiplies the aerosol part of the atmosphere
     vec3 wind; float gust,gust_size;
@@ -324,7 +326,6 @@ struct AraWeather {
     int ocean;
     float sea_level,wave_height,wave_length,wave_chop,wave_speed;
     vec4 water_color; vec3 water_extinction;
-    uint32_t grade;         // 256x16 colour lookup strip
     float wetness,puddles,snow,ripples; // surface weathering, 0..1
     vec4 flash;             // lightning in the clouds: direction from the camera, strength
 };
@@ -375,15 +376,24 @@ struct AraQuad {
 };
 ARA void ara_highlight(const uint64_t* objects,int count); // objects that a quad of kind 6 outlines, until the next call
 ARA void ara_wireframe(int on);
+ARA void ara_grade(const uint32_t* cube,int side); // what becomes of each colour at the end, 10 bits each, red moves fastest. Null for as it is
+ARA int ara_image(const char* path,uint8_t* rgba,int* width,int* height); // decode a file, or only ask for its size with null
 ARA int ara_image_small(const char* path,int side,uint8_t* rgba,int* width,int* height); // square preview of an image file, any thread
 ARA void ara_ui(const AraQuad* quads,int count);  // adds to this frame, null starts over
 ARA void ara_canvas(uint32_t texture,vec4 clear,const AraQuad* quads,int count); // replace what is on a canvas, before the next picture
 ARA void ara_message(const char* title,const char* text); // a window of the system, for when there is no other left
 ARA uint32_t ara_font_load(const char* path);
 struct AraGlyph {float x,y,w,h,advance; vec4 uv; uint32_t texture;}; // offsets from the pen on the baseline
-ARA int ara_glyph(uint32_t font,float size,uint32_t codepoint,int phase,AraGlyph* out); // phase: quarters of a pixel right of a whole one
+ARA int ara_glyph(uint32_t font,float size,uint32_t codepoint,int phase,AraGlyph* out); // phase: quarters of a pixel right of a whole one. With the highest bit set the codepoint is the number of a glyph in the font, from ara_shape
+ARA int ara_font_has(uint32_t font,uint32_t codepoint);
 ARA void ara_font_metrics(uint32_t font,float size,float* ascent,float* descent,float* line);
 ARA float ara_kerning(uint32_t font,float size,uint32_t left,uint32_t right);
+struct AraLetter {uint32_t font; int glyph; float x,y,advance; int start,right;}; // offsets from the pen, the first character it stands for, 1 when it runs right to left
+// One line of text as glyphs from left to right, with the font of each character. direction 0 as the text says, 1 left to right, 2 right to left. Returns how many.
+ARA int ara_shape(const uint32_t* text,int count,const uint32_t* fonts,float size,int direction,uint32_t language,AraLetter* out,int capacity,int* right);
+ARA int ara_bidi(const uint32_t* text,int count,int direction,uint8_t* out); // only the levels that decide the order, even ones run left to right. Returns that of the line
+// For each character: 1 a new line may start here, 2 a new letter starts here as readers count them, 4 a new word starts here.
+ARA void ara_breaks(const uint32_t* text,int count,uint8_t* out);
 
 // ---- models: glTF, GLB, FBX and OBJ
 struct AraModelInfo {int nodes,meshes,materials,clips,bones,triangles; AraBounds bounds;};
@@ -523,17 +533,51 @@ struct AraVoice {
     float reverb;
     float pan;              // when not spatial
     float start;            // seconds
+    float priority;         // each step counts like 6 dB when there are too many
+    uint32_t ignore;        // the body that carries it does not muffle it
+    uint64_t when;          // on the clock of the mixer, 0 for now
 };
+struct AraEffects {
+    float gain;             // dB
+    float low,high;         // the highest and the lowest tone that pass, in Hz
+    float bass,middle,treble;// dB
+    float squeeze,drive;    // 0 to 1
+    float echo,echo_time,echo_repeat;
+    float reverb;           // added to that of the voices
+    float pitch;            // half tones, the speed stays
+};
+struct AraMeter {float peak,level,loudness,recent,whole,reduction,leveled,ducked; int voices,heard,rays;}; // dB and LUFS
 ARA uint32_t ara_sound_load(const char* path);
 ARA uint32_t ara_sound_create(const float* samples,int frames,int channels,int rate);
 ARA float ara_sound_length(uint32_t sound);
 ARA float ara_sound_loudness(uint32_t sound,float at,float span); // 0 to 1, in this many seconds around a moment
+
+ARA void ara_sound_limit(uint32_t sound,int copies); // of it at once, loops do not count
 ARA uint32_t ara_voice_play(const AraVoice* voice);
 ARA void ara_voice_set(uint32_t id,const AraVoice* voice);
-ARA void ara_voice_stop(uint32_t id,float fade); // 0 stops everything
+ARA void ara_voice_effects(uint32_t id,const AraEffects* effects);
+ARA void ara_voice_stop(uint32_t id,float fade,uint64_t when); // 0 stops everything
 ARA int ara_voice_active(uint32_t id);
+ARA float ara_voice_loud(uint32_t id);          // how loud the recording is at this moment, 0 to 1, whatever its volume. For lips
+ARA float ara_voice_wall(uint32_t id);          // 0 in the open, 1 behind something thick
 ARA void ara_bus(int bus,float gain,float lowpass);
+ARA void ara_bus_effects(int bus,const AraEffects* effects);
+ARA void ara_duck(int bus,int under,float by,float above); // turn one group down by this many dB while another is louder than that
 ARA void ara_listener(vec3 position,quat rotation,vec3 velocity);
-ARA void ara_reverb(float size,float damping,float wet);
+ARA void ara_walls(uint32_t mask);              // look for what stands between the ear and the voices, once per frame
+ARA void ara_reverb(float seconds,float size,float damping,float wet);
+ARA void ara_audio_comfort(int mode);           // 0 as it is, 1 never loud for long, 2 for the night
 ARA void ara_audio_pause(int paused);
+ARA void ara_audio_hold(uint32_t groups);       // their voices stop where they are, a bit for each
+ARA uint64_t ara_audio_clock();                 // samples since the start
+ARA void ara_audio_meter(int bus,AraMeter* meter);
 ARA int ara_audio_render(float* stereo,int frames); // offscreen mix at 48 kHz for films and tests
+
+// ---- videos: MP4 with H.264 and AAC, decoded on a thread of their own. Times go on through the loops
+struct AraVideo {int width,height,turn; float aspect,rate; double length; int sound;}; // turn: quarters to the right it has to be turned to stand upright
+ARA uint32_t ara_video_open(const char* path,int loop,int wait,AraVideo* about); // wait: ara_video_show gives the right picture however long it takes
+ARA int ara_video_show(uint32_t video,double time,uint32_t canvas); // draw the picture of that moment. Returns its number, -1 while there is none
+ARA void ara_video_seek(uint32_t video,double time);
+ARA uint32_t ara_video_play(uint32_t video,const AraVoice* voice); // its sound, a voice like any other
+ARA double ara_video_heard(uint32_t video,uint32_t voice);         // the time in the video that the sound has reached, -1 without a device
+ARA void ara_video_close(uint32_t video);

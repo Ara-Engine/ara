@@ -8,7 +8,7 @@ namespace Ara;
 public sealed unsafe class Animator : Component
 {
     struct Playing { public int clip; public string name; public double time; public float speed, fade; public bool on, loop, additive, hold; public float[]? bones; public Action? done; }
-    Playing main, over; Mix? mix; int[] mixed = []; float value;
+    Playing main, over; Medley? mix; int[] mixed = []; float value;
     readonly Dictionary<int, (Vector3 target, Vector3 pole, Quaternion turn, bool exact, float weight)> reach = [];
     readonly Dictionary<int, (Vector3 target, float weight, float limit)> looks = [];
     /// <summary>Plays this when it starts.</summary>
@@ -46,7 +46,7 @@ public sealed unsafe class Animator : Component
     public void Blend(float value, params (string name, float at)[] points)
     {
         this.value = value; if (mix != null && mixed.Length == points.Length) return;
-        var parts = points.Select(p => new Mix.Part(Index(p.name), new(p.at, 0), 1)).Where(p => p.Clip >= 0).OrderBy(p => p.At.X).ToArray(); if (parts.Length == 0 || Model is not { } model) return;
+        var parts = points.Select(p => new Medley.Part(Index(p.name), new(p.at, 0), 1)).Where(p => p.Clip >= 0).OrderBy(p => p.At.X).ToArray(); if (parts.Length == 0 || Model is not { } model) return;
         Ease(.2f); main = default; mixed = new int[points.Length]; mix = new(model, parts, true, false, true); mix.Tick(new(value, 0), 0);
     }
     /// <summary>Play once on top of everything else, on the whole body or from one bone outwards; "upper body" and "arms" work too. A new one takes the place of the last.

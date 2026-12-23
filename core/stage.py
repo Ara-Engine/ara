@@ -224,7 +224,7 @@ def fog(text):
     # Under a closed cover the air is grey too.
     text = replace(text, "inline half4 GetFog(float distance", "#include \"araDeck.hlsli\"\ninline half4 GetFog(float distance", "fogHF")
     text = replace(text, "inscatteringColor *= UniformPhase();", "inscatteringColor *= UniformPhase() * (1 - 0.8 * AraOvercast());", "fogHF")
-    return replace(text, "		fogColor = texture_skyluminancelut.SampleLevel(sampler_point_clamp, float2(0.5, 0.5), 0).rgb;\n", "		fogColor = lerp(texture_skyluminancelut.SampleLevel(sampler_point_clamp, float2(0.5, 0.5), 0).rgb, AraHaze(), AraOvercast());\n", "fogHF")
+    return replace(text, "		fogColor = texture_skyluminancelut.SampleLevel(sampler_point_clamp, float2(0.5, 0.5), 0).rgb;\n", "		fogColor = lerp(lerp(texture_skyluminancelut.SampleLevel(sampler_point_clamp, float2(0.5, 0.5), 0).rgb, AraHaze(), AraOvercast()), GetHorizonColor(), GetWeather().rain_splash_scale);\n", "fogHF")
 
 
 def sun_shadow(text):
@@ -517,13 +517,51 @@ def traced_first(where, light, uv):
     return patch
 
 
+def focus(text):
+    # What is in focus and what is not was decided for whole pixels of the depth, which is coarser than the picture and moves by a part of a pixel in
+    # every frame. Outlines in front of a blurred background were jagged. Ask around the pixel instead, where it stands without that movement.
+    # What is only a little out of focus came from the picture of half the size, all in steps. Blur that at full size.
+    where = "depthoffield_upsampleCS"
+    text = replace(text, "[numthreads(", """// How much comes from the picture of half the size.
+float AraHalf(float coc) { return smoothstep(0.9, 2.2, coc); }
+
+[numthreads(""", where)
+    text = replace(text, "	const float center_depth = texture_lineardepth.SampleLevel(sampler_point_clamp, uv, 0);\n", "", where)
+    a, b = text.index("	const float coc = get_coc(center_depth);"), text.index("	float4 color = float4(lerp(")
+    return text[:a]+"""	uint2 ara_size; texture_lineardepth.GetDimensions(ara_size.x, ara_size.y);
+	const float2 ara_step = 0.75 * max(postprocess.resolution_rcp, rcp(float2(ara_size))), ara_at = uv + GetCamera().temporalaa_jitter * float2(0.5, -0.5);
+	float combinedFactor = 0;
+	for (int y = -1; y <= 1; ++y)
+		for (int x = -1; x <= 1; ++x)
+		{
+			const float depth = texture_lineardepth.SampleLevel(sampler_point_clamp, ara_at + float2(x, y) * ara_step, 0);
+			const float coc = AraHalf(get_coc(depth)), foreground = lerp(AraHalf(maxcoc), coc, saturate(1.0 - GetCamera().z_far * (depth - mindepth)));
+			combinedFactor += lerp(coc, foreground, alpha) * (2 - abs(x)) * (2 - abs(y)) / 16.0;
+		}
+	const float ara_coc = get_coc(texture_lineardepth.SampleLevel(sampler_point_clamp, ara_at, 0));
+	[branch]
+	if (ara_coc > 0.1 && combinedFactor < 0.999)
+	{
+		float4 sum = float4(fullres.rgb, 1) * SampleAlpha(ara_coc);
+		for (uint i = 0; i < ringSampleCount[2]; ++i)
+		{
+			const float2 way = disc[i].xy * 3 * ara_coc * GetCamera().aperture_shape * postprocess.resolution_rcp;
+			const float there = get_coc(texture_lineardepth.SampleLevel(sampler_point_clamp, ara_at + way, 0));
+			sum += float4(input.SampleLevel(sampler_linear_clamp, uv + way, 0).rgb, 1) * SampleAlpha(there) * saturate(1.5 * there - length(disc[i].xy) * 3 * ara_coc + 1);
+		}
+		fullres.rgb = sum.rgb / sum.a;
+	}
+
+"""+text[b:]
+
+
 patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_first("objectHF", "	TiledLighting(surface, lighting, flat_tile_index, camera);\n", "ScreenCoord")(object_shader(t)),
            "visibility_shadeCS.hlsl": traced_first("visibility_shadeCS", "	TiledLighting(surface, lighting, entity_flat_tile_index, camera);\n", "surface.screenUV"), "surfaceHF.hlsli": ray_surface, "skyHF.hlsli": sky,
            "rtdiffuseCS.hlsl": emission_once, "ddgi_raytraceCS.hlsl": probes, "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
            "emittedparticle_emitCS.hlsl": emit, "emittedparticle_simulateCS.hlsl": simulate, "emittedparticleHF.hlsli": haze_input, "emittedparticleVS_shadow.hlsl": ball_shadow, "emittedparticlePS_shadow.hlsl": ball_depth,
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
-           "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: film(dithering(t)), "volumetricCloud_reprojectCS.hlsl": clouds,
+           "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: film(dithering(t)), "volumetricCloud_reprojectCS.hlsl": clouds,
            "fogHF.hlsli": fog, "lightingHF.hlsli": lambda t: lamp_size(mirrored_once(far_lights(glow_in_gas(sky_light(sun_shadow(t)))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": figure_shade, "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: sky_detail(emission_once(t))}
 for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "rtdiffuseCS", "raytraceCS", "raytraceCS_rtapi",
              "renderlightmapPS", "renderlightmapPS_rtapi"):
@@ -681,7 +719,9 @@ def run(sdk, engine):
             publish(engine/"assets"/folder/p.name, p.read_bytes())
     for p in (here/"shaders/surfaces/previews").glob("*.png"):
         publish(engine/"assets/surfaces"/p.name, p.read_bytes())
-    for p in (here/"fonts").glob("*"):
+    for p in (here/"fonts").glob("*.*"):
         publish(engine/"fonts"/p.name, p.read_bytes())
+    import letters
+    letters.run(engine)
     if changed:
         print(f"  staged {changed} shader files")

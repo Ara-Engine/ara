@@ -81,7 +81,7 @@ public sealed unsafe class Cinema : Component
     /// <summary>What would move it by itself waits until the film is over: its own code, walking, falling. How it looks goes on.</summary>
     void Sleep(Node n)
     {
-        foreach (var c in n.Components) if (c.Enabled && c.hooks.Tick && c is not (Animator or Gait or Feet or Steps or Springs or Face or Health or Cinema or ModelView or Light or Particles)) { c.Enabled = false; asleep.Add(c); }
+        foreach (var c in n.Components) if (c.Enabled && c.hooks.Tick && c is not (Animator or Gait or Feet or Steps or Springs or Face or Speaker or Health or Cinema or ModelView or Light or Particles)) { c.Enabled = false; asleep.Add(c); }
         if (n.Get<Body>() is { Kind: BodyKind.Dynamic } b) { b.Kind = BodyKind.Kinematic; held.Add(b); }
     }
     void Wake()
@@ -125,6 +125,7 @@ public sealed unsafe class Cinema : Component
                 if (r.Of.Kind == TrackKind.Event) { foreach (var (name, act) in calls.ToArray()) if (name == c.Text) act(); if (!Playing) return; continue; }
                 if (!heard || !Ready(r)) continue; var s = c.Sound != "" ? Sound.Pick(c.Sound) : null; bool somewhere = r.Of.Target != "";
                 if (r.Of.Kind == TrackKind.Sound) { r.Voice = somewhere ? s?.Play(r.Who!.Position, c.Gain, c.Speed, 80) : s?.Play(c.Gain, c.Speed, Bus.Effects); continue; }
+                if (somewhere && r.Who!.Below<Speaker>().FirstOrDefault() is { } speaker) { r.Voice = null; speaker.Speak(Language.Quiet(c.Text).ToString(), s, speaker.Mood); continue; }
                 r.Voice = somewhere ? s?.Play(Head(r.Who!), c.Gain, c.Speed, 40, Bus.Voices) : s?.Play(c.Gain, c.Speed, Bus.Voices);
                 if (somewhere) { r.Face ??= r.Who!.Below<Face>().FirstOrDefault() ?? (r.Figure?.Model is { } m && Face.Any(m) ? r.Figure.Node.Add<Face>() : null); r.Face?.Follow(c.Text, s, Time.Now, s?.Seconds ?? (c.Length > 0 ? MathF.Min(c.Length, Face.Length(c.Text)) : Face.Length(c.Text))); }
             }
@@ -285,7 +286,7 @@ public sealed unsafe class Cinema : Component
         who = ""; shown = 0; string? words = null; float newest = -1; foreach (var r in Reels)
         {
             if (r.Of.Kind != TrackKind.Say || r.Of.Before(time) is not (>= 0 and var i)) continue; var c = r.Of.Cues[i]; float t = time - c.At, length = Film.Lasts(r.Of, c); if (t > length || c.Text == "" || c.At <= newest) continue;
-            newest = c.At; words = c.Text; shown = MathF.Min(Maths.Smooth(0, .12f, t), Maths.Smooth(length, length - .2f, t)); who = r.Name != "" ? r.Name : r.Of.Name != "" ? r.Of.Name : r.Of.Target.Split('/')[^1];
+            newest = c.At; words = Language.Quiet(c.Text).ToString(); shown = MathF.Min(Maths.Smooth(0, .12f, t), Maths.Smooth(length, length - .2f, t)); who = r.Name != "" ? r.Name : r.Of.Name != "" ? r.Of.Name : r.Of.Target.Split('/')[^1]; who = Language.Quiet(who).ToString();
         }
         return words;
     }
@@ -298,17 +299,17 @@ public sealed unsafe class Cinema : Component
         if (Film.Skippable && MathF.Max(hint, hold) > 0)
         {
             float k = MathF.Max(Maths.Clamp01(hint * 3), Maths.Clamp01(hold * 4)); var ink = Ui.Theme.Text.Fade(k); var at = new Vector2(w - 78, h - MathF.Max(high, 70) / 2); Ui.Circle(at, 15, Color.Black.Fade(.5f * k)); Ui.Arc(at, 15, 3, 0, 360, ink.Fade(.25f)); if (hold > 0) Ui.Arc(at, 15, 3.5f, 0, 360 * Maths.Clamp01(hold), ink);
-            Ui.Icon("skip-forward", Rect.Around(at, 16, 16), 14, ink); Ui.Text(Input.UsingPad ? "Hold A to skip" : "Hold Space to skip", at.X - 30, at.Y - 11, 20, ink, Align.Right);
+            Ui.Icon("skip-forward", Rect.Around(at, 16, 16), 14, ink); Ui.Text(Input.UsingPad ? Language.Say("Hold A to skip") : Language.Say("Hold Space to skip"), at.X - 30, at.Y - 11, 20, ink, Align.Right);
         }
         Ui.Layer = layer;
     }
     /// <summary>Words at the bottom of the picture, with the name of who says them.</summary>
     internal static void Subtitle(string words, string who, float shown, float bottom)
     {
-        const float size = 33; float wide = MathF.Min(1080, Ui.Width - 160), high = Ui.ParagraphHeight(words, wide, size, Font.Medium, 1.3f); var r = new Rect((Ui.Width - wide) / 2, bottom - high, wide, high);
+        Subtitles.Used = true; if (Subtitles.Size == 0) return; float size = 33 * Subtitles.Size, small = 22 * Subtitles.Size, wide = MathF.Min(1080, Ui.Width - 160), high = Ui.ParagraphHeight(words, wide, size, Font.Medium, 1.3f); var r = new Rect((Ui.Width - wide) / 2, bottom - high, wide, high);
         foreach (var (x, y, a) in ((float, float, float)[])[(0, 2, .85f), (1.5f, 1, .5f), (-1.5f, 1, .5f)]) Ui.Paragraph(words, r.Shift(x, y), size, Color.Black.Fade(a * shown), Align.Center, Font.Medium, 1.3f);
         Ui.Paragraph(words, r, size, Color.White.Fade(shown), Align.Center, Font.Medium, 1.3f); if (who == "") return;
-        Ui.Text(who, Ui.Width / 2, r.Y - 31 + 1.5f, 22, Color.Black.Fade(.8f * shown), Align.Center, Font.Strong); Ui.Text(who, Ui.Width / 2, r.Y - 31, 22, Ui.Theme.Accent.Fade(shown), Align.Center, Font.Strong);
+        Ui.Text(who, Ui.Width / 2, r.Y - small * 1.4f + 1.5f, small, Color.Black.Fade(.8f * shown), Align.Center, Font.Strong); Ui.Text(who, Ui.Width / 2, r.Y - small * 1.4f, small, Ui.Theme.Accent.Fade(shown), Align.Center, Font.Strong);
     }
 
     // ---- in the editor

@@ -213,14 +213,14 @@ sealed class Rule
 }
 
 /// <summary>Several movements at once, each with its share. Those that walk go through their steps together, foot by foot.</summary>
-sealed unsafe class Mix
+sealed unsafe class Medley
 {
     public readonly record struct Part(int Clip, Vector2 At, float Speed);
     public readonly Part[] Parts; readonly float[] share, stride; readonly bool two, follows, paced, loop;
     /// <summary>In pairs of steps, counted on through every change between gaits. And seconds for those that do not walk.</summary>
     public float Phase; public double Rest; float rate, speed = 1; bool backwards;
     readonly Model model;
-    public Mix(Model model, Part[] parts, bool follows, bool two, bool loop)
+    public Medley(Model model, Part[] parts, bool follows, bool two, bool loop)
     {
         this.model = model; Parts = parts; this.follows = follows; this.two = two; this.loop = loop; share = new float[parts.Length]; stride = new float[parts.Length];
         paced = follows;
@@ -335,7 +335,7 @@ sealed class Player
     public sealed class Part
     {
         public Layer Of = null!; public float[]? Bones; public Rule? Weight; public State[] States = []; public Way[] Ways = []; public int[] By = [], Along = [];
-        public int Now = -1; public Mix? Mix; public float Time, Share = 1; public Link? Last; public double Changed;
+        public int Now = -1; public Medley? Mix; public float Time, Share = 1; public Link? Last; public double Changed;
     }
     public readonly record struct Way(Link Link, bool Any, int[] From, int To, Rule When);
 
@@ -370,14 +370,14 @@ sealed class Player
         bool follows = s.By != "" || s.by != null;
         if (s.Motions.Count > 0)
         {
-            Mix.Part[] parts = follows ? [.. s.Motions.Select(One).Where(m => m.Clip >= 0)] : [One(Pick(s))];
+            Medley.Part[] parts = follows ? [.. s.Motions.Select(One).Where(m => m.Clip >= 0)] : [One(Pick(s))];
             if (parts.Length > 0 && parts[0].Clip >= 0) p.Mix = new(model, follows && s.Along == "" && s.along == null ? [.. parts.OrderBy(m => m.At.X)] : parts, follows, s.Along != "" || s.along != null, s.Loop);
         }
         // A walk that becomes another walk goes on with the same foot
         if (p.Mix != null && before != null) p.Mix.Phase = before.Phase;
         p.Mix?.Tick(Aim(p), 0);
     }
-    Mix.Part One(Motion m) => new(on.Index(m.Clip), m.At, m.Speed);
+    Medley.Part One(Motion m) => new(on.Index(m.Clip), m.At, m.Speed);
     static Motion Pick(State s)
     {
         if (s.Motions.Count == 1) return s.Motions[0]; float all = 0; foreach (var m in s.Motions) all += MathF.Max(0, m.At.X); float at = Rng.Game.Range(0f, all);

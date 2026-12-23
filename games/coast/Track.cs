@@ -212,6 +212,7 @@ public sealed class Track : Component
         for (int i = 0; i < 8; ++i) { var (s, c) = MathF.SinCos(i * MathF.Tau / 8); m.Part(Dark).Box(new(s * 1.6f, 22.95f, c * 1.6f), new(.06f, 2.5f, .06f)); } Shell(glass, new(1.58f, 21.7f), new(1.58f, 24.2f));
         m.Part(white).Box(new(-6, 1.4f, 3), new(5, 3.4f, 4)); m.Part(red); m.Place = Matrix4x4.CreateRotationY(0) * Matrix4x4.CreateTranslation(-6, 3.1f, .8f); m.Extrude([new(-2.8f, 0), new(2.8f, 0), new(0, 1.7f)], 4.4f);
         var tower = Put("Lighthouse", m.Create(), Ground(Lighthouse), Quaternion.Identity, Shape.Capsule(3.5f, 21).At(new(0, 10, 0)));
+        var gulls = tower.Spawn("Gulls"); gulls.Add<AmbienceZone>(z => { z.Round = true; z.Size = new(160, 160, 160); z.Blend = 50; z.Outside = 1; }); gulls.Add<StraySounds>(g => { g.Names = ["engine/sounds/gull"]; g.Gap = 1.6f; g.Gain = 1.2f; g.Near = 12; g.Far = 50; });
         beam = tower.Spawn("Lamp", new(0, 22.9f, 0)); beam.Helper = true; beam.Add<MeshView>(v => v.Mesh = new MeshBuilder().Part(new(Color.White, .2f) { Glow = new(1, .93f, .78f), GlowPower = 60 }).Ball(default, .35f, 16).Create());
         foreach (float turn in (float[])[0, 180]) { var n = beam.Spawn("Beam", default, Maths.Yaw(turn)); n.Helper = true; n.Add<Light>(l => { l.Kind = LightKind.Spot; l.Angle = 7; l.Power = 9000; l.Range = 420; l.Color = new(1, .93f, .78f); l.Beam = .25f; l.Shadows = false; }); }
     }

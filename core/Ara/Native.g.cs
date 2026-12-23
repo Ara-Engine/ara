@@ -39,7 +39,8 @@ namespace Ara;
     public uint mouse_buttons;
     public uint mouse_taps;
     public AraPad4 pads;
-    public fixed byte text[64];
+    public fixed byte text[256];
+    public fixed byte composing[128];
     public int width;
     public int height;
     public int focused;
@@ -332,7 +333,7 @@ namespace Ara;
     public float exposure;
     public float stars;
     public Vector3 fog_color;
-    public int fog_tinted;
+    public float fog_tinted;
     public float fog_start;
     public float fog_density;
     public float fog_bottom;
@@ -361,7 +362,6 @@ namespace Ara;
     public float wave_speed;
     public Vector4 water_color;
     public Vector3 water_extinction;
-    public uint grade;
     public float wetness;
     public float puddles;
     public float snow;
@@ -435,6 +435,17 @@ namespace Ara;
     public float advance;
     public Vector4 uv;
     public uint texture;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraLetter
+{
+    public uint font;
+    public int glyph;
+    public float x;
+    public float y;
+    public float advance;
+    public int start;
+    public int right;
 }
 
 [StructLayout(LayoutKind.Sequential)] internal unsafe struct AraModelInfo
@@ -653,6 +664,52 @@ namespace Ara;
     public float reverb;
     public float pan;
     public float start;
+    public float priority;
+    public uint ignore;
+    public ulong when;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraEffects
+{
+    public float gain;
+    public float low;
+    public float high;
+    public float bass;
+    public float middle;
+    public float treble;
+    public float squeeze;
+    public float drive;
+    public float echo;
+    public float echo_time;
+    public float echo_repeat;
+    public float reverb;
+    public float pitch;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraMeter
+{
+    public float peak;
+    public float level;
+    public float loudness;
+    public float recent;
+    public float whole;
+    public float reduction;
+    public float leveled;
+    public float ducked;
+    public int voices;
+    public int heard;
+    public int rays;
+}
+
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraVideo
+{
+    public int width;
+    public int height;
+    public int turn;
+    public float aspect;
+    public float rate;
+    public double length;
+    public int sound;
 }
 
 [InlineArray(4)] internal struct AraPad4 { AraPad first; }
@@ -685,6 +742,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_viewport(int x, int y, int width, int height);
     [DllImport(Library)] public static extern void ara_title([MarshalAs(UnmanagedType.LPUTF8Str)] string title);
     [DllImport(Library)] public static extern void ara_cursor(int captured, int visible);
+    [DllImport(Library)] public static extern void ara_type_at(Vector4 rect);
     [DllImport(Library)] public static extern void ara_cursor_shape(int shape);
     [DllImport(Library)] public static extern byte* ara_clipboard();
     [DllImport(Library)] public static extern void ara_clipboard_set([MarshalAs(UnmanagedType.LPUTF8Str)] string text);
@@ -765,14 +823,20 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern ulong ara_pick(Vector3 origin, Vector3 direction, float distance, Vector3* point, Vector3* normal, float* hit);
     [DllImport(Library)] public static extern void ara_highlight(ulong* objects, int count);
     [DllImport(Library)] public static extern void ara_wireframe(int on);
+    [DllImport(Library)] public static extern void ara_grade(uint* cube, int side);
+    [DllImport(Library)] public static extern int ara_image([MarshalAs(UnmanagedType.LPUTF8Str)] string path, byte* rgba, int* width, int* height);
     [DllImport(Library)] public static extern int ara_image_small([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int side, byte* rgba, int* width, int* height);
     [DllImport(Library)] public static extern void ara_ui(AraQuad* quads, int count);
     [DllImport(Library)] public static extern void ara_canvas(uint texture, Vector4 clear, AraQuad* quads, int count);
     [DllImport(Library)] public static extern void ara_message([MarshalAs(UnmanagedType.LPUTF8Str)] string title, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
     [DllImport(Library)] public static extern uint ara_font_load([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
     [DllImport(Library)] public static extern int ara_glyph(uint font, float size, uint codepoint, int phase, AraGlyph* @out);
+    [DllImport(Library)] public static extern int ara_font_has(uint font, uint codepoint);
     [DllImport(Library)] public static extern void ara_font_metrics(uint font, float size, float* ascent, float* descent, float* line);
     [DllImport(Library)] public static extern float ara_kerning(uint font, float size, uint left, uint right);
+    [DllImport(Library)] public static extern int ara_shape(uint* text, int count, uint* fonts, float size, int direction, uint language, AraLetter* @out, int capacity, int* right);
+    [DllImport(Library)] public static extern int ara_bidi(uint* text, int count, int direction, byte* @out);
+    [DllImport(Library)] public static extern void ara_breaks(uint* text, int count, byte* @out);
     [DllImport(Library)] public static extern int ara_model_parse([MarshalAs(UnmanagedType.LPUTF8Str)] string path, float scale, uint flags);
     [DllImport(Library)] public static extern int ara_model_picture([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int side, byte* rgba);
     [DllImport(Library)] public static extern int ara_model_commit(int model);
@@ -848,13 +912,30 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern uint ara_sound_create(float* samples, int frames, int channels, int rate);
     [DllImport(Library)] public static extern float ara_sound_length(uint sound);
     [DllImport(Library)] public static extern float ara_sound_loudness(uint sound, float at, float span);
+    [DllImport(Library)] public static extern void ara_sound_limit(uint sound, int copies);
     [DllImport(Library)] public static extern uint ara_voice_play(AraVoice* voice);
     [DllImport(Library)] public static extern void ara_voice_set(uint id, AraVoice* voice);
-    [DllImport(Library)] public static extern void ara_voice_stop(uint id, float fade);
+    [DllImport(Library)] public static extern void ara_voice_effects(uint id, AraEffects* effects);
+    [DllImport(Library)] public static extern void ara_voice_stop(uint id, float fade, ulong when);
     [DllImport(Library)] public static extern int ara_voice_active(uint id);
+    [DllImport(Library)] public static extern float ara_voice_loud(uint id);
+    [DllImport(Library)] public static extern float ara_voice_wall(uint id);
     [DllImport(Library)] public static extern void ara_bus(int bus, float gain, float lowpass);
+    [DllImport(Library)] public static extern void ara_bus_effects(int bus, AraEffects* effects);
+    [DllImport(Library)] public static extern void ara_duck(int bus, int under, float by, float above);
     [DllImport(Library)] public static extern void ara_listener(Vector3 position, Quaternion rotation, Vector3 velocity);
-    [DllImport(Library)] public static extern void ara_reverb(float size, float damping, float wet);
+    [DllImport(Library)] public static extern void ara_walls(uint mask);
+    [DllImport(Library)] public static extern void ara_reverb(float seconds, float size, float damping, float wet);
+    [DllImport(Library)] public static extern void ara_audio_comfort(int mode);
     [DllImport(Library)] public static extern void ara_audio_pause(int paused);
+    [DllImport(Library)] public static extern void ara_audio_hold(uint groups);
+    [DllImport(Library)] public static extern ulong ara_audio_clock();
+    [DllImport(Library)] public static extern void ara_audio_meter(int bus, AraMeter* meter);
     [DllImport(Library)] public static extern int ara_audio_render(float* stereo, int frames);
+    [DllImport(Library)] public static extern uint ara_video_open([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int loop, int wait, AraVideo* about);
+    [DllImport(Library)] public static extern int ara_video_show(uint video, double time, uint canvas);
+    [DllImport(Library)] public static extern void ara_video_seek(uint video, double time);
+    [DllImport(Library)] public static extern uint ara_video_play(uint video, AraVoice* voice);
+    [DllImport(Library)] public static extern double ara_video_heard(uint video, uint voice);
+    [DllImport(Library)] public static extern void ara_video_close(uint video);
 }

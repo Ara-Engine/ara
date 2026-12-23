@@ -523,6 +523,7 @@ ARA uint32_t ara_texture_create(int width,int height,const uint8_t* rgba,int srg
     return adopt_texture(resource,srgb);
 }
 
+static std::vector<uint32_t> blank; // canvases that nobody has drawn on yet
 ARA uint32_t ara_texture_canvas(int width,int height,int hdr) {
     TextureDesc desc;
     desc.width=uint32_t(std::max(4,width));desc.height=uint32_t(std::max(4,height));
@@ -543,7 +544,18 @@ ARA uint32_t ara_texture_canvas(int width,int height,int hdr) {
     if (!hdr) view=device->CreateSubresource(&t,SubresourceType::SRV,0,~0u,0,~0u,&format);
     wi::Resource resource;
     resource.SetTexture(t,view);
-    return adopt_texture(resource,!hdr);
+    blank.push_back(adopt_texture(resource,!hdr));
+    return blank.back();
+}
+void ara::clear_canvases(CommandList cmd) {
+    for (auto id:blank) if (auto* t=texture(id);t && has_flag(t->resource.GetTexture().desc.bind_flags,BindFlag::RENDER_TARGET)) {
+        auto image=t->resource.GetTexture();
+        RenderPassImage target=RenderPassImage::RenderTarget(&image,RenderPassImage::LoadOp::CLEAR,RenderPassImage::StoreOp::STORE,image.desc.layout,image.desc.layout,0);
+        GetDevice()->RenderPassBegin(&target,1,cmd);
+        GetDevice()->RenderPassEnd(cmd);
+        finish_canvas(*t,cmd);
+    }
+    blank.clear();
 }
 void ara::finish_canvas(const Texture& t,CommandList cmd) {
     if (t.mips) wi::renderer::GenerateMipChain(t.resource.GetTexture(),wi::renderer::MIPGENFILTER_LINEAR,cmd);

@@ -124,12 +124,13 @@ public sealed class Weather
         var w = new AraWeather
         {
             sky = (int)Sky, panorama = Panorama?.Id ?? 0, panorama_angle = PanoramaTurn * Maths.Degrees, horizon = Horizon.Linear3, zenith = Zenith.Linear3, ambient = Ambient.Linear3 + new Vector3(.02f, .03f, .05f) * World.Dark, exposure = SkyPower, stars = Stars,
-            fog_color = FogColor.Linear3, fog_tinted = FogColor.A > 0 ? 1 : 0, fog_start = FogStart, fog_density = Fog, fog_bottom = FogBase, fog_top = below ? -1 : FogTop > FogBase ? FogTop : 10000, fog_height = FogTop > FogBase ? 1 : 0,
+            fog_color = FogColor.Linear3, fog_tinted = MathF.Min(1, FogColor.A), fog_start = FogStart, fog_density = Fog, fog_bottom = FogBase, fog_top = below ? -1 : FogTop > FogBase ? FogTop : 10000, fog_height = FogTop > FogBase ? 1 : 0,
             haze = Haze, wind = Wind, gust = Gusts, gust_size = 1, clouds = Clouds > 0 && !colors ? 1 : 0, cloud_cover = Clouds, cloud_type = CloudHeight, cloud_height = CloudBase, cloud_thickness = CloudDepth, cloud_density = CloudDensity,
             cloud_speed = CloudSpeed, cloud_scale = 1, cloud_shadows = CloudShadows ? 1 : 0, rain = Rain, rain_color = RainColor.Linear,
-            ocean = Ocean ? 1 : 0, sea_level = SeaLevel, wave_height = WaveHeight, wave_length = WaveLength, wave_chop = WaveChop, wave_speed = 1, water_color = WaterColor.Linear, water_extinction = WaterLoss, grade = Grade?.Id ?? 0,
+            ocean = Ocean ? 1 : 0, sea_level = SeaLevel, wave_height = WaveHeight, wave_length = WaveLength, wave_chop = WaveChop, wave_speed = 1, water_color = WaterColor.Linear, water_extinction = WaterLoss,
             wetness = Wetness, puddles = Puddles, snow = Snow, ripples = Rain, flash = Ara.Lightning.Sky
         };
+        if (!below) LookZone.Alter(ref w); LookZone.Colours(Grade);
         Native.ara_weather(&w);
     }
 }
@@ -172,6 +173,12 @@ public sealed class Picture
     [Range(-.3f, .3f)] public float Brightness;
     [Range(.5f, 1.6f)] public float Contrast = 1;
     [Range(0, 2)] public float Saturation = 1;
+    /// <summary>Colder below 0, warmer above.</summary>
+    [Range(-1, 1)] public float Warmth;
+    /// <summary>Multiplies the picture, white for none.</summary>
+    public Color Tint = Color.White;
+    /// <summary>Moves the dark parts towards a colour and the bright ones towards another, grey for none.</summary>
+    public Color DarkTint = new(.5f, .5f, .5f), LightTint = new(.5f, .5f, .5f);
     /// <summary>How far very bright things, such as lamps and fire, bleed into their surroundings. 0 is off.</summary>
     [Section("Lens")] [Range(0, 3)] public float Bloom = 1;
     [Range(0, 1)] public float MotionBlur;
@@ -224,6 +231,7 @@ public sealed class Picture
             exposure_key = AutoKey, exposure_rate = AutoSpeed, bloom = Bloom, motion_blur = MotionBlur, sharpen = Sharpen, aberration = Aberration, light_shafts = LightShafts ? 1 : 0, shafts_strength = ShaftStrength,
             volumetric = Volumetric ? 1 : 0, lens_flare = LensFlare ? 1 : 0, dither = 1, lod = Detail, outline = Outline.Linear with { W = OutlineWidth }, gi_boost = BounceStrength, occlusion = 1
         };
+        LookZone.Alter(ref p);
         Native.ara_picture(&p);
         Light.Share();
     }
@@ -252,6 +260,7 @@ public static partial class World
             Weather = Weather.Mix(from, to, Maths.Smooth(0, changeLength, changeTime));
             if (changeTime >= changeLength) to = null;
         }
+        LookZone.Look(Ara.Camera.Eye.at);
         (Lake.Over(Ara.Camera.Eye.at) is { } lake ? (Shown ?? Weather).Under(lake) : Shown ?? Weather).Send();
         Picture.Send();
         fixed (Vector4* v = ShaderValues) Native.ara_globals(v, 32);

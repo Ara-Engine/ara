@@ -4,12 +4,14 @@
 #include "WickedEngine.h"
 #include "api.h"
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 struct SDL_Window;
+namespace video {struct Pipe;}
 
 namespace ara {
 using wi::ecs::Entity;
@@ -37,6 +39,7 @@ struct Texture {
     bool srgb=false,mips=false,used=false;
 };
 const Texture* texture(uint32_t id);
+void clear_canvases(gpu::CommandList cmd); // new ones hold whatever was in that memory
 void finish_canvas(const Texture& t,gpu::CommandList cmd); // the smaller sizes of a drawn image
 int texture_descriptor(uint32_t id,bool srgb);  // -1 when missing
 uint32_t adopt_texture(wi::Resource resource,bool srgb);
@@ -107,4 +110,9 @@ int active_bodies();
 void init_audio(bool device);
 void shutdown_audio();
 int active_voices();
+uint32_t play_pipe(const AraVoice* set,const std::shared_ptr<video::Pipe>& pipe);
+double heard_from(uint32_t voice,video::Pipe& pipe);
+
+// ---- video.cpp
+void draw_videos(gpu::CommandList cmd);
 }

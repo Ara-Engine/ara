@@ -50,6 +50,7 @@ static class Base
         stones.Add(new() { Meshes = One("namaqualand_boulder_05"), Every = 11, Size = new(.4f, 1.5f), Distance = 180, Sink = .1f, Tilt = true, KeepOffPaths = true, Groves = .4f, Solid = Shape.Box(new(1.2f, .5f, .7f)).At(new(0, .2f, 0)), Seed = 2 });
         var dry = Flora.Blades(new(.60f, .50f, .30f)); stones.Add(new() { Meshes = [Flora.Grass(1, .42f, 60), Flora.Grass(2, .5f, 50)], Material = dry, Every = 3.4f, Size = new(.5f, 1.15f), Distance = 80, Tilt = true, KeepOffPaths = true, Groves = .75f, GroveSize = 22, Shadows = false, Seed = 3 });
         stones.Regrow();
+        World.Spawn("The front").Add<StraySounds>(f => { f.Names = ["engine/sounds/boom_far"]; f.Gap = 16; f.Near = 300; f.Far = 700; f.Height = 0; f.Gain = .5f; }); // the war is somewhere else, for now
     }
 
     // ---- walls
@@ -135,7 +136,9 @@ static class Base
     {
         var h = House(On(-2, 20), 0, 5, 3, 2, (s, i, f) => (s, i, f) switch { (0, 1, 0) => Side.Door, (2, 3, 0) => Side.Door, (0, _, _) => Side.Window, (2, 1 or 3, 1) => Side.Window, (1, 1, 1) => Side.Window, _ => Side.Wall }, Plaster);
         Stairs(h, new(6.2f, .08f, -3.4f), 0); // up along the east wall
-        Put("metal_office_desk", h.ToWorld(new(-5.4f, .08f, 2.6f)), 180, BodyKind.Dynamic, mass: 70); Put("vintage_radio_transceiver", h.ToWorld(new(-5.2f, .88f, 2.6f)), 170, BodyKind.Dynamic, mass: 14); Put("utility_box_01", h.ToWorld(new(-1.4f, .08f, 4.05f)), 180, BodyKind.Dynamic, mass: 60);
+        Put("metal_office_desk", h.ToWorld(new(-5.4f, .08f, 2.6f)), 180, BodyKind.Dynamic, mass: 70); var radio = Put("vintage_radio_transceiver", h.ToWorld(new(-5.2f, .88f, 2.6f)), 170, BodyKind.Dynamic, mass: 14); Put("utility_box_01", h.ToWorld(new(-1.4f, .08f, 4.05f)), 180, BodyKind.Dynamic, mass: 60);
+        // A tinny tune behind the walls tells where the guards sit, and whether a wall still stands between
+        radio.Add<SoundSource>(r => { r.Sound = Sound.Load("engine/sounds/music_calm.ogg"); r.Effects = Effects.Radio; r.Range = 50; r.Gain = .8f; });
         Put("metal_office_desk", h.ToWorld(new(-1.5f, F + .08f, -2.8f)), 0, BodyKind.Dynamic, mass: 70); Put("medical_box", h.ToWorld(new(-1.1f, F + .9f, -2.8f)), 20, BodyKind.Dynamic, mass: 3); Crate(h.ToWorld(new(-6, F + .08f, 3)), 30);
         for (int i = 0; i < 4; ++i) { Prop(Rack, h.ToWorld(new(-6.95f, .08f, -2.6f + i * .66f)), h.Rotation * Maths.Yaw(90), 160); if (i < 3) Prop(Rack, h.ToWorld(new(-4.2f + i * .66f, F + .08f, 3.95f)), h.Rotation * Maths.Yaw(180), 160); }
         Prop(Chair, h.ToWorld(new(-5.3f, .08f, 1.7f)), h.Rotation * Maths.Yaw(10), 6, Fit.Auto); Prop(Chair, h.ToWorld(new(-1.6f, F + .08f, -1.9f)), h.Rotation * Maths.Yaw(170), 6, Fit.Auto); Prop(Locker, h.ToWorld(new(1.2f, .08f, 4)), h.Rotation * Maths.Yaw(180), 80); Prop(Locker, h.ToWorld(new(2.6f, F + .08f, 4)), h.Rotation * Maths.Yaw(180), 80);

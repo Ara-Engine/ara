@@ -16,5 +16,6 @@
   <ItemGroup>
     <Using Include="System.Numerics" />
     <InternalsVisibleTo Include="tests;AraHub" />
+    <EmbeddedResource Include="../languages/*.txt" LogicalName="language/%(Filename)" />
   </ItemGroup>
 </Project>

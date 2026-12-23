@@ -58,7 +58,7 @@ core/Ara/         the engine that games use, in C#: world, components, players, 
 core/native/      a thin C++ layer over the renderer, physics, sound and text. api.h is the whole border
 core/shaders/     surfaces, sky, rain, interface. core/stage.py and core/renderer.py patch the renderer
 core/models/      people and animals that move; core/sounds/, core/effects/, core/fonts/
-core/tests/       about a hundred checks of what games rely on:  ./ara test core/tests
+core/tests/       about 140 checks of what games rely on:  ./ara test core/tests
 core/cli/         the ara command and the tools for agents; core/hub/ is the Hub, itself made with Ara
 games/            the examples
 ```

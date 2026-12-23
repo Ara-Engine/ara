@@ -34,16 +34,16 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Particles: ParticleLook Particles Trail
 - Destruction: Fracture Breakable Supported
 - Dents: Dents Loose Pin Cloth
-- Audio: Sound Voice Bus Audio SoundSource
+- Audio: Sound Voice Bus Comfort Level Audio SoundSource
 - Foley: Stuff Foley Steps Knocks
-- Ui: Rect Align Font Theme Act Ui
+- Ui: Rect Align Theme Act Ui
 - Menu: Settings PauseMenu
 - Hud: Hud
 - Sketch: Sketch
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
-- More: Animator Cinema Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Spring Springs Frame Move Sheet Fill Sprite MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap
+- More: AmbienceZone StraySounds Animator Area Cinema Dialogue Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Texts Language LookZone Effects Mix Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap VideoOn Video Ask Answer Web
 
 ## App
 
@@ -572,6 +572,10 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Most` Million pixels to draw at most. A larger screen is filled by the temporal upscaler, so 4K does not cost four times as much. 0 sets no limit.
 - `int LampShadows` How many lamps cast a shadow at the same time. The strongest and nearest ones win.
 - `bool AutoExposure` Adapt like an eye when moving between dark and bright places.
+- `float Warmth` Colder below 0, warmer above.
+- `Color Tint` Multiplies the picture, white for none.
+- `Color DarkTint` Moves the dark parts towards a colour and the bright ones towards another, grey for none.
+- `Color LightTint` Moves the dark parts towards a colour and the bright ones towards another, grey for none.
 - `float Bloom` How far very bright things, such as lamps and fire, bleed into their surroundings. 0 is off.
 - `float Detail` More detail in the distance above 1, faster below.
 - `Upscale Upscale; Smoothing Smoothing; Occlusion Occlusion; float OcclusionStrength; Reflections Reflections; Bounce Bounce; float BounceStrength; Shadows Shadows; int ShadowSize; bool ContactShadows; Tone Tone; float Exposure; float AutoKey; float AutoSpeed; float Brightness; float Contrast; float Saturation; float MotionBlur; float Sharpen; float Aberration; bool LightShafts; float ShaftStrength; bool Volumetric; bool LensFlare; Color Outline; float OutlineWidth; Quality Quality; static bool RayTracing`
@@ -629,6 +633,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 **static class Input** — Keyboard, mouse and gamepads. Pressed and Released are true once, in ticks and in frames alike.
 - `static Vector2 MouseDelta` Mouse travel in pixels since the last frame.
 - `static string Typed` Characters typed this frame.
+- `static string Composing` What an input method for Chinese, Japanese or Korean is still working on. It becomes Typed once the player accepts it.
 - `static bool MouseTaken` True while an interface element uses the mouse, so the game should not.
 - `static bool UsingPad` True after a gamepad was used last, false after keyboard or mouse. For button prompts.
 - `static IEnumerable<string> Actions` Names of the controls this game uses.
@@ -1355,6 +1360,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 ## Audio
 
 **class Sound** — A recording, or one made from code. Play it anywhere.
+- `int Copies` How many of it may play at the same time, loops aside. One more takes the place of the quietest.
 - `string Source; float Seconds`
 - `static Sound Load(string path)` Load WAV, OGG, MP3 or FLAC.
 - `static Sound Pick(string name)` One of several versions, never the same twice in a row: "engine/sounds/hit_wood" picks from hit_wood_0.ogg, hit_wood_1.ogg and so on. A single file works too.
@@ -1366,20 +1372,39 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **class Voice** — A sound that is playing.
 - `float Muffle` 0 clear, 1 heard through a wall.
+- `float Priority` Counts for more when there are too many sounds at once. Each step is worth 6 dB.
+- `Effects Effects` Filters, echo, distortion and more for this one alone.
+- `float Behind` How much stands between it and the listener, 0 in the open to 1 behind something thick.
+- `float Loud` How loud the recording is at this moment, 0 to 1, whatever its volume. Moves lips and lights.
 - `bool Playing; float Gain; float Pitch; Vector3 Position`
 - `void Stop(float fade = 0.05)`
 
 **enum Bus** `Master Effects Music Voices Ambience Interface Engine`
 
-**static class Audio**
+**enum Comfort** `Full Comfortable Night` How loud the game may stay. Comfortable turns down what is loud for long. Night also brings up what is quiet.
+
+**struct Level** — How loud a group is right now, in dB below the loudest there can be. LUFS is loudness as people hear it; films stream at -14 to -24.
+- `new Level(float Peak, float Now, float Lufs, float LufsRecent, float LufsWhole, float Limited, float Lowered, float Ducked, int Voices, int Heard, int Rays)` How loud a group is right now, in dB below the loudest there can be. LUFS is loudness as people hear it; films stream at -14 to -24.
+- `float Peak; float Now; float Lufs; float LufsRecent; float LufsWhole; float Limited; float Lowered; float Ducked; int Voices; int Heard; int Rays`
+
+**static class Audio** — Everything that is heard: groups with their volume and effects, the room, and what stands in the way.
+- `static bool RoomByItself` On: rays look for walls and roofs around the listener, and rooms, halls and caves sound like what they are.
+- `static bool Walls` On: what stands between a sound and the listener muffles it.
+- `static float Enclosed` How closed in the listener is: 0 under the open sky, 1 in a cave.
 - `static Vector3 Ears` Where the listener is.
+- `static Comfort Comfort`
 - `static void Volume(Bus bus, float gain, float muffle = 0)` Volume of a group of sounds, 0 to 1. The player's own choice from the settings comes on top.
-- `static void Room(float size, float wet, float damping = 0.5)` The room everything is heard in. Size 0 is outdoors, 1 a cathedral.
+- `static void Effects(Bus bus, Effects effects)` What a whole group goes through, null for nothing. Mix puts passing moods on top of it.
+- `static void Duck(Bus quieter, Bus under, float by = 9, float above = -42)` One group makes room for another: it gets this many dB quieter while the other is louder than above. Music and ambience do that for voices, and music for explosions, from the start. 0 ends it.
+- `static Level Level(Bus bus = Master)` How loud a group is right now.
+- `static void Room(float size, float wet, float damping = 0.5)` The room everything is heard in, from now on. Size 0 is outdoors, 1 a cathedral. Without it the engine listens to the walls around the camera and finds the room by itself; RoomByItself turns that on again.
 - `static void WriteWav(string path, short[] samples, int channels, int rate)` Save samples as a WAV file.
 - `static void StopAll(float fade = 0.3)`
 
 **component SoundSource** — A sound that belongs to a node: engines, rivers, radios.
 - `float Near` Distance within which it does not get louder.
+- `float Priority` Counts for more when there are too many sounds at once. Each step is worth 6 dB.
+- `Effects Effects` Filters, echo, distortion and more for this one alone.
 - `bool Spatial` Off plays it the same everywhere.
 - `Sound Sound; float Gain; float Pitch; float Range; float Muffle; bool Loop; Bus Bus`
 
@@ -1425,12 +1450,6 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **enum Align** `Left Center Right`
 
-**class Font**
-- `Font Lean` The same letters leaning forward, for speed and emphasis.
-- `static Font Display` Tall and narrow, for numbers and headlines.
-- `static Font Regular; static Font Medium; static Font Strong; static Font Bold; static Font DisplayBold; static Font Mono; static Font Icons`
-- `static Font Load(string path)` Load a TTF or OTF file.
-
 **class Theme** — Colours and sizes of the ready-made controls. Replace Ui.Theme to restyle a whole game.
 - `Color Shade` Soft dark edge around light text, so it can be read over any picture. Clear for none.
 - `Font Font; Font Strong; float Size; float Radius; float Pad; float Row; Color Text; Color Dim; Color Faint; Color Accent; Color OnAccent; Color Panel; Color Fill; Color Hover; Color Line; Color Danger; Color Good; Color Track`
@@ -1443,10 +1462,12 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **static class Ui** — Everything flat: drawing, text and controls. Call it from Component.Draw, every frame. The screen is always 1080 units high, from the top left, whatever the window size.
 - `static float Scale` Pixels per unit.
+- `static bool Mirrored` True while the screen runs from right to left, as in Arabic. Layouts turn around by themselves; x still counts from where reading starts.
 - `static int Layer` Later layers cover earlier ones, whatever the order of calls. 0 to 3.
 - `static Vector2 Mouse` Pointer position in interface units.
 - `static bool Navigation` Let the keyboard and gamepad move between controls. Turn on while a menu is open.
 - `static float Width; static float Height; static Rect Screen; static Theme Theme; static Vector2 MouseDelta; static bool AnyOpen; static bool Editing`
+- `static Ui.Popper AsIs(Rect area)` Things with a real left and right, such as maps, compasses and dials: inside, x runs from left to right in every language, while the area itself lies where the layout puts it. Until the result is disposed.
 - `static void Canvas(Texture on, Action draw, Color? background = null, float height = 0, Vector2? pointer = null)` Draw into an image from Texture.Canvas instead of the window. Call it from Component.Draw. The area is height units high, 0 for one unit per pixel. pointer is where the player points, in those units, and makes buttons work. See Screen for a display in the world.
 - `static Ui.Popper Clip(Rect r)` Draw only inside a rectangle until the result is disposed.
 - `static Ui.Popper Fade(float amount)` Fade everything drawn until the result is disposed.
@@ -1461,7 +1482,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static float Measure(ReadOnlySpan<Char> text, float size, Font font = null, float spacing = 0)` Width of one line of text.
 - `static float Text(ReadOnlySpan<Char> text, float x, float y, float size, Color? color = null, Align align = Left, Font font = null, float spacing = 0)` One line of text. y is the top of the capital letters' line box. Returns the width.
 - `static float Text(ReadOnlySpan<Char> text, Rect r, float size, Color? color = null, Align align = Left, Font font = null, float spacing = 0)` One line of text, centred vertically in a rectangle and cut with an ellipsis when it does not fit.
-- `static float Paragraph(string text, Rect r, float size, Color? color = null, Align align = Left, Font font = null, float leading = 1.45)` Text over several lines. Returns the height it used.
+- `static float Paragraph(string text, Rect r, float size, Color? color = null, Align align = Left, Font font = null, float leading = 1.45, float shown = 340282300000000000000000000000000000000)` Text over several lines. Returns the height it used. shown is how many letters of it are there already, for text that types itself: each stands in its final place from the start.
 - `static void Icon(string name, Rect r, float size, Color? color = null)` One of the 1,900 Lucide icons by name, see lucide.dev.
 - `static uint Id(ReadOnlySpan<Char> label)` A stable number for a control. Text after ## is not shown but makes it unique.
 - `static Ui.Popper Group(object key)` Give the controls inside their own names, for repeated rows.
@@ -1500,6 +1521,10 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 ## Menu
 
 **class Settings** — What the player chooses once and every start remembers: picture, window, loudness and controls. Every game has it without asking. PauseMenu shows it, and Settings.Draw puts it into a menu of your own.
+- `Comfort Comfort` How far loud and quiet may lie apart.
+- `string Language` The player's language, by the name of its file. Empty follows the computer.
+- `int Subtitles` What is said, to read along: 0 off, 1 small, 2 medium, 3 large.
+- `bool Console` The key left of 1 opens the console, in a shipped game.
 - `float Look` Multiplies how fast the view turns.
 - `Dictionary<string, Key[]> Keys` Controls that were moved to other keys, by the names given to Input.Bind.
 - `Quality Proven` What Automatic came to on this card, after seeing how long pictures take.
@@ -1531,16 +1556,18 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 ## Sketch
 
-**static class Sketch** — Lines and labels in the world for one frame: to see what your code thinks, and as guides in the editor. They stay on top of everything, always equally thin.
-- `static void Box(Vector3 center, Vector3 size, Matrix4x4? place = null, Color? color = null, float width = 1.5)` The edges of a box, placed by a matrix.
-- `static void Line(Vector3 a, Vector3 b, Color? color = null, float width = 1.5)`
-- `static void Arrow(Vector3 a, Vector3 b, Color? color = null, float width = 1.5)`
-- `static void Path(IReadOnlyList<Vector3> points, Color? color = null, bool closed = false, float width = 1.5)`
-- `static void Ring(Vector3 center, Vector3 axis, float radius, Color? color = null, float width = 1.5)`
-- `static void Ball(Vector3 center, float radius, Color? color = null, float width = 1.5)`
-- `static void Box(Bounds b, Color? color = null, float width = 1.5)`
-- `static void Solid(Shape shape, Matrix4x4 place, Color? color = null, float width = 1.5)`
-- `static void Text(Vector3 at, string text, Color? color = null)`
+**static class Sketch** — Lines, shapes and labels in the world, from any code, to see what it thinks: Sketch.Arrow(from, to), Sketch.Ball(at, 2, "red", seconds: 3). Without seconds they stand until the code draws them again, one frame or one tick. They stay on top of everything, always equally thin. Shipped games do not show them, and pictures only with --sketch.
+- `static bool On` Whether anything is drawn. The console switches it with "sketches".
+- `static void Box(Vector3 center, Vector3 size, Matrix4x4? place = null, Color? color = null, float width = 1.5, float seconds = 0)` The edges of a box, placed by a matrix.
+- `static void Text(Vector3 at, string text, Color? color = null, float seconds = 0)` A few words at a place in the world.
+- `static void Watch(string name, object value)` A value to keep an eye on, in the corner of the screen. Numbers get a curve of their last seconds: Sketch.Watch("speed", body.Velocity.Length()).
+- `static void Line(Vector3 a, Vector3 b, Color? color = null, float width = 1.5, float seconds = 0)`
+- `static void Arrow(Vector3 a, Vector3 b, Color? color = null, float width = 1.5, float seconds = 0)`
+- `static void Path(IReadOnlyList<Vector3> points, Color? color = null, bool closed = false, float width = 1.5, float seconds = 0)`
+- `static void Ring(Vector3 center, Vector3 axis, float radius, Color? color = null, float width = 1.5, float seconds = 0)`
+- `static void Ball(Vector3 center, float radius, Color? color = null, float width = 1.5, float seconds = 0)`
+- `static void Box(Bounds b, Color? color = null, float width = 1.5, float seconds = 0)`
+- `static void Solid(Shape shape, Matrix4x4 place, Color? color = null, float width = 1.5, float seconds = 0)`
 
 ## Net
 
@@ -1554,6 +1581,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **static class Net** — Games for several people. One of them hosts and plays along, the others join by address or pick from Nearby. Every machine runs the whole game. Things with a Shared component belong to somebody: their machine moves them and decides about them, and all others see the same. Alone, you are the host and own everything, so a game written for the network also works without one.
 - `static bool On` In a game with others, or open to them.
+- `static bool Hosting` This one opened the game that the others joined.
 - `static bool Joining` Trying to join.
 - `static bool Decides` This machine decides what belongs to nobody: rounds, scores, monsters. True for the host, and when you play alone.
 - `static int Me` Your number. The host is 0.
@@ -1673,6 +1701,21 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 ## More
 
+**component AmbienceZone** — What a place sounds like: a loop that is all around while the listener is inside, and fades over the edge into that of the next zone. The weather and the zones below get quieter by as much as Outside leaves of them.
+- `Sound Sound` A loop, such as engine/sounds/cave.ogg.
+- `float Outside` What is left in here of the sounds outside: 1 all, 0 none.
+- `float Rings` How long the place rings, in seconds. -1 lets the engine find out from the walls.
+- `float Share` How much of it one hears here right now.
+- `float Gain`
+
+**component StraySounds** — Sounds that turn up around the listener now and then: drips in a cave, creaks in an old house, far shots. On the node of an AmbienceZone they stay inside it. Names = ["engine/sounds/drip"]);
+- `List<string> Names` One is picked each time. A name stands for all its versions: "drip" for drip_0.ogg, drip_1.ogg and so on.
+- `float Gap` Seconds between two of them on average.
+- `float Near` They come from between these two distances.
+- `float Height` Up to this much higher or lower than the listener.
+- `float Vary` Each one is up to this much higher or deeper, .1 being a tenth.
+- `float Gain; float Far`
+
 **component Animator** — Plays the animations of a ModelView with soft changes between them, and points hands, feet or the head at things in the world. Play and Blend are for a figure with a few movements, Moves for one with many, and Gait does all of it for whoever walks around.
 - `string Clip` Plays this when it starts.
 - `bool RootMotion` Animations played with Play and Overlay move the figure over the ground, instead of code. In Moves, each state decides for itself.
@@ -1692,6 +1735,13 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `void LookAt(string bone, Vector3 target, float weight = 1, float limit = 70)` Turn a bone towards a point in the world, within a limit in degrees.
 - `void StopOverlay(float fade = 0.2)`
 
+**abstract class Area** : Component — A box or a ball in the level that something belongs to: a look, a sound. It fades in over Blend metres around its edge.
+- `bool Round` A ball instead of a box. Its width is Size.X.
+- `Vector3 Size` In metres. The scale and the turn of the node count too.
+- `float Blend` Metres outside the edge over which it fades in.
+- `int Priority` Where areas overlap, the higher one covers the lower one.
+- `float At(Vector3 place)` How much of it there is at a place, 0 to 1.
+
 **component Cinema** — Plays a Film. Film.Play makes one for a cutscene; put it on a node yourself for something that belongs to a place, such as a lift, a crane or a gate: the film then finds the parts by their names below that node, and places in it are counted from there.
 - `bool Auto` Plays as soon as it starts.
 - `float Now` Where it is, in seconds.
@@ -1703,10 +1753,27 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `void End()` End it where it is. Nothing else in it happens.
 - `void Skip()` Go to the end: everything is where the film would leave it, and all events that are left have come.
 
-**component Face** — Brings a face to life: it blinks and glances by itself, the mouth follows what it says, and it shows a mood. Say("words") moves the lips by the letters, Say(sound) by how loud it is. Works with the bones in the faces of the engine's people, and with morph targets by their usual names. Gait adds it to every figure that has a face.
+**component Dialogue** — A conversation with choices, written as a plain text file: Dialogue.Open("dialogue/runa.txt"). It types what is said, moves the lips of the Speaker with that name, brings the camera close and offers the choices. Conditions and effects in the file name fields, properties and methods of Facts, or of the object given to Open. Everything else they name is kept in Memory.
+- `static Dialogue Now` The conversation going on, or null. Games hide their own displays meanwhile. Look and named controls answer nothing.
+- `static object Facts` What conversations may ask and change: usually the object that holds the state of the game.
+- `static Dictionary<string, double> Memory` What conversations remember: their own values, the parts that were reached and the choices that were made. Save it with the game: Save.Write("talks", Dialogue.Memory).
+- `static bool CloseUp` Bring the camera close to whoever speaks.
+- `static bool Interface` Draw the usual interface. Without it, draw your own from Now.
+- `string Who` Who speaks, as players read it. Empty for what nobody says.
+- `string Text` What is said, in the player's language.
+- `IReadOnlyList<string> Choices` What can be answered, once everything is said.
+- `bool Typing` The words are still appearing.
+- `static Dialogue Open(string path, object with = null, string part = "", Action done = null)` Start a conversation, from its first part or a named one. Another one that is going on ends.
+- `void Next()` Show the whole line, or go on when it is there. Does nothing while there is a choice to make.
+- `void Choose(int index)` Take a choice, counted from 0.
+- `void Close()` End it here.
+
+**component Face** — Brings a face to life: it blinks and glances by itself, the mouth follows what it says, and it shows a mood. Say("words") moves the lips by the letters, Say(sound) by how loud it is. A Speaker on the same figure moves it too. Works with the bones in the faces of the engine's people, and with morph targets by their usual names. Gait adds it to every figure that has a face.
 - `bool Lively` Blinks and looks around a little.
 - `float Smile` 1 smiles, -1 looks sad.
 - `float Brows` 1 raises the brows, -1 looks angry.
+- `string Mood` calm, happy, sad, angry, afraid or surprised. Smile and Brows come on top of it.
+- `Vector3? Eyes` What the eyes rest on, in the world. Null lets them wander.
 - `float Open` How far the mouth is open, on top of what it says.
 - `float Closed` 1 closes the eyes.
 - `float Distance` Further away from the camera nobody sees it.
@@ -1875,6 +1942,70 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `event Action Entered` The target of the camera came in.
 - `bool Holds(Vector2 at)`
 
+**class Font** — Letters. The engine's fonts write Latin, Cyrillic, Greek, Arabic, Persian, Chinese, Japanese and Korean without a word from you: what one font lacks comes from the next that has it, in a weight that fits. Other writing needs one line, see More.
+- `Font Lean` The same letters leaning forward, for speed and emphasis.
+- `static Font Display` Tall and narrow, for numbers and headlines.
+- `static List<Font> More` Fonts for writing that the engine has none for, such as Thai or Hindi: Font.More.Add(Font.Load("fonts/thai.ttf")). They come before the engine's own.
+- `static Font Regular; static Font Medium; static Font Strong; static Font Bold; static Font DisplayBold; static Font Mono; static Font Icons`
+- `static Font Load(string path)` Load a TTF or OTF file.
+- `static void Keep(ReadOnlySpan<string> languages)` Ship the letters for these languages too. Languages with a file in Assets/languages bring theirs along; this is for what players type and what comes over the network: Font.Keep("ar", "ja").
+
+**static class Texts** — Brings T into every file of a game.
+- `static string T(string text, ReadOnlySpan<object> values)` A text in the player's language: T("Start"), T("Wave {0}", wave), T("{0} apple | {0} apples", count). See Language.
+
+**static class Language** — Texts in the player's language. Write T("Start") where the game says something, and put a file per language into Assets/languages: ar.txt, de.txt, pt-br.txt. They hold lines such as "Start = ابدأ". The settings offer every language that has a file, and the first start takes the one the computer uses. Buttons and other controls look their labels up by themselves.
+- `static string Own` The language of the texts in the code. It needs no file, but en.txt may hold them when the code only has names such as T("intro").
+- `static string Now` The language in use, by the name of its file.
+- `static IReadOnlyList<string> All` The languages this game has, its own first.
+- `static bool RightToLeft` True for Arabic, Persian, Hebrew and Urdu. The whole interface runs the other way then.
+- `event Action Changed` Another language is in use, for games that keep pictures or sounds with words in them.
+- `static string Text(string text, ReadOnlySpan<object> values)` A text in the player's language. Values go where {0}, {1:0.0} and so on stand. When a text has several forms with | between them, the first number picks the right one for the language: T("{0} apple | {0} apples", 5).
+- `static void Use(string code)` Speak another language from now on: Language.Use("ar"). The settings menu does this and remembers it.
+- `static string Name(string code)` The language as its speakers write it.
+- `static IEnumerable<string> Missing(string code)` What other languages say and this one does not. A test can demand that this is empty for every language but the first.
+
+**component LookZone** — A place that looks different: the picture changes as the camera comes in and changes back as it leaves. What is left empty stays as it is outside. 03f; });
+- `float? Exposure` Instead of World.Picture.Exposure.
+- `float? AutoKey` How bright the eye wants the picture to be when it adapts.
+- `float? Warmth` Colder below 0, warmer above.
+- `Color? Tint` Multiplies the picture, white for none.
+- `Color? DarkTint` Moves the dark parts towards a colour, grey for none.
+- `Color? LightTint` Moves the bright parts towards a colour, grey for none.
+- `Texture Grade` 256 x 16 colour lookup strip.
+- `float? Fog` How thick it is, .02 for a misty morning.
+- `Color? Ambient` Light from everywhere, for places that are too dark to play in.
+- `float Share` How much of it one sees right now.
+- `float? Brightness; float? Contrast; float? Saturation; float? Bloom; float? Sharpen; float? Aberration; float? MotionBlur; float? ShaftStrength; float? FogStart; Color? FogColor; float? Haze; bool InEditor`
+
+**class Effects** — What a sound, or a whole group of them, goes through on its way to the ear. The values it starts with change nothing.
+- `float Gain` Louder or quieter, in dB. 6 is twice as strong.
+- `float LowPass` Tones above this many Hz are taken away. 800 is through a wall, 20000 is open.
+- `float HighPass` Tones below this many Hz are taken away. 400 is a small loudspeaker, 10 is open.
+- `float Bass` In dB, around 220 Hz and below.
+- `float Middle` In dB, around 1100 Hz.
+- `float Treble` In dB, around 4200 Hz and above.
+- `float Squeeze` A compressor: loud and quiet move closer together. 1 is as dense as a voice on the radio.
+- `float Drive` Distortion, from warm to torn.
+- `float Echo` How loud the first repeat is.
+- `float EchoTime` Seconds between repeats, up to 2.7.
+- `float EchoRepeat` How much of each repeat is left in the next.
+- `float Reverb` More of it goes into the room.
+- `float Pitch` Half tones up or down. It does not get faster or slower, as Voice.Pitch would.
+- `static Effects Radio` A voice over the radio.
+- `static Effects Megaphone` Loudspeakers across a square.
+- `static Effects Monster` Something large that speaks.
+
+**class Mix** — A way everything sounds for a while: paused, under water, badly hurt. Several can be on at once, each as strongly as you say. Share); Make your own: Music] = new() { Pitch = -3 } };
+- `static Mix Paused` What PauseMenu uses. The game stands still, and its music plays on behind a door.
+- `static Mix Underwater` Comes by itself when the camera dips into the sea, a lake or a river.
+- `static Mix LowHealth` The world goes dull and the heart pounds. Hud.Wounds turns it on when little life is left.
+- `static Mix Indoors` Comes by itself under a roof and between walls: what plays outside gets duller.
+- `string Loop` A sound that runs while it is on, such as a heartbeat.
+- `Bus[] Holds` These stop where they are while it is fully on, and go on afterwards.
+- `float Weight` How strongly it is on right now, 0 to 1.
+- `float LoopGain`
+- `void Blend(float weight, float seconds = 0.4)` Turn it on or off over some seconds of real time. 0 is off.
+
 **enum Air** `Dust Fireflies Embers Snow Rain Leaves`
 
 **component Motes** — Small things in the air of a 2D game, all over the picture, however far the camera goes. What glows lights what is near.
@@ -1994,6 +2125,42 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `bool Running` Stands still until this is on.
 - `float Speed`
 
+**enum When** `Now Beat Bar End` When a change in the music happens.
+
+**class Song** — Music that follows the game. It has sections, such as calm and fight, and each is a stack of layers that play in step. Intensity brings the layers in one after another, and Go changes the section on the beat. Go("fight"); Layers are recordings in the Assets of the game or full paths, all at the same speed. Long ones are read from the file while they play.
+- `new Song(float bpm, int beats = 4)` Music that follows the game. It has sections, such as calm and fight, and each is a stack of layers that play in step. Intensity brings the layers in one after another, and Go changes the section on the beat. Go("fight"); Layers are recordings in the Assets of the game or full paths, all at the same speed. Long ones are read from the file while they play.
+- `float Gain` Loudness of all of it.
+- `float Intensity` 0 plays the first layer alone, 1 plays all. The ones between fade in as it rises.
+- `string Section` The section that plays.
+- `double Beat` Beats since it began, with the fraction.
+- `event Action<int> Beats` Raised on every beat with its number in the bar, 0 first. Lights and enemies can move to it.
+- `void Play(string section, float fade = 1)` Begin with a section.
+- `void Go(string section, When on = Bar, float fade = 0.08)` Change to another section at the next beat, bar or end of the longest layer. A layer that both have plays on without a break.
+- `void Level(string layer, float gain, float seconds = 1)` Loudness of one layer by hand, on top of what Intensity does.
+- `void Sting(string sound, When on = Beat, float gain = 1)` A single sound in step with the music: a hit, a cymbal, a fanfare.
+- `void Stop(float fade = 2)`
+
+**component Speaker** — Somebody with a voice. Say a line and it is heard from the mouth, the lips move, the hands talk along and it can be read below, with an arrow when the speaker is out of sight: Say("Over here!"); Without a recording a voice of syllables speaks. Dialogue finds speakers by their name.
+- `string Called` The name used in dialogue files, such as "Runa". Empty takes the name of the node.
+- `string Title` The name players read. Empty shows Called.
+- `float Pitch` Below 1 for a deep voice, above for a high one.
+- `string Script` The conversation that Talk starts, such as "dialogue/runa.txt".
+- `Texture Portrait` A picture for conversations. "runa.png" also shows "runa_happy.png" and so on when those exist. Without one the face itself is shown.
+- `bool Talking` True while a line is being said.
+- `bool Busy` True while a line is being said or a conversation with this one goes on.
+- `string Mood` calm, happy, sad, angry, afraid or surprised.
+- `Color Color`
+- `static Speaker Find(string name)` The speaker with this name, or null.
+- `Dialogue Talk(object with = null)` Start the conversation in Script.
+- `float Say(string words, Sound recording = null, string mood = "")` Say something that can be read below. A recording is played if there is one, otherwise the voice of syllables. Returns the seconds it takes.
+
+**static class Subtitles** — What is said, to read along: Subtitles.Show("Radio", "Two of them, north side."). Speakers do it by themselves. Players switch them off or make them larger in the settings.
+- `static bool Used` The game has speech, so the settings offer subtitles. Set by itself with the first speaker or line.
+- `static IEnumerable<string> Showing` What can be read right now, for tests: "Runa: Over here!".
+- `static float Time(string text)` Seconds in which a text can be read in comfort.
+- `static void Show(string who, string text, float seconds = 0, Color? color = null, Speaker speaker = null, Vector3? at = null)` Show a line for some seconds, 0 for as long as reading takes. Sounds that matter can be told too: Show("", "[thunder]", at: place).
+- `static void Clear()`
+
 **class Spring** — How one kind of thing swings, see Springs.
 - `string Bones` The bones it is for: words in their names with commas between them, such as "tail, braid". Every bone below them swings too.
 - `float Stiffness` How often it swings to and fro in a second. A cape does so once in two seconds, a tail once a second, an ear four times.
@@ -2062,6 +2229,19 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `void Squash(float amount)` Squeeze it flat with a positive amount or pull it long with a negative one. It springs back.
 - `Vector2 Spot(string slice)` Where a slice of the sheet is in the world right now, such as the hand or the end of a gun. In Aseprite a slice can lie somewhere else in every frame.
 
+**class CommandAttribute** : Attribute — Puts a method, field or property on the console, where it can be called or changed while the game runs: [Command("Gives coins")] static void Give(int coins) => Purse += coins; [Command("Nothing hurts you", Cheat = true)] static bool God; Members of a component work as well and mean every living one. The name is that of the member unless Name says something else.
+- `new CommandAttribute(string help = "")` Puts a method, field or property on the console, where it can be called or changed while the game runs: [Command("Gives coins")] static void Give(int coins) => Purse += coins; [Command("Nothing hurts you", Cheat = true)] static bool God; Members of a component work as well and mean every living one. The name is that of the member unless Name says something else.
+- `bool Cheat` Only works while Terminal.Cheats is on, and sets Terminal.Cheated.
+- `string Help; string Name`
+
+**static class Terminal** — The console of every game: the log with its levels and a search, and commands with completion and history. The key left of 1 opens it while developing. Players of a shipped game find a switch in the settings.
+- `static bool Open` It is on the screen. The game gets no keys then.
+- `static bool Allowed` Whether the key opens it. On while developing, and in a shipped game once the player switches it on.
+- `static bool Cheats` Whether commands marked Cheat work. Switched off, everything they changed goes back. Guests in a game over the network never have them.
+- `static bool Cheated` A cheat was used since the start, for games that keep scores or achievements honest.
+- `static string Run(string line)` Run a line as if it was typed, such as "give 3". Returns what it answers. Mistakes come back as text too and are logged as errors.
+- `static void Show(bool open)` Put it on the screen or away.
+
 **class MapThing** — An object from a map that Tiled made: a point or an area with a name, a class and properties.
 - `string Kind` Its class, called type in older files.
 - `Vector2 At` The point, or the middle of the lower edge of an area or a picture.
@@ -2128,3 +2308,45 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `TileLayer Layer(string name)`
 - `void Set(int x, int y, int width, int height, string kind, TileLayer layer = null)`
 - `TileKind Get(Vector2 at, TileLayer layer = null)`
+
+**enum VideoOn** `Panel Model FullScreen Image` Where a video is seen.
+
+**component Video** — Plays a video with its sound. Over the whole window, and then something else: Show()); Or on a screen in the world: Loop = true; }); Videos are MP4 files with H.264 pictures and AAC sound. Every computer plays them, whatever its graphics card. Subtitles lie beside them: intro.srt, intro.ar.srt.
+- `string File` The file in Assets, such as "videos/intro.mp4".
+- `Vector2 Size` Width and height of the panel in metres. A height of 0 follows the video.
+- `string Surface` The material of the model that shows it.
+- `float Range` Metres within which it is heard. 0 is the same everywhere.
+- `bool Skip` On the whole window: pressing a key twice ends it.
+- `static bool Showing` True while a video fills the window. Named controls answer nothing then.
+- `Texture Image` The picture right now, for any material and for Ui.Image: Image;
+- `float Time` Seconds into the video. Set it to jump.
+- `float Length` Seconds it lasts.
+- `float Aspect` Width by height, as it is seen.
+- `VideoOn On; float Glow; bool Playing; bool Loop; float Speed; float Gain; Bus Bus; bool InEditor`
+- `event Action Ended` Raised when the last picture was shown or the player skipped it. A video that loops never ends.
+- `static Video Show(string file, Action done = null)` Play a video over the whole window while the game waits, then do something. That happens in any case, also when the player skips the video or the file is missing.
+
+**class Ask** — A request with everything there is to say about it, for Web.Send.
+- `new Ask(string url)` A request with everything there is to say about it, for Web.Send.
+- `object Body` An object goes as JSON, a string as text, bytes as they are. HttpContent works too, such as FormUrlEncodedContent.
+- `Component By` It ends with this component, and nothing after the await runs then.
+- `float Timeout` Seconds without a word from the other side until it gives up.
+- `CancellationToken Cancel` Ends it by hand. The answer then says so.
+- `Action<float> Progress` Called in every frame that brought something, with 0 to 1, or -1 while the size is unknown.
+- `string File` Write what comes into this file instead of keeping it in memory. It appears once it is complete.
+- `string Url; string Method; (string, string)[] Headers`
+
+**class Answer** — What came back. Nothing is ever thrown: look at Ok, and Error says in a sentence what went wrong.
+- `int Status` 200 for fine, 404 for not there and so on. 0 when nothing came back.
+- `float Seconds` Seconds it took.
+- `bool Ok; string Error; byte[] Bytes; string Text`
+- `T Read<T>()` JSON as an object or a record. Names match however they are written: playerName, PlayerName or player_name. Null, and an Error, when it does not fit.
+
+**static class Web** — Things from the internet. Everything arrives on the main thread, in the middle of your method, and nothing arrives any more once the component is gone: it failed, and the log says why }
+- `static Task<T> Json<T>(string url, Component by = null)` JSON as an object, a record or an array of them.
+- `static Task<Texture> Texture(string url, Component by = null)` An image, for materials and Ui.Image: PNG, JPG and the others that Texture.Load reads. A copy stays on this computer, so next time it only asks whether there is a new one, and shows the copy when there is no connection.
+- `static Task<Sound> Sound(string url, Component by = null)` A sound: OGG, WAV, MP3 or FLAC. A copy stays on this computer too.
+- `static Task<string> Download(string url, string path, Component by = null, Action<float> progress = null)` Into a file, such as "levels/moon.zip" in the game's own folder for data. Gives the full path, or null when it failed.
+- `static Task<Answer> Post(string url, object body, Component by = null)` Send an object as JSON. The answer has the rest: Ok) …
+- `static Task<Answer> Send(Ask ask)` Any request, with headers, another method, progress and so on.
+- `static Task<string> Text(string url, Component by = null)`

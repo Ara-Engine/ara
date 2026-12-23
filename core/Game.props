@@ -45,6 +45,7 @@
   <ItemGroup>
     <Compile Include="**/*.cs" Exclude=".ara/**;bin/**;obj/**" />
     <Using Include="Ara" />
+    <Using Include="Ara.Texts" Static="true" />
     <Using Include="System.Numerics" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)Ara/Ara.csproj" />
     <AssemblyMetadata Include="AraEngine" Value="$(AraEngine)" />

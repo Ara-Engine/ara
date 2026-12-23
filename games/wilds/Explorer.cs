@@ -32,7 +32,7 @@ public sealed class Explorer : Component
     /// <summary>Fade out and stand up again at the last safe place.</summary>
     public void Wake(string words)
     {
-        Control = false; Hud.Black(1.2f, 1.6f, () => { Leave(); Node.Teleport(safe); Body.Velocity = default; Control = true; }); Hud.Say("", words, 5);
+        Control = false; Hud.Black(1.2f, 1.6f, () => { Leave(); Node.Teleport(safe); Body.Velocity = default; Control = true; }); Subtitles.Show("", words, 5);
     }
 
     public override void Tick()
@@ -41,14 +41,14 @@ public sealed class Explorer : Component
         air = Body.Grounded ? 0 : air + Time.Step; View.Control = Control; Body.Speed = View.RunSpeed;
         if (at.Length() > 6000 || at.Y < -60) { Node.Teleport(safe); return; }
         if (Now == Way.Foot && Body.Grounded && deep < .4f && Time.Now > nextSafe) { nextSafe = Time.Now + 2; safe = at; }
-        bool jump = Control && (Input.Pressed(Key.Space) || Input.Pressed(Pad.A)), use = Control && (Input.Pressed(Key.E) || Input.Pressed(Pad.X));
+        bool free = Control && Dialogue.Now == null, jump = free && (Input.Pressed(Key.Space) || Input.Pressed(Pad.A)), use = free && (Input.Pressed(Key.E) || Input.Pressed(Pad.X));
         switch (Now)
         {
             case Way.Foot:
                 if (Body.Swimming) { Enter(Way.Swim); break; }
                 if (jump && air > .22f && at.Y - MathF.Max(ground, water) > 2.2f) { Enter(Way.Glide); break; }
                 if (use && Time.Now > busy) Hud.Use();
-                if (Control && (Input.Pressed(Key.H) || Input.Pressed(Pad.Down))) Horse.Whistle();
+                if (free && (Input.Pressed(Key.H) || Input.Pressed(Pad.Down))) Horse.Whistle();
                 break;
             case Way.Swim: if (!Body.Swimming) Enter(Way.Foot); break;
             case Way.Glide: Glide(jump, at.Y - MathF.Max(ground, water)); break;
@@ -116,6 +116,7 @@ public sealed class Explorer : Component
 
     public override void Frame()
     {
+        Game.Journey.Intensity = Now switch { Way.Glide => 1, Way.Ride when Mount?.Speed > 3 => .7f, Way.Sail => .66f, Way.Swim => 0, _ => .4f };
         float night = 1 - (Game.Sky?.Day ?? 1); lamp.Power = Maths.Damp(lamp.Power, Now is Way.Swim or Way.Glide ? 0 : night * 6.5f, 2, Time.Delta); Kit.Wick.GlowPower = lamp.Power * .8f;
         if (Now == Way.Ride && Mount is { } h) { Figure.Play(h.Speed > 6.5f ? "gallop" : "ride", .3f); Node.LocalPosition = Vector3.Lerp(Node.LocalPosition, h.SeatNow, 1 - MathF.Exp(-30 * Time.Delta)); Node.LocalRotation = h.Tilt; }
     }

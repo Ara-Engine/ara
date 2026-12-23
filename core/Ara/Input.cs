@@ -30,10 +30,12 @@ public static unsafe class Input
 
     public static Vector2 Mouse { get; private set; }
     /// <summary>Mouse travel in pixels since the last frame.</summary>
-    public static Vector2 MouseDelta { get; private set; }
-    public static Vector2 Wheel { get; private set; }
+    public static Vector2 MouseDelta { get => Muted ? default : field; private set; }
+    public static Vector2 Wheel { get => Muted ? default : field; private set; }
     /// <summary>Characters typed this frame.</summary>
     public static string Typed { get; private set; } = "";
+    /// <summary>What an input method for Chinese, Japanese or Korean is still working on. It becomes Typed once the player accepts it.</summary>
+    public static string Composing { get; private set; } = "";
     public static bool Focused { get; private set; } = true;
     /// <summary>True while an interface element uses the mouse, so the game should not.</summary>
     public static bool MouseTaken { get; internal set; }
@@ -41,20 +43,22 @@ public static unsafe class Input
     /// <summary>True after a gamepad was used last, false after keyboard or mouse. For button prompts.</summary>
     public static bool UsingPad { get; private set; }
 
-    public static bool Down(Key k) => down[(int)k];
-    public static bool Pressed(Key k) => (InTick ? tickTaps : frameTaps)[(int)k] > 0;
-    public static bool Released(Key k) => !down[(int)k] && (InTick ? tickOld[(int)k] || tickTaps[(int)k] > 0 : frameOld[(int)k]);
+    /// <summary>The console or a free camera has the keys, so the game gets none.</summary>
+    internal static bool Muted;
+    public static bool Down(Key k) => !Muted && down[(int)k];
+    public static bool Pressed(Key k) => !Muted && (InTick ? tickTaps : frameTaps)[(int)k] > 0;
+    public static bool Released(Key k) => !Muted && !down[(int)k] && (InTick ? tickOld[(int)k] || tickTaps[(int)k] > 0 : frameOld[(int)k]);
     static uint Bit(Pad b) => 1u << (int)b;
     static bool Trigger(in Controller c, Pad b) => (b == Pad.LeftTrigger ? c.triggers.X : c.triggers.Y) > .5f;
     static uint Buttons(in Controller c) => c.buttons | (Trigger(c, Pad.LeftTrigger) ? 1u << 24 : 0) | (Trigger(c, Pad.RightTrigger) ? 1u << 25 : 0);
     static uint Code(Pad b) => b >= Pad.LeftTrigger ? 1u << (24 + (b - Pad.LeftTrigger)) : Bit(b);
-    public static bool Down(Pad b, int player = 0) => (Buttons(pads[player]) & Code(b)) != 0;
+    public static bool Down(Pad b, int player = 0) => !Muted && (Buttons(pads[player]) & Code(b)) != 0;
     public static bool Pressed(Pad b, int player = 0) => Down(b, player) && ((InTick ? pads[player].tickOld : pads[player].frameOld) & Code(b)) == 0;
     public static bool Released(Pad b, int player = 0) => !Down(b, player) && ((InTick ? pads[player].tickOld : pads[player].frameOld) & Code(b)) != 0;
     public static bool HasPad(int player = 0) => pads[player].connected;
     static Vector2 Dead(Vector2 v) { float l = v.Length(); return l < .14f ? default : v / l * MathF.Min(1, (l - .14f) / .82f); }
-    public static Vector2 LeftStick(int player = 0) => Dead(pads[player].left);
-    public static Vector2 RightStick(int player = 0) => Dead(pads[player].right);
+    public static Vector2 LeftStick(int player = 0) => Muted ? default : Dead(pads[player].left);
+    public static Vector2 RightStick(int player = 0) => Muted ? default : Dead(pads[player].right);
     /// <summary>Left and right trigger, 0 to 1.</summary>
     public static Vector2 Triggers(int player = 0) => pads[player].triggers;
     public static void Rumble(float low, float high, float seconds, int player = 0) => Native.ara_rumble(player, low, high, seconds);
@@ -84,12 +88,13 @@ public static unsafe class Input
     public static string Keys(string action)
     {
         var b = Need(action); if (UsingPad && b.pads.Length > 0) return Spaced(b.pads[0].ToString());
-        return string.Join(" or ", For(action, b).Take(2).Select(k => k switch { >= Key.D1 and <= Key.D0 => k.ToString()[1..], Key.Mouse1 => "Left mouse", Key.Mouse2 => "Right mouse", Key.Mouse3 => "Middle mouse", _ => Spaced(k.ToString()) }));
+        var keys = For(action, b); return keys.Length == 0 ? "" : keys.Length == 1 ? Named(keys[0]) : Language.Say("{0} or {1}", Named(keys[0]), Named(keys[1]));
+        static string Named(Key k) => k switch { >= Key.D1 and <= Key.D0 => k.ToString()[1..], Key.Mouse1 => Language.Say("Left mouse"), Key.Mouse2 => Language.Say("Right mouse"), Key.Mouse3 => Language.Say("Middle mouse"), _ => Spaced(k.ToString()) };
     }
     static string Spaced(string name) => string.Concat(name.Select((c, i) => i > 0 && char.IsUpper(c) && !char.IsUpper(name[i - 1]) ? " " + char.ToLowerInvariant(c) : c.ToString()));
     /// <summary>The key or mouse button that went down just now.</summary>
     internal static Key? AnyPressed() { for (int i = 1; i < Count; ++i) if (frameTaps[i] > 0) return (Key)i; return null; }
-    static bool Off => PauseMenu.Showing || Film.Showing;
+    static bool Off => Muted || PauseMenu.Showing || Dialogue.Now != null || Film.Showing || Video.Showing;
     public static bool Down(string action) { var b = Need(action); if (Off) return false; foreach (var k in For(action, b)) if (Down(k)) return true; foreach (var p in b.pads) if (Down(p)) return true; return false; }
     public static bool Pressed(string action) { var b = Need(action); if (Off) return false; foreach (var k in For(action, b)) if (Pressed(k)) return true; foreach (var p in b.pads) if (Pressed(p)) return true; return false; }
     public static bool Released(string action) { var b = Need(action); if (Off) return false; foreach (var k in For(action, b)) if (Released(k)) return true; foreach (var p in b.pads) if (Released(p)) return true; return false; }
@@ -135,8 +140,8 @@ public static unsafe class Input
         }
         if (!App.Headless) Mouse = s->mouse; // a capture's script moves it
         MouseDelta = s->mouse_delta; Wheel = s->wheel;
-        var seen = (s->focused != 0, s->width, s->height); Stirred = MouseDelta != default || Wheel != default || s->text[0] != 0 || s->mouse_buttons != 0 || s->closed != 0 || seen != window || down.Contains(true) || frameTaps.Any(t => t > 0); window = seen;
-        Typed = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->text) ?? "";
+        var seen = (s->focused != 0, s->width, s->height); Stirred = MouseDelta != default || Wheel != default || s->text[0] != 0 || s->composing[0] != 0 || s->mouse_buttons != 0 || s->closed != 0 || seen != window || down.Contains(true) || frameTaps.Any(t => t > 0); window = seen;
+        Typed = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->text) ?? ""; Composing = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->composing) ?? "";
         Focused = s->focused != 0;
         if (MouseDelta != default || frameTaps.Any(t => t > 0)) UsingPad = false;
         for (int i = 0; i < 4; ++i)
@@ -152,6 +157,8 @@ public static unsafe class Input
         (Mouse, MouseDelta, Wheel, pad.left, pad.right, pad.triggers, pad.buttons) = (script.mouse, script.delta, script.wheel, script.left, script.right, script.triggers, script.buttons);
         Typed += script.typed;
     }
+    /// <summary>What was pressed has done its work. Nothing else answers to it.</summary>
+    internal static void Taken() { Array.Clear(tickTaps); Array.Clear(frameTaps); for (int i = 0; i < 4; ++i) pads[i].tickOld = pads[i].frameOld = Buttons(pads[i]); }
     internal static void EndTick()
     {
         Array.Clear(tickTaps);

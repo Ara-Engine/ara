@@ -85,12 +85,12 @@ public static class Lightning
 /// <summary>Rain, wind and water you can hear. Under a roof the rain drums above and the wind stays outside.</summary>
 static class Ambience
 {
-    static Voice? rain, roof, wind, surf, stream, rapids; static float covered; static double look, shore; static Vector3 beach, bend; static float near, steep;
+    static Voice? rain, roof, wind, surf, stream, rapids, cave; static float covered; static double look, shore; static Vector3 beach, bend; static float near, steep;
     public static void Update()
     {
         var w = World.Weather; bool on = w.Sounds > 0 && !!World.Playing && Camera.Main != null;
         if (on && Time.Now >= look) { look = Time.Now + .25; under = Physics.Ray(Camera.Main!.Position, Vector3.UnitY, out _, 25); }
-        covered = Maths.Damp(covered, under ? 1 : 0, 4, App.FrameStep); float loud = on ? w.Sounds : 0, wet = MathF.Sqrt(w.Rain) * loud;
+        covered = Maths.Damp(covered, under ? 1 : 0, 4, App.FrameStep); float loud = on ? w.Sounds * AmbienceZone.Rest * (1 - .5f * Acoustics.Enclosed) : 0, wet = MathF.Sqrt(w.Rain) * loud;
         Loop(ref rain, "rain", wet * (1 - covered * .75f) * .55f, covered * .5f, 1);
         Loop(ref roof, "rain_roof", wet * covered * .5f, 0, 1);
         float blow = Math.Clamp((w.Wind.Length() - 3) / 14, 0, 1);
@@ -99,6 +99,7 @@ static class Ambience
         if (!on) { near = 0; steep = -1; }
         Loop(ref surf, "surf", loud * near * Math.Clamp(.2f + w.WaveHeight * .5f, .2f, 1) * .8f, covered * .4f, 1, beach, 140, 12);
         Loop(ref stream, "stream", steep < 0 ? 0 : loud * .55f * (1 - steep * .6f), covered * .3f, 1, bend, 60, 4);
+        Loop(ref cave, "cave", on ? w.Sounds * AmbienceZone.Rest * Acoustics.Cave * .6f : 0, 0, 1);
         Loop(ref rapids, "rapids", steep < 0 ? 0 : loud * (.12f + steep * .8f), covered * .3f, .9f + steep * .15f, bend, 110, 7);
     }
     static bool under;
@@ -143,7 +144,7 @@ public sealed class Wildlife : Component
         {
             // How much of the land around here is alive, and how far below the listener it is
             look = Time.Now + .5; float sum = 0; for (int i = 0; i < 8; ++i) { var p = at + Maths.Around(i * 45) * 22; sum += (Where ?? Green)(p); }
-            life = sum / 8 * (1 - Maths.Smooth(25, 120, at.Y - (Terrain.Main?.Height(at.X, at.Z) ?? at.Y)));
+            life = AmbienceZone.Rest * (1 - .8f * Acoustics.Enclosed) * sum / 8 * (1 - Maths.Smooth(25, 120, at.Y - (Terrain.Main?.Height(at.X, at.Z) ?? at.Y)));
         }
         float day = Maths.Smooth(-.02f, .12f, World.SunHeight), calm = (1 - Maths.Clamp01(w.Rain * 2.5f)) * w.Sounds * Gain * Foley.Volume * life;
         Loop(ref leaves, "leaves", life * w.Sounds * Gain * Foley.Volume * Maths.Clamp01(w.Wind.Length() / 9) * .5f);

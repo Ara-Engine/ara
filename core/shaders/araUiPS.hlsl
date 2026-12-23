@@ -46,13 +46,23 @@ float4 main(AraUiVertex input) : SV_Target
 		if (q.kind == 1 && q.image >= 0)
 		{
 			float2 uv = lerp(q.uv.xy, q.uv.zw, t);
-			if (q.border < 0) // pixel art: whole texels, softened only where a screen pixel lies across two of them
+			if (q.border == -1) // pixel art: whole texels, softened only where a screen pixel lies across two of them
 			{
 				float2 size; bindless_textures[NonUniformResourceIndex(q.image)].GetDimensions(size.x, size.y);
 				float2 at = uv * size, wide = max(abs(q.uv.zw - q.uv.xy) * size / q.rect.zw, 1e-4), seam = floor(at + .5);
 				uv = (seam + clamp((at - seam) / wide, -.5, .5)) / size;
 			}
-			color *= bindless_textures[NonUniformResourceIndex(q.image)].SampleLevel(sampler_linear_clamp, uv, 0);
+			float4 image = bindless_textures[NonUniformResourceIndex(q.image)].SampleLevel(sampler_linear_clamp, uv, 0);
+			if (q.border == -2) // filmed by a camera: real brightness, which needs an exposure and a curve of its own
+			{
+				float3 mean = 0;
+				for (uint i = 0; i < 9; ++i)
+					mean += min(bindless_textures[NonUniformResourceIndex(q.image)].SampleLevel(sampler_linear_clamp, 0.25 + float2(i % 3, i / 3) * 0.25, 5).rgb, 4) / 9;
+				float3 x = image.rgb * 0.3 / max(0.02, dot(mean, float3(0.3, 0.59, 0.11)));
+				x = saturate(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14));
+				image = float4(pow(x, 1 / 2.2), 1);
+			}
+			color *= image;
 		}
 		if (q.kind == 5 && push.blur >= 0)
 		{

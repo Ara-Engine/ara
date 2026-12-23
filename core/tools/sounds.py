@@ -745,23 +745,239 @@ def music_action(r, i):
     return song(r, [(38, 45, 50, 57, 62), (34, 41, 50, 53, 62), (36, 43, 52, 55, 60), (33, 45, 49, 52, 57)], 3.6923, 2300, 16, 16, .9)
 
 
+# ---- one piece in layers that fit together: 100 beats a minute, 16 bars, two for each chord. Any of them can play with any other.
+BEAT = .6
+QUEST = [(50, 57, 62, 65), (46, 53, 58, 62), (41, 53, 57, 60), (48, 52, 55, 60), (43, 55, 58, 62), (50, 53, 57, 62), (46, 50, 58, 65), (45, 52, 57, 61)]
+
+
+def fold(r, parts, wet, seconds=2.4, low=180, high=5200):
+    """Notes at their beats into a loop whose end rings over into its beginning, with a hall around it."""
+    total = int(64*BEAT*RATE)
+    x = np.zeros((2, total))
+    for beat, y, gain, side in parts:
+        i = (int(round(beat*BEAT*RATE))+np.arange(len(y))) % total
+        np.add.at(x[0], i, y*gain*np.cos((side+1)*np.pi/4))
+        np.add.at(x[1], i, y*gain*np.sin((side+1)*np.pi/4))
+    n = int(seconds*RATE)
+    for side in (0, 1):
+        tail = band(noise(r, seconds), low, high)*np.exp(-t(seconds)[:n]/(seconds/4.5))
+        wrapped = np.zeros(total)
+        wrapped[:n] = tail/np.sqrt(np.sum(tail**2))
+        x[side] += np.fft.irfft(np.fft.rfft(x[side])*np.fft.rfft(wrapped), total)*wet
+    return x
+
+
+def saw(hz, seconds, bright, vibrato=0., r=None):
+    """All overtones of a bow or a reed, up to where it stays gentle."""
+    s = t(seconds)
+    p = 2*np.pi*hz*s+(vibrato*np.sin(2*np.pi*5.2*s)*np.clip(s/.5, 0, 1) if vibrato else 0)
+    return sum(np.sin(p*k+(r.uniform(0, 6) if r else 0))/k*np.exp(-hz*k/bright) for k in range(1, 40) if hz*k < 14000)
+
+
+def pluck(r, hz, seconds, soft=.5):
+    """A string that is plucked: noise that runs around a loop and loses its edge."""
+    n = int(RATE/hz)
+    line = band(np.concatenate([noise(r, n/RATE+.001)[:n]]*3), 0, 5200)[n:2*n]
+    out = np.zeros(int(seconds*RATE))
+    rounds = len(out)//n+1
+    spectrum = np.fft.rfft(line)
+    k = np.arange(len(spectrum))
+    loss = (1-soft*.5*(1-np.cos(np.pi*k/len(k))))*.996
+    y = np.concatenate([np.fft.irfft(spectrum*loss**i, n) for i in range(rounds)])[:len(out)]
+    return fade(y/np.abs(y).max(), .001, seconds/3)
+
+
+def swell(seconds, attack, release):
+    s = t(seconds)
+    return np.clip(s/attack, 0, 1)**1.4*np.clip((seconds-s)/release, 0, 1)**1.2
+
+
+@sound("quest_pads", loud=.34)
+def quest_pads(r, i):
+    parts = []
+    for k, chord in enumerate(QUEST):
+        length = 8*BEAT+1.8
+        y = pad(r, chord, length, 1300)
+        for side in (0, 1):
+            parts.append((k*8, y[side]*swell(length, 1.6, 1.8), 1, side*2-1.))
+    return fold(r, parts, .5, 3.4)
+
+
+@sound("quest_harp", loud=.3)
+def quest_harp(r, i):
+    parts = []
+    shape = [0, 1, 2, 3, 4, 3, 2, 1]
+    for k, chord in enumerate(QUEST):
+        tones = [chord[0], chord[1], chord[2], chord[3], chord[1]+12, chord[2]+12]
+        for step in range(16):
+            n = tones[(shape[step % 8]+(1 if step >= 8 else 0)) % 6]+(12 if step % 8 else 0)
+            if step in (7, 15) and k % 2 == 0:
+                continue
+            parts.append((k*8+step*.5+r.normal(0, .006), pluck(r, note(n), 1.9), (.95 if step % 4 == 0 else .62)*r.uniform(.85, 1.1), -.55+.16*(step % 8)))
+    return fold(r, parts, .42, 2.8)
+
+
+@sound("quest_bass", loud=.42)
+def quest_bass(r, i):
+    parts = []
+    for k, chord in enumerate(QUEST):
+        root = chord[0]-12 if chord[0] > 44 else chord[0]
+        for step in range(16):
+            n = root+(12 if step % 8 == 6 else 0)
+            y = bend(saw(note(n), .3, 420), 1.4)*np.exp(-t(.3)/.13)*np.clip(t(.3)/.006, 0, 1)
+            parts.append((k*8+step*.5, y, 1 if step % 4 == 0 else .66, 0))
+    return fold(r, parts, .1, 1.2, 60, 900)
+
+
+@sound("quest_drums", loud=.62)
+def quest_drums(r, i):
+    parts = []
+    for bar in range(16):
+        for beat, gain in ((0, 1), (1.5, .55), (2, .8), (3.5, .5)) if bar % 4 != 3 else ((0, 1), (1, .7), (2, .85), (2.5, .5), (3, .7), (3.25, .5), (3.5, .75), (3.75, .6)):
+            drum = thud(r.uniform(66, 72) if beat % 2 == 0 else r.uniform(92, 100), .55, .45)
+            drum[:len(tick(r, 500, 2600, .006))] += tick(r, 500, 2600, .006)*.4
+            parts.append((bar*4+beat, bend(drum, 1.5), gain*r.uniform(.9, 1.05), r.uniform(-.35, .35)))
+        for step in range(8):
+            parts.append((bar*4+step*.5, fade(band(noise(r, .09), 5200, 12000), .002, .016), .05 if step % 2 == 0 else .10, .5))
+    return fold(r, parts, .28, 1.8, 90, 3800)
+
+
+@sound("quest_strings", loud=.36)
+def quest_strings(r, i):
+    parts = []
+    figure = [0, 0, 2, 0, 1, 0, 2, 1]
+    for k, chord in enumerate(QUEST):
+        for step in range(16):
+            n = chord[1:][figure[step % 8] % 3]+12
+            y = sum(saw(note(n)*2**(r.normal(0, 7)/1200), .27, 2100, r=r) for _ in range(4))*np.clip(t(.27)/.016, 0, 1)*np.exp(-t(.27)/.11)
+            parts.append((k*8+step*.5, y, 1 if step % 8 in (0, 3, 6) else .6, -.4))
+            low = sum(saw(note(n-12)*2**(r.normal(0, 7)/1200), .27, 1500, r=r) for _ in range(3))*np.clip(t(.27)/.016, 0, 1)*np.exp(-t(.27)/.11)
+            parts.append((k*8+step*.5, low, .7, .4))
+    return fold(r, parts, .32, 2.2)
+
+
+@sound("quest_brass", loud=.46)
+def quest_brass(r, i):
+    """The tune: long notes that open up as they get louder, as horns do."""
+    parts = []
+    tune = [(0, 3, 69), (3, 1, 67), (4, 3, 65), (7, 1, 64), (8, 4, 62), (12, 2, 65), (14, 2, 70), (16, 3, 69), (19, 1, 72), (20, 4, 69), (24, 3, 67), (27, 1, 64), (28, 4, 60),
+            (32, 3, 70), (35, 1, 69), (36, 3, 67), (39, 1, 65), (40, 4, 69), (44, 4, 62), (48, 3, 65), (51, 1, 67), (52, 4, 70), (56, 4, 69), (60, 3.6, 73)]
+    for beat, length, n in tune:
+        seconds = length*BEAT*.96
+        s = t(seconds)
+        open_ = swell(seconds, .12, .16)*(.72+.28*np.clip(s/.6, 0, 1))
+        for part, gain, side in ((n, 1, -.15), (n-12, .8, .2)):
+            y = np.zeros(len(s))
+            for one in range(3):
+                hz = note(part)*2**(r.normal(0, 4)/1200)
+                p = 2*np.pi*hz*s+.05*np.sin(2*np.pi*4.8*s+r.uniform(0, 6))*np.clip(s/.6, 0, 1)
+                for h in range(1, 22):
+                    if hz*h < 9000:
+                        y += np.sin(p*h)*open_**(1+h*.16)*np.exp(-hz*h/1700)/h**.35
+            parts.append((beat+r.normal(0, .006), y, gain, side))
+    return fold(r, parts, .4, 2.6)
+
+
+# ---- places and bodies
+@sound("underwater", loud=.4, loop=True)
+def underwater(r, i):
+    """Deep murmur, and bubbles that pass the ear."""
+    s = 13.
+    x = band(tint(noise(r, s), -2.2), 30, 260)*(1+.4*unit(band(noise(r, s), 0, .5)))*.3
+    x += grains(r, s, 90, lambda: bubble(r, 160, 700), lambda u: r.random()**2)*.34
+    for at in r.uniform(.5, s-1.5, 5):
+        for k in range(int(r.integers(6, 16))):
+            put(x, at+k*r.uniform(.03, .07), bubble(r, 260, 1100), r.uniform(.1, .5))
+    return around(x)
+
+
+@sound("cave", loud=.32, loop=True)
+def cave(r, i):
+    """Air that moves through large rooms of stone. The hollow tones are those of the rooms."""
+    s = 17.
+    x = band(tint(noise(r, s), -2), 26, 420)*.26
+    for hz, gain in ((58, .34), (87, .24), (131, .15), (209, .07), (318, .035)):
+        x += unit(band(noise(r, s), hz*.985, hz*1.015, .3))*(.6+.4*np.sin(2*np.pi*t(s)*r.uniform(.04, .1)+r.uniform(0, 6)))*gain
+    return around(x)
+
+
+@sound(*names("drip", 5), loud=.4)
+def drip(r, i):
+    """A drop into a pool: the click of the hit, then the bubble it leaves sings."""
+    x = np.zeros(int(1.6*RATE))
+    put(x, .01, tick(r, 2500, 8000, .0012), .25)
+    base = r.uniform(620, 1500)
+    s = t(.11)
+    put(x, .024+r.uniform(0, .02), np.sin(2*np.pi*np.cumsum(base*(1+1.1*(s/.11)**1.5))/RATE)*np.exp(-s/.026)*np.clip(s/.002, 0, 1))
+    if r.random() < .5:
+        put(x, .15+r.uniform(0, .1), np.sin(2*np.pi*np.cumsum(base*1.6*(1+.8*(s/.11)))/RATE)*np.exp(-s/.016)*np.clip(s/.002, 0, 1), .3)
+    return space(r, x, 1.5, .3, 300, 5200, .03)
+
+
+@sound(*names("speech", 8), loud=.5)
+def speech(r, i):
+    """One syllable of somebody talking behind a door: a consonant, then a vowel with its three tones. Texts that appear letter by letter speak with these."""
+    a, e, ee, o, u, er = (730, 1090, 2440), (530, 1840, 2480), (290, 2250, 2950), (560, 850, 2410), (320, 880, 2240), (490, 1380, 1700)
+    first, last, start = ((a, a, "k"), (e, ee, "s"), (o, u, "m"), (er, a, "n"), (ee, e, "t"), (u, o, "b"), (a, e, "r"), (o, er, "d"))[i]
+    s = r.uniform(.13, .17)
+    u01 = np.linspace(0, 1, int(s*RATE))
+    hz = r.uniform(118, 130)*(1+.05*np.sin(np.pi*u01)-.08*u01)
+    p = 2*np.pi*np.cumsum(hz)/RATE
+    x = np.zeros(len(u01))
+    for k in range(1, 34): # each overtone is as loud as the mouth lets it be, while the mouth moves
+        f = hz*k
+        mouth = sum(gain/(1+((f-(f0+(f1-f0)*u01))/(wide*.5))**2) for f0, f1, wide, gain in zip(first, last, (110, 140, 220), (1, .55, .25)))
+        x += np.sin(p*k+.3*k)/k**.6*mouth
+    x = unit(x)*np.clip(u01*s/.022, 0, 1)*np.clip((1-u01)*s/.05, 0, 1)
+    y = np.zeros(int(.26*RATE))
+    lead = .012
+    if start in "mnrb":
+        hum = np.sin(p[:int(.045*RATE)])+.4*np.sin(2*p[:int(.045*RATE)])
+        put(y, lead, hum*np.hanning(len(hum)), .35)
+        lead += .024
+    if start in "ktbd":
+        low, high = {"k": (1400, 3200), "t": (3000, 7000), "b": (150, 900), "d": (1800, 4200)}[start]
+        put(y, lead, unit(band(noise(r, .02), low, high))*np.exp(-t(.02)/.005), .16)
+        lead += .012
+    if start == "s":
+        hiss = unit(band(noise(r, .06), 4200, 9000))
+        put(y, lead, hiss*np.hanning(len(hiss)), .07)
+        lead += .035
+    put(y, lead, x, .3)
+    return y
+
+
+@sound("heart", loud=.7, loop=True)
+def heart(r, i):
+    """The two beats of a heart as one hears one's own."""
+    step = .82
+    x = np.zeros(int(8*step*RATE))
+    for k in range(8):
+        for at, hz, gain in ((.03, 52, 1), (.03+.29, 66, .62)):
+            s = t(.24)
+            y = np.sin(2*np.pi*hz*s*(1-.5*s))*np.exp(-s/.055)*np.clip(s/.012, 0, 1)
+            put(x, k*step+at, y+band(noise(r, .24), 40, 160)*np.exp(-s/.04)*.12, gain*r.uniform(.94, 1.04))
+    return x
+
+
 def make(name):
     f, i, loud, loop = made[name]
     seed = sum(ord(c)*131**k for k, c in enumerate(name)) % (1 << 32)
     x = np.atleast_2d(f(np.random.default_rng(seed), i))
-    if not loop and not name.startswith("music"):
+    whole = loop or name.startswith(("music", "quest"))
+    if not whole:
         x = np.pad(x, ((0, 0), (0, RATE//4)))
     x = np.stack([band(side, 24, 0) for side in x]) # nothing below hearing, which would only push the speaker out
-    if not loop and not name.startswith("music"):
+    if not whole:
         x = x[:, :-RATE//8] # the filter wraps around
     x = x/np.abs(x).max()*loud*.97
-    if not loop and not name.startswith("music"): # no click at the end, and no silence kept
+    if not whole: # no click at the end, and no silence kept
         live = np.nonzero(np.abs(x).max(axis=0) > 4e-4)[0][-1]+1
         x = x[:, :live]
         n = min(480, live)
         x[:, -n:] *= np.linspace(1, 0, n)
     target = out/f"{name}.ogg"
-    sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(RATE), "-ac", str(x.shape[0]), "-i", "-", "-c:a", "libvorbis", "-q:a", "3" if name.startswith("music") else "4",
+    sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(RATE), "-ac", str(x.shape[0]), "-i", "-", "-c:a", "libvorbis", "-q:a", "3" if name.startswith(("music", "quest")) else "4",
             "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", str(target)], input=x.T.astype("<f4").tobytes(), check=True)
     return target.stat().st_size
 

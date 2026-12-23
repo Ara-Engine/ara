@@ -22,7 +22,7 @@ public sealed class Horse : Component
         own = this; body = Node.Add<Character>(c => { c.Height = 1.7f; c.Radius = .5f; c.StepHeight = .55f; c.MaxSlope = 46; c.JumpHeight = 1.5f; c.Grip = 60; c.Mass = 420; c.Push = 2500; });
         var v = World.Model("engine/models/horse.glb"); figure = v.Node.SetParent(Node, false); figure.Add<Animator>(); figure.Add<Steps>(s => { s.Weight = 1.9f; s.Sounds = "engine/sounds/hoof"; }); gait = figure.Add<Gait>(g => { g.Idle = "graze"; });
         spine = v.Part("horse Spine1")!; heading = Node.Angles.Y; rest = float.NaN;
-        Node.Add<Spot>(s => { s.Verb = "Ride"; s.Up = 1.5f; s.Reach = 3.4f; s.Ready = () => Rider == null; s.Use = () => Explorer.Me!.Ride(this); });
+        Node.Add<Spot>(s => { s.Verb = T("Ride"); s.Up = 1.5f; s.Reach = 3.4f; s.Ready = () => Rider == null; s.Use = () => Explorer.Me!.Ride(this); });
     }
     public override void Tick()
     {

@@ -41,7 +41,7 @@ static class Remote
                     case "nodes": Answer(new { text = Tree(Text("under"), (int)Number("depth", 3), Text("find")) }); break;
                     case "node": Answer(new { text = Inside(Text("node") ?? "") }); break;
                     case "change": Answer(new { text = Change(Text("node") ?? "", o) }); break;
-                    case "call": App.Do(Text("name") ?? ""); Answer(new { text = "Done" }); break;
+                    case "call": var call = Text("name") ?? ""; if (System.Text.RegularExpressions.Regex.IsMatch(call, @"^\w+(\.\w+)+$")) { App.Do(call); Answer(new { text = "Done" }); } else Answer(new { text = Terminal.Run(call) }); break;
                     default: throw new ArgumentException("do is step, look, nodes, node, change or call");
                 }
             }

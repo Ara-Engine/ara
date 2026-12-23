@@ -25,7 +25,8 @@ public static class Log
     internal static readonly List<Line> lines = [];
     static StreamWriter? file;
     internal static void Open(string path) { try { file = new(path, false) { AutoFlush = true }; } catch (IOException) { } }
-    static void Add(string level, string text)
+    internal static void Clear() { lock (lines) lines.Clear(); }
+    internal static void Add(string level, string text)
     {
         lock (lines)
         {
@@ -33,7 +34,7 @@ public static class Log
             if (lines.Count > 4000) lines.RemoveRange(0, 1000);
             file?.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {level} {text}");
         }
-        (level == "error" ? Console.Error : Console.Out).WriteLine(level == "info" ? text : $"{level}: {text}");
+        (level == "error" ? Console.Error : Console.Out).WriteLine(level switch { "info" or "answer" => text, "typed" => "> " + text, _ => $"{level}: {text}" });
     }
     public static void Info(object? text) => Add("info", text?.ToString() ?? "null");
     public static void Warn(object? text) => Add("warning", text?.ToString() ?? "null");
@@ -73,7 +74,7 @@ public static unsafe class App
     public static int Failures { get; internal set; }
     /// <summary>Errors that stop the game's start, such as a broken shader.</summary>
     static Action? start;
-    static bool quit;
+    static bool quit; internal static bool Ended => quit;
     static float accumulator;
     static Assembly game = typeof(App).Assembly;
     internal static Assembly Game => game;
@@ -81,7 +82,7 @@ public static unsafe class App
 
     internal sealed class Options
     {
-        public bool Flaws, Saves, Remote, Bare; public string? Shot, Film, Scene, Model, Buffer, Resume, Cook; public float At = 1; public float Seconds = 10; public int Fps = 60;
+        public bool Flaws, Saves, Remote, Bare, Sketch; public string? Shot, Film, Hear, Scene, Model, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
         public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
@@ -103,7 +104,7 @@ public static unsafe class App
     /// <summary>Run a game. Returns the exit code, so end Main with "return App.Run(...)".</summary>
     public static int Run(string[] args, string title, Action start)
     {
-        mainThread = true;
+        mainThread = true; SynchronizationContext.SetSynchronizationContext(new Main());
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         game = Assembly.GetCallingAssembly();
         Title = title;
@@ -134,10 +135,12 @@ public static unsafe class App
     static bool again;
     static void Rerun()
     {
-        again = false; Ui.Close(); Net.Reset(); World.Fresh(); Audio.StopAll(); Rng.Game = new(1); Nav.Clear();
+        again = false; Ui.Close(); Net.Reset(); World.Fresh(); Audio.Fresh(); Rng.Game = new(1); Dialogue.Fresh(); Terminal.Fresh(); Sketch.Fresh(); Nav.Clear();
         if (options.Scene != null) World.Load(options.Scene); else start!();
-        World.StartPending(); World.ApplyTouched(); accumulator = 0;
+        World.StartPending(); World.ApplyTouched(); Command(); accumulator = 0;
     }
+    /// <summary>What the command line wants typed into the console once the game stands.</summary>
+    static void Command() { if (options.Command != null && Terminal.Allowed) Terminal.Run(options.Command); }
     /// <summary>The editor holds the game still, or moves it on by one tick.</summary>
     internal static bool Paused; internal static bool OneTick;
     /// <summary>Seconds since the start, also while no game time passes.</summary>
@@ -147,7 +150,7 @@ public static unsafe class App
     static bool Moving => World.Playing && !Paused;
 
     /// <summary>What the command line takes besides words for the game. Those have no dashes in front, or come after a lone "--".</summary>
-    const string Known = "--shot --film --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --model --set --quality --stats --flaws --bare --saves --edit --resume --fullscreen --no-vsync --no-audio --validate --cook --remote";
+    const string Known = "--shot --film --hear --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --edit --resume --fullscreen --no-vsync --no-audio --validate --cook --remote";
     static bool Parse(string[] args)
     {
         if (Array.IndexOf(args, "--") is >= 0 and var end) { Arguments.AddRange(args[(end + 1)..]); args = args[..end]; }
@@ -174,6 +177,7 @@ public static unsafe class App
                     case "--sheet": o.Sheet = true; break;
                     case "--buffer": o.Buffer = Value(); break;
                     case "--film": o.Film = Value(); Headless = true; break;
+                    case "--hear": o.Hear = Value(); Headless = true; break;
                     case "--seconds": o.Seconds = Number(); break;
                     case "--fps": o.Fps = (int)Number(); break;
                     case "--size": var s = Value().Split('x'); o.Width = int.Parse(s[0]); o.Height = int.Parse(s[1]); break;
@@ -192,7 +196,10 @@ public static unsafe class App
                     case "--no-audio": o.NoAudio = true; break;
                     case "--no-vsync": o.NoVsync = true; break;
                     case "--stats": o.Stats = true; break;
+                    case "--sketch": o.Sketch = true; break;
+                    case "--command": o.Command = Value(); break;
                     case "--saves": o.Saves = true; break;
+                    case "--language": o.Language = Value(); break;
                     case "--quality": o.Quality = Enum.Parse<Quality>(Value(), true); break;
                     case var a when a.StartsWith("--"): Console.Error.WriteLine($"There is no option {a}. These are: {Known}\nA word for the game itself has no dashes, or comes after a lone --"); return false;
                     default: Arguments.Add(args[i]); break;
@@ -284,11 +291,12 @@ public static unsafe class App
 
     static void Begin()
     {
-        Rng.Game = new(1);
+        Rng.Game = new(1); Sketch.On = options.Test || !Shipped && (!Headless || options.Sketch);
         if (!Headless) Settings.Open(options.Fullscreen, !options.NoVsync);
+        Ara.Language.Open(options.Language ?? (Headless ? "" : Settings.Now.Language));
         World.Picture = Picture.For(options.Quality ?? (Headless ? Quality.High : Settings.Now.Quality));
         if (!Headless) { if (options.Quality is { } wanted) Settings.Now.Quality = wanted; Settings.Apply(false); }
-        main = Environment.CurrentManagedThreadId; starting = true; Loading();
+        if (options.Hear != null) Hearing.Listen(); main = Environment.CurrentManagedThreadId; starting = true; Loading();
         if (options.Edit) { Editing = true; World.Playing = false; if (options.Resume != null) Editor.Studio.Resume(options.Resume); else Editor.Studio.Open(options.Scene); }
         else if (options.Scene != null) World.Load(options.Scene);
         else if (options.Model != null) Exhibit.Set(options.Model);
@@ -297,11 +305,11 @@ public static unsafe class App
         foreach (var text in options.Overrides) Override(text);
         World.StartPending(); // land is there now, so a camera can stand on it
         if (options.Eye != null || options.Look != null) try { Lens.Set(options.Eye, options.Look); } catch (FormatException e) { Log.Error(e.Message); Environment.Exit(2); }
-        World.StartPending(); World.ApplyTouched();
+        World.StartPending(); World.ApplyTouched(); Command();
         World.RunFrame(0, 1);
         using (new Timed("what play needs")) Late.Fetch();
         if (!options.Test && !Editing) Nav.Ahead();
-        using (new Timed("shaders")) FinishShaders();
+        if (options.Hear == null) using (new Timed("shaders")) FinishShaders();
         Model.Remember(); Native.ara_kept_save();
         Log.Info($"Ready after {started.Elapsed.TotalSeconds:0.0} s" + string.Concat(times.Where(t => t.Value > .1).OrderByDescending(t => t.Value).Take(6).Select(t => $", {t.Key} {t.Value:0.0}")));
         GC.Collect(2, GCCollectionMode.Aggressive, true, true); Native.ara_tidy(); // what loading needed and the game does not
@@ -345,11 +353,11 @@ public static unsafe class App
         {
             float k = MathF.Max(w / picture.Width, h / picture.Height); Ui.Image(new(w / 2 - picture.Width * k / 2, h / 2 - picture.Height * k / 2, picture.Width * k, picture.Height * k), picture);
             Ui.Box(new(0, h - 260, w, 260), "#00000000", 0, "#000000c0"); line = new(80, h - 90, w - 160, 4);
-            Ui.Text(text, 80, h - 132, 22, "#ffffffd0");
+            Ui.Text(Language.Say(text), 80, h - 132, 22, "#ffffffd0");
         }
         else
         {
-            Ui.Text(Title, w / 2, h / 2 - 60, 54, align: Align.Center, font: Font.Display); Ui.Text(text, w / 2, h / 2 + 24, 22, Ui.Theme.Dim, align: Align.Center);
+            Ui.Text(Title, w / 2, h / 2 - 60, 54, align: Align.Center, font: Font.Display); Ui.Text(Language.Say(text), w / 2, h / 2 + 24, 22, Ui.Theme.Dim, align: Align.Center);
         }
         Ui.Box(line, "#ffffff20", 2);
         float from = 0, part = done; if (done < 0) { part = .22f; from = Maths.Smooth(0, 1, (float)(started.Elapsed.TotalSeconds * .7 % 1)) * 1.22f - .22f; }
@@ -441,8 +449,8 @@ public static unsafe class App
     /// <summary>The end of a frame that nobody sees. The camera still stands where it belongs, for Camera.ToScreen and Ray, and buttons still answer while a script plays.</summary>
     static void Unseen(float dt)
     {
-        if (!Editing) Camera.Send(dt);
-        if (Scripted.Busy) { Ui.Begin(Width, Height); World.RunDraw(); Ui.End(); }
+        if (!Editing) Camera.Send(dt); Audio.Update();
+        if (Scripted.Busy) { Ui.Begin(Width, Height); World.RunDraw(); Terminal.Draw(); Ui.End(); }
         Input.EndFrame();
     }
     /// <summary>Advance the simulation and draw one frame.</summary>
@@ -454,7 +462,7 @@ public static unsafe class App
         FrameStep = dt; Clock += dt; if (Time.Scale == 0) held += dt;
         if (Moving) accumulator += dt * Time.Scale; else accumulator = 0;
         if (OneTick) { accumulator = Time.Step; OneTick = false; }
-        int ticks = 0;
+        Video.Keys(); int ticks = 0;
         while (accumulator >= Time.Step - 1e-5f)
         {
             if (++ticks > maxTicks) { accumulator = 0; break; } // slower than real time: slow down, never spiral
@@ -471,7 +479,7 @@ public static unsafe class App
         if (tool == null) World.Present(dt); // places the camera, so that labels and handles drawn next sit exactly on their objects
         Ui.Begin(Width, Height);
         if (!options.Bare) World.RunDraw();
-        if (Editing) Editor.Studio.Frame(); else if (ShowStats) Hud.Stats();
+        if (Editing) Editor.Studio.Frame(); else { if (!options.Bare) Subtitles.Draw(); if (ShowStats) Hud.Stats(); Sketch.Values(); Commands.Frame(); Terminal.Draw(); }
         Ui.End();
         Ui.Flush();
         if (tool == null) World.Sync(); long ready = Stopwatch.GetTimestamp();
@@ -512,7 +520,7 @@ public static unsafe class App
                 swept = sweeps; times.Clear(); inner = 0; watched = true;
                 if (now - report > 1) { var s = Stats; Log.Info($"{frames / (now - report):0} fps  longest {longest:0} ms  cpu {s.Cpu:0.0} ms  gpu {s.Gpu:0.0} ms  {s.Objects} objects"); report = now; frames = 0; longest = 0; }
             }
-            Shaders.Watch();
+            Shaders.Watch(); Ara.Language.Watch();
             if (Width < 8 || Input.Focused == false && !Editing) Thread.Sleep(5);
         }
         return 0;
@@ -544,6 +552,7 @@ public static unsafe class App
     static int Offline()
     {
         float dt = options.Film != null ? 1f / options.Fps : Time.Step;
+        if (options.Hear != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Hearing.Run(options.Hear, options.Seconds); }
         if (options.Film != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Film(dt); }
         if (options.Model != null && !options.Model.StartsWith('@')) return Exhibit.Save(options.Shot!) ? 0 : 1;
         if (options.Shots.Count == 0) options.Shots.Add(options.At);
@@ -654,12 +663,12 @@ public static unsafe class App
     static int RunTests()
     {
         var tests = game.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-            .Where(m => m.GetCustomAttribute<TestAttribute>() != null && (options.Filter == null || (m.DeclaringType!.Name + "." + m.Name).Contains(options.Filter, StringComparison.OrdinalIgnoreCase)))
+            .Where(m => m.GetCustomAttribute<TestAttribute>() != null && (options.Filter == null || options.Filter.Split(',').Any(f => (m.DeclaringType!.Name + "." + m.Name).Contains(f, StringComparison.OrdinalIgnoreCase))))
             .OrderBy(m => m.DeclaringType!.Name + m.Name, StringComparer.Ordinal).ToList();
         int failed = 0;
         foreach (var test in tests)
         {
-            Net.Reset(); World.Fresh(); Rng.Game = new(1); Failures = 0; accumulator = 0; Input.Reset();
+            Net.Reset(); World.Fresh(); Audio.Fresh(); Rng.Game = new(1); Dialogue.Fresh(); Terminal.Fresh(); Sketch.Fresh(); Failures = 0; accumulator = 0; Input.Reset();
             var name = $"{test.DeclaringType!.Name}.{test.Name}";
             var clock = Stopwatch.StartNew();
             string? problem = null;

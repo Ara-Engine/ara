@@ -2,7 +2,7 @@ namespace Ara;
 
 /// <summary>
 /// Brings a face to life: it blinks and glances by itself, the mouth follows what it says, and it shows a mood. Say("words") moves the lips by the letters,
-/// Say(sound) by how loud it is. Works with the bones in the faces of the engine's people, and with morph targets by their usual names. Gait adds it to every figure that has a face.
+/// Say(sound) by how loud it is. A Speaker on the same figure moves it too. Works with the bones in the faces of the engine's people, and with morph targets by their usual names. Gait adds it to every figure that has a face.
 /// </summary>
 [Menu("Visual", "smiley")]
 public sealed unsafe class Face : Component
@@ -13,6 +13,10 @@ public sealed unsafe class Face : Component
     [Range(-1, 1)] public float Smile { get; set; }
     /// <summary>1 raises the brows, -1 looks angry.</summary>
     [Range(-1, 1)] public float Brows { get; set; }
+    /// <summary>calm, happy, sad, angry, afraid or surprised. Smile and Brows come on top of it.</summary>
+    public string Mood { get; set; } = "calm";
+    /// <summary>What the eyes rest on, in the world. Null lets them wander.</summary>
+    [Hide] public Vector3? Eyes { get; set; }
     /// <summary>How far the mouth is open, on top of what it says.</summary>
     [Range(0, 1)] public float Open { get; set; }
     /// <summary>1 closes the eyes.</summary>
@@ -23,6 +27,8 @@ public sealed unsafe class Face : Component
     [Hide] public bool Talking => Time.Now < ends;
 
     // ---- saying something
+    /// <summary>A Speaker moves the lips: open, round and pressed together, see Mouth.</summary>
+    internal Vector3? Lips;
     string words = ""; Sound? sound; double began, ends = -1; float loud = 1;
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Sound, object> loudest = [];
     /// <summary>Moves the lips as if it said these words, in this time or as long as they take to say. The sound, if there is one, comes from the game.</summary>
@@ -40,7 +46,7 @@ public sealed unsafe class Face : Component
     /// <summary>What the mouth does now: open, round as in o (or wide as in e when it is negative), and pressed together as in m.</summary>
     Vector3 Mouth()
     {
-        if (!Talking) return default; float t = (float)(Time.Now - began);
+        if (Lips is { } l) return l; if (!Talking) return default; float t = (float)(Time.Now - began);
         if (sound != null)
         {
             // How far it opens is heard. Whether it is round or wide is not, so each syllable gets one of its own
@@ -93,21 +99,22 @@ public sealed unsafe class Face : Component
     internal static bool Any(Model model) => Bones(model) != null || Morphs(model)[(int)Part.Blink] != null || Morphs(model)[(int)Part.Open] != null;
 
     // ---- every frame
-    readonly float[] shown = new float[(int)Part.Count]; float lid, next = 1.5f, glance; Vector3 mouth, eyes, look; float smile, brows; bool on; readonly Rng dice = new((ulong)Random.Shared.NextInt64());
+    readonly float[] shown = new float[(int)Part.Count]; float lid, next = 1.5f, glance; Vector3 mouth, eyes, look; float smile, brows, wide; bool on, rests; readonly Rng dice = new((ulong)Random.Shared.NextInt64());
     public override void Stop() { if (on && Get<ModelView>() is { Root: not 0, Model: { } m } v) Rest(v, m); }
-    void Rest(ModelView view, Model model) { on = false; lid = smile = brows = 0; mouth = default; eyes = look = default; if (Bones(model) is { } s) Move(view, s); Send(view, model); }
+    void Rest(ModelView view, Model model) { on = false; lid = smile = brows = wide = 0; mouth = default; eyes = look = default; if (Bones(model) is { } s) Move(view, s); Send(view, model); }
     public override void LateFrame()
     {
         if (Get<ModelView>() is not { Root: not 0, Model: { } model } view) return; float dt = Time.Delta; if (dt <= 0) return;
         if (Vector3.DistanceSquared(Camera.Eye.at, Node.Position) > Distance * Distance || Get<Ragdoll>()?.Limp == true) { if (on) Rest(view, model); return; }
-        on = true; mouth = Maths.Damp(mouth, Mouth(), 22, dt); smile = Maths.Damp(smile, Smile, 6, dt); brows = Maths.Damp(brows, Brows + (Talking ? MathF.Max(0, Noise.At(new Vector3((float)Time.Now * 1.3f, 3, 0))) * .5f : 0), 7, dt);
+        on = true; mouth = Maths.Damp(mouth, Mouth(), 22, dt); var (s1, b1, w1) = Mood.ToLowerInvariant() switch { "happy" or "glad" or "amused" => (.9f, .15f, 0f), "sad" or "tired" => (-.7f, .05f, -.2f), "angry" or "stern" => (-.35f, -.85f, -.08f), "afraid" or "worried" => (-.5f, .65f, .5f), "surprised" => (.05f, 1f, .8f), _ => (.06f, 0f, 0f) };
+        wide = Maths.Damp(wide, w1, 6, dt); smile = Maths.Damp(smile, Math.Clamp(Smile + s1, -1, 1), 6, dt); brows = Maths.Damp(brows, Math.Clamp(Brows + b1, -1, 1) + (Talking || Lips is { X: > .02f } ? MathF.Max(0, Noise.At(new Vector3((float)Time.Now * 1.3f, 3, 0))) * .5f : 0), 7, dt);
         // A blink closes in a twentieth of a second and opens in a tenth. Some come in pairs
         if (Lively && (next -= dt) < 0) { lid += dt / .055f; if (lid >= 1) { lid = 1; next = dice.Chance(.15f) ? .12f : dice.Range(1.6f, 5.5f); } } else lid = MathF.Max(0, lid - dt / .11f);
         if (Lively && (glance -= dt) < 0) { glance = dice.Range(.5f, 2.8f); look = dice.Chance(.45f) ? default : new(dice.Range(-9f, 9f), dice.Range(-4f, 4f), 0); if (MathF.Abs(look.X) > 7 && next > .1f && dice.Chance(.4f)) next = 0; }
-        eyes = Lively ? Maths.Toward(eyes, look, dt * 260) : default;
+        eyes = Lively ? Maths.Toward(eyes, Eyes != null ? look * .25f : look, dt * 260) : default;
         if (Bones(model) is { } s) Move(view, s); Send(view, model);
     }
-    float Lids => Maths.Clamp01(MathF.Max(lid, Closed));
+    float Lids => Maths.Clamp01(MathF.Max(lid, MathF.Max(Closed, -wide)));
     void Send(ModelView view, Model model)
     {
         var m = Morphs(model); float open = Maths.Clamp01(mouth.X + Open);
@@ -122,8 +129,8 @@ public sealed unsafe class Face : Component
         void By(int bone, float x, float y, float forward = 0) => Nudge(bone, new Vector3(x, y, forward) * (.001f * z), Quaternion.Identity);
         // The lids slide over the ball of the eye, but turn less than it: they would look down and be dark
         void Lid(int bone, Vector3 from, float degrees) { var q = Quaternion.CreateFromAxisAngle(Vector3.UnitX, degrees * Maths.Degrees); Nudge(bone, Vector3.Transform(from, q) - from + new Vector3(0, 0, degrees > 6 ? .0012f * z * degrees / 38 : 0), Quaternion.Slerp(Quaternion.Identity, q, .25f)); }
-        float squint = MathF.Max(0, smile) * 8; Lid(s.TopL, s.TipL, down * 38 + eyes.Y * .6f); Lid(s.TopR, s.TipR, down * 38 + eyes.Y * .6f); Lid(s.LowL, s.SillL, -down * 6 - squint); Lid(s.LowR, s.SillR, -down * 6 - squint);
-        var gaze = Quaternion.CreateFromYawPitchRoll(eyes.X * Maths.Degrees, eyes.Y * Maths.Degrees, 0); var back = new Vector3(0, 0, -.014f * z * down); Nudge(s.EyeL, back, gaze); Nudge(s.EyeR, back, gaze); // (goblins have eyes that stand out: they go in under the lids)
+        float squint = MathF.Max(0, smile) * 8, raise = MathF.Max(0, wide) * 9 * (1 - down); Lid(s.TopL, s.TipL, down * 38 + eyes.Y * .6f - raise); Lid(s.TopR, s.TipR, down * 38 + eyes.Y * .6f - raise); Lid(s.LowL, s.SillL, -down * 6 - squint); Lid(s.LowR, s.SillR, -down * 6 - squint);
+        var gaze = Quaternion.CreateFromYawPitchRoll(eyes.X * Maths.Degrees, eyes.Y * Maths.Degrees, 0); var back = new Vector3(0, 0, -.014f * z * down); Nudge(s.EyeL, back, gaze); Nudge(s.EyeR, back, gaze); if (Eyes != null || rests) { rests = Eyes != null; foreach (int eye in (ReadOnlySpan<int>)[s.EyeL, s.EyeR]) Native.ara_instance_look(root, eye, Eyes ?? default, rests ? .9f : 0, 24 * Maths.Degrees); } // (goblins have eyes that stand out: they go in under the lids)
         Nudge(s.Jaw, new Vector3(0, -.002f * open * z, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitX, (open * 11 - press * 1.2f) * Maths.Degrees));
         float side = wide * 3.2f - round * 5.5f + MathF.Abs(smile) * (smile > 0 ? 7 : 1.5f), rise = smile * (smile > 0 ? 8.5f : 5) - open * 1.5f; By(s.CornerL, -side, rise, round * 2 - MathF.Max(0, smile) * 2); By(s.CornerR, side, rise, round * 2 - MathF.Max(0, smile) * 2);
         By(s.Upper, 0, open * 1.2f - press * 1.2f, round * 3 - press); By(s.Bottom, 0, press * 1.5f - open, round * 3 - press);

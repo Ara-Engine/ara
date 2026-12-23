@@ -12,7 +12,8 @@ static class Program
           ara shot [GAME] OUT.png           save a picture    --at 2, or --at 1,2.5,4 for several   --size 1920x1080
                                             --at 1..3 is nine moments on one picture, --sheet puts several times on one too
           ara film [GAME] OUT.mp4           save a film with sound    --at 0   --seconds 10   --fps 60   --size 1920x1080
-          ara test [GAME] [FILTER]          run its [Test] methods
+          ara hear [GAME] OUT.wav           what it sounds like: the sound, a picture of it, what was played when, and how loud    --at 0   --seconds 10
+          ara test [GAME] [FILTER]          run its [Test] methods, with a filter such as Door,Lamp only those
           ara pack [GAME]                   make a folder and a zip that run on any PC    --for linux|windows   --to FOLDER
           ara find [WORDS] [OUT.png]        search free models: props, plants, rocks, furniture, people of every trade, animals. With OUT.png also what they look like
           ara get [GAME] MODEL...           add some of them to a game    --detail 1k|2k|4k   (textures, 1k unless told otherwise)
@@ -31,9 +32,11 @@ static class Program
           --look Robot                      a picture of one thing: a node, a component or x,y,z. With --eye x,y,z from there
           --bare                            without the interface
           --do Night.Dawn                   call a static method of the game first, one that brings it to the moment you want to see
+          --command "speed .5; god"         lines for the console of the game, which the key left of 1 opens too. help lists what there is
           --set Weather.Rain=1 --set Picture.Exposure=1.4 --set Robot.Speed=4   --scene Assets/Level.scene
           --quality low|medium|high|ultra   (a window chooses by itself, pictures and films use high)
-          --stats                           times per pass      --flaws   pixels that are not a number, and black holes
+          --language ar                     the game in another language
+          --stats                           times per pass      --sketch  what the code draws with Sketch      --flaws   pixels that are not a number, and black holes
           --buffer ao|gi|shadow|reflections|velocity|depth|hdr   one part of the picture alone
           --saves                           pictures and tests start without saved progress and settings; this uses the player's own
           --fullscreen  --no-vsync  --no-audio  --validate
@@ -49,7 +52,7 @@ static class Program
         {
             if (Engine.Root == "" && args[0] is not ("engine" or "setup")) return Shell.Run(Book.Installs.FirstOrDefault()?.Tool ?? throw new Stop("There is no engine on this computer yet. Run: ara setup"), args);
             // A game that belongs to another engine is that engine's work.
-            if (args[0] is "edit" or "run" or "shot" or "film" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return Shell.Run(other, args);
+            if (args[0] is "edit" or "run" or "shot" or "film" or "hear" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return Shell.Run(other, args);
             switch (args[0])
             {
                 case "new": Game.New(rest); break;
@@ -58,6 +61,7 @@ static class Program
                 case "test": return Game.Take(rest).Play(["--test", .. rest]);
                 case "shot": return Picture(rest, "--shot", ".png", ".jpg");
                 case "film": return Picture(rest, "--film", ".mp4", ".webm");
+                case "hear": return Picture(rest, "--hear", ".wav");
                 case "pack": Pack.Run(rest); break;
                 case "find": var wall = rest.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (wall != null) rest.Remove(wall); var found = Models.Find(rest); if (wall != null) Models.Wall(found, Path.GetFullPath(wall)); break;
                 case "get": Models.Get(rest); break;

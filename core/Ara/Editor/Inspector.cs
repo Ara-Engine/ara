@@ -210,6 +210,12 @@ static partial class Inspector
         if (Serial.Plain(real) && !Known(real)) return Inside(at, key, name, tip, real, now, indent, out next);
         var label = Label(at, name, tip, indent, other, out var f, out reset);
         if (!Seen(f)) return false;
+        if (now == null && Nullable.GetUnderlyingType(type) != null)
+        {
+            // Not set. A click starts from what the world has under the same name.
+            var a = Ui.Press(Ui.Id("unset"), f, false); Frame(f, a.Hover); Ui.Text("as it is", f.Shrink(7, 0), 12.5f, a.Hover ? Skin.Text : Skin.Faint); if (!a.Clicked) return false;
+            next = (object[])[World.Picture, World.Weather] is var both && both.Select(o => Property.Of(o.GetType()).FirstOrDefault(p => p.Name == key && p.Type == real)?.Get(o)).FirstOrDefault(v => v != null) is { } start ? start : real == typeof(Color) ? Color.White : Activator.CreateInstance(real); return true;
+        }
         if (real == typeof(bool)) { bool v = now is true; var box = new Rect(f.X, f.Y, 30, f.H); if (Ui.Toggle(box, "##v", ref v)) { next = v; return true; } return false; }
         if (real == typeof(float) || real == typeof(double)) { float v = Convert.ToSingle(now ?? 0f); bool bar = range != null; if (Ui.Number(f, "v", ref v, Speed(v), range?.Min ?? float.MinValue, range?.Max ?? float.MaxValue, bar: bar)) { next = Convert.ChangeType(v, real); return true; } return false; }
         if (real == typeof(int) || real == typeof(uint) || real == typeof(long) || real == typeof(byte) || real == typeof(short)) { float v = Convert.ToSingle(now ?? 0); if (real == typeof(uint) && v > 1e9f) { Ui.Text("everything", f.Shrink(7, 0), 13, Skin.Dim); return false; } if (Ui.Number(f, "v", ref v, .12f, range?.Min ?? (real == typeof(uint) || real == typeof(byte) ? 0 : float.MinValue), range?.Max ?? float.MaxValue, "0", bar: range != null)) { next = Convert.ChangeType(MathF.Round(v), real); return !Equals(next, now); } return false; }

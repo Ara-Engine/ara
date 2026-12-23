@@ -1,0 +1,67 @@
+# Old Runar by the fire in Hallvik. What he asks about stands in Game.cs: Now is the journey, Now.Lit the beacons that burn.
+Runar = Old Runar, #ffc873, 0.84
+
+== start
+[Now.Done] -> friend
+[Left == 0] -> home
+[Now.Met] -> again
+Runar (surprised): So you are the one with the wing.
+Runar (sad): Look up there. Five beacons on five hills, and not one of them burns. The boats cannot find us in the dark any more.
+> Now.Met = true
+-> ask
+
+== ask
+* What happened to the fires?
+  Runar (sad): Their keeper died the winter before last. Ingrid climbed all five every autumn, and nobody asked how her knees were.
+  Runar: After her, each of us waited for somebody else to go.
+  -> ask
+* Why me?
+  Runar (happy): Because you came down out of the sky on a piece of canvas and landed on your feet. My grandson tried that from the barn roof.
+  Runar: He limps a little. Do not mention it.
+  -> ask
+* Where do I begin?
+  Runar: Watch Hill. It stands right above us, and the path starts behind the red house.
+  -> ask
++ I will light them. -> go
+
+== go
+Runar (happy): Take the horse, take the boat, jump off the rocks with that wing of yours. But light them.
+> Errand
+
+== again
+[Now.Lit == 0] Runar: Still dark up there. Watch Hill first.
+[else] Runar (happy): One of them burns. I count them every night. | {Now.Lit} of them burn. I count them every night.
+-> talk
+
+== talk
+* [Now.Lit > 0] From up there I saw the whole valley.
+  Runar (happy): Ingrid used to say the same. Then she asked for soup.
+  -> talk
+* How do I stay in the air?
+  Runar: Keep to the slopes the wind blows against. It has to go somewhere, and it takes you along.
+  Runar: And above a burning beacon the air is warm. Let it carry you.
+  -> talk
+* [Now.Lit >= 3] What will you do when all five burn?
+  Runar (happy): Sit here and look at them. I am old. I am allowed to.
+  -> talk
++ Where is the next one? -> where
++ I had better go. -> end
+
+== where
+[Dark("Watch Hill")] Runar: Watch Hill, right above us. The path starts behind the red house.
+[else if Dark("Holm")] Runar: Holm, the round island. Liv has a boat at the landing. The only soft shore is on the north side.
+[else if Dark("Ravenwood")] Runar (afraid): Ravenwood. Keep your lamp on. It is always evening under those trees.
+[else if Dark("Fallstone")] Runar: Fallstone, up by the big water. You will hear it before you see it.
+[else] Runar: The White Crown. Dress warmly, and do not look down.
+-> talk
+
+== home
+Runar (happy): All five. I can see my hands by them.
+Runar: Look up, all of you. Look up!
+
+== friend
+Runar (happy): Sit down a while. You have earned a place at this fire, any night you like.
+* Do you miss her?
+  Runar (sad): Every evening, about this time.
+  Runar (happy): Less, since the lights are back.
++ Good night, Runar.

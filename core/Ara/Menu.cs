@@ -9,6 +9,14 @@ public sealed class Settings
     public Quality Quality = Quality.Auto;
     public bool Fullscreen, Vsync = true;
     public float Master = 1, Music = 1, Effects = 1, Voices = 1;
+    /// <summary>How far loud and quiet may lie apart.</summary>
+    public Comfort Comfort = Comfort.Comfortable;
+    /// <summary>The player's language, by the name of its file. Empty follows the computer.</summary>
+    public string Language = "";
+    /// <summary>What is said, to read along: 0 off, 1 small, 2 medium, 3 large.</summary>
+    [Range(0, 3)] public int Subtitles = 2;
+    /// <summary>The key left of 1 opens the console, in a shipped game.</summary>
+    public bool Console;
     /// <summary>Multiplies how fast the view turns.</summary>
     public float Look = 1;
     public bool InvertY;
@@ -41,45 +49,55 @@ public sealed class Settings
     static void Loud()
     {
         Audio.Chosen(Bus.Master, Now.Master); Audio.Chosen(Bus.Music, Now.Music); Audio.Chosen(Bus.Voices, Now.Voices); foreach (var b in (ReadOnlySpan<Bus>)[Bus.Effects, Bus.Ambience, Bus.Engine, Bus.Interface]) Audio.Chosen(b, Now.Effects);
+        Audio.Comfort = Now.Comfort;
     }
 
-    static int page; static string? waiting; static readonly string[] levels = ["Automatic", "Low", "Medium", "High", "Ultra"], pages = ["Picture", "Sound", "Controls"];
+    static int page; static string? waiting; static readonly string[] levels = ["Automatic", "Low", "Medium", "High", "Ultra"], pages = ["Picture", "Sound", "Controls", "Game"], ranges = ["Full", "Comfortable", "Night"], sizes = ["Off", "Small", "Medium", "Large"];
     /// <summary>All settings, drawn into a rectangle about 560 wide and 500 high. Changes take effect at once.</summary>
     public static void Draw(Rect r)
     {
         var t = Ui.Theme; bool changed = false; var tabs = r.CutTop(46, 26);
         for (int i = 0; i < pages.Length; ++i)
         {
-            float w = Ui.Measure(pages[i], t.Size, t.Strong) + 34; var tab = tabs.CutLeft(w, 6); var a = Ui.Press(Ui.Id(pages[i] + "##page"), tab); if (a.Clicked) { page = i; waiting = null; Click(); }
-            Ui.Text(pages[i], tab, t.Size, page == i ? t.Text : Color.Mix(t.Dim, t.Text, a.Warm), Align.Center, t.Strong); if (page == i) Ui.Box(new(tab.X + 17, tab.Bottom - 3, w - 34, 3), t.Accent, 1.5f); if (a.Focused) Ui.Outline(tab, t.Accent, 2, t.Radius);
+            var title = Say(pages[i]); float w = Ui.Measure(title, t.Size, t.Strong) + 34; var tab = tabs.CutLeft(w, 6); var a = Ui.Press(Ui.Id(pages[i] + "##page"), tab); if (a.Clicked) { page = i; waiting = null; Click(); }
+            Ui.Text(title, tab, t.Size, page == i ? t.Text : Color.Mix(t.Dim, t.Text, a.Warm), Align.Center, t.Strong); if (page == i) Ui.Box(new(tab.X + 17, tab.Bottom - 3, w - 34, 3), t.Accent, 1.5f); if (a.Focused) Ui.Outline(tab, t.Accent, 2, t.Radius);
         }
-        Rect Row(string name, float wide = .5f) { var row = r.CutTop(t.Row, 12); Ui.Text(name, row, t.Size, t.Text); Ui.Reach(row); return row.CutRight(row.W * wide); }
+        Rect Row(string name, float wide = .5f) { var row = r.CutTop(t.Row, 12); Ui.Text(Say(name), row, t.Size, t.Text); Ui.Reach(row); return row.CutRight(row.W * wide); }
         switch (page)
         {
             case 0:
                 int q = (int)Now.Quality; if (Ui.Choice(Row("Quality"), "##quality", ref q, levels)) { Now.Quality = (Quality)q; changed = true; }
                 Rect line = r.CutTop(t.Row, 12); changed |= Ui.Toggle(line, "Full screen", ref Now.Fullscreen); line = r.CutTop(t.Row, 12); changed |= Ui.Toggle(line, "Wait for the screen", ref Now.Vsync);
-                Ui.Paragraph(Now.Quality switch { Quality.Low => "For laptops and old cards. Shadows and light are simpler.", Quality.Medium => "Good light and shadows at half the cost of High.", Quality.High => "The full picture, with light that bounces.", Quality.Ultra => "Rays for shadows, light and mirrors. Needs a fast card.", _ => $"Chosen for this graphics card: {World.Picture.Quality}." }, r, t.Size * .8f, t.Dim);
+                Ui.Paragraph(Now.Quality switch { Quality.Low => Say("For laptops and old cards. Shadows and light are simpler."), Quality.Medium => Say("Good light and shadows at half the cost of High."), Quality.High => Say("The full picture, with light that bounces."), Quality.Ultra => Say("Rays for shadows, light and mirrors. Needs a fast card."), _ => Ara.Language.Say("Chosen for this graphics card: {0}.", Say(World.Picture.Quality.ToString())) }, r, t.Size * .8f, t.Dim);
                 break;
             case 1:
                 void Loudness(string name, ref float value) { if (Ui.Slider(Row(name, .58f), "##" + name, ref value, 0, 1, "0 %")) changed = true; }
                 Loudness("Everything", ref Now.Master); Loudness("Music", ref Now.Music); Loudness("Effects", ref Now.Effects); Loudness("Voices", ref Now.Voices);
+                int range = (int)Now.Comfort; if (Ui.Choice(Row("Range", .58f), "##range", ref range, ranges)) { Now.Comfort = (Comfort)range; changed = true; }
+                Ui.Paragraph(Say(Now.Comfort switch { Comfort.Full => "Nothing is held back. For good speakers in a quiet room.", Comfort.Night => "Quiet things come up and loud ones stay down, so nobody wakes.", _ => "What stays loud for long is turned down a little." }), r.CutTop(60), t.Size * .8f, t.Dim);
                 break;
-            default:
+            case 2:
                 if (Ui.Slider(Row("Look speed", .58f), "##look", ref Now.Look, .2f, 3, "0.0")) changed = true;
                 line = r.CutTop(t.Row, 16); changed |= Ui.Toggle(line, "Up is down", ref Now.InvertY);
                 var names = Input.Actions.ToList(); float row = t.Row * .82f; using (Ui.Scroll(r, "controls", names.Count * (row + 4), out var c))
                     foreach (var name in names)
                     {
-                        var one = c.CutTop(row, 4); Ui.Reach(one); Ui.Text(name, one, t.Size * .92f, t.Text); var b = one.CutRight(one.W * .5f - 14).Shift(-14, 0); var a = Ui.Press(Ui.Id("key " + name), b);
+                        var one = c.CutTop(row, 4); Ui.Reach(one); Ui.Text(Say(name), one, t.Size * .92f, t.Text); var b = one.CutRight(one.W * .5f - 14).Shift(-14, 0); var a = Ui.Press(Ui.Id("key " + name), b);
                         Ui.Box(b, Color.Mix(t.Fill, t.Hover, a.Warm), t.Radius * .7f); if (a.Focused || waiting == name) Ui.Outline(b, t.Accent, 2, t.Radius * .7f);
-                        Ui.Text(waiting == name ? "Press a key" : Input.Keys(name), b.Shrink(12, 0), t.Size * .85f, waiting == name ? t.Accent : t.Dim, Align.Center); if (a.Clicked) { waiting = name; since = App.Clock; Click(); }
+                        Ui.Text(waiting == name ? Say("Press a key") : Input.Keys(name), b.Shrink(12, 0), t.Size * .85f, waiting == name ? t.Accent : t.Dim, Align.Center); if (a.Clicked) { waiting = name; since = App.Clock; Click(); }
                     }
                 if (waiting != null && App.Clock - since > .15 && Input.AnyPressed() is { } key) { if (key != Key.Escape) { Now.Keys[waiting] = [key]; changed = true; Click(); } waiting = null; }
+                break;
+            default:
+                var known = Ara.Language.All; int spoken = known.ToList().IndexOf(Ara.Language.Now);
+                if (known.Count > 1 && Ui.Choice(Row("Language"), "##language", ref spoken, [.. known.Select(Ara.Language.Name)])) { Now.Language = known[spoken]; Ara.Language.Use(Now.Language); changed = true; }
+                if (Ara.Subtitles.Used && Ui.Choice(Row("Subtitles"), "##subtitles", ref Now.Subtitles, sizes)) changed = true;
+                if (App.Shipped) { line = r.CutTop(t.Row, 12); changed |= Ui.Toggle(line, "Console", ref Now.Console); }
                 break;
         }
         if (changed) Apply();
     }
+    static string Say(string text) => Ara.Language.Say(text);
     static double since; internal static bool Listening => waiting != null;
     internal static void Click(string sound = "ui_click") => Sound.Load($"engine/sounds/{sound}.ogg")?.Play(.5f);
 }
@@ -107,7 +125,7 @@ public sealed class PauseMenu : Component
         Open = Showing = open; settings = false; Settings.Click(open ? "ui_ok" : "ui_back");
         if (open) { speed = Time.Scale; looked = App.MouseLook; if (!Net.On) Time.Scale = 0; // others play on
             App.MouseLook = false; } else { Time.Scale = speed; App.MouseLook = looked; }
-        Audio.Volume(Bus.Effects, open ? 0 : 1); Audio.Volume(Bus.Ambience, open ? .15f : 1, open ? .8f : 0); Audio.Volume(Bus.Engine, open ? 0 : 1); Audio.Volume(Bus.Music, open ? .5f : 1, open ? .7f : 0);
+        Mix.Paused.Blend(open ? Net.On ? .4f : 1 : 0, .25f);
         Ui.Navigation = open; if (open) Ui.Focus("Continue"); Switched?.Invoke(open);
     }
     public override void Stop() { if (Open) Show(false); }
@@ -122,21 +140,21 @@ public sealed class PauseMenu : Component
         int layer = Ui.Layer; Ui.Layer = 3; var t = Ui.Theme;
         using (Ui.Fade(shown))
         {
-            Ui.Box(Ui.Screen, new(.01f, .013f, .018f, .34f)); Ui.Shade(new(0, 0, settings ? 1300 : 900, Ui.Height), new(.01f, .013f, .018f, .86f), default); // what the game shows stays clear, to look at it in peace
-            float x = 110 - 30 * (1 - shown), y = Ui.Height * .22f; Ui.Text(Title, x, y, 76, t.Text, font: Font.Display, spacing: 1); y += 130;
+            Ui.Box(Ui.Screen, new(.01f, .013f, .018f, .34f)); Ui.Shade(new(0, 0, 900, Ui.Height), new(.01f, .013f, .018f, .86f), default); // what the game shows stays clear, to look at it in peace
+            float x = 110 - 30 * (1 - shown), y = Ui.Height * .22f; Ui.Text(Language.Say(Title), x, y, 76, t.Text, font: Font.Display, spacing: 1); y += 130;
             var list = new Rect(x - 18, y, 380, Ui.Height - y);
             bool Entry(string label)
             {
                 var r = list.CutTop(58, 8); var a = Ui.Press(Ui.Id(label), r); float k = MathF.Max(a.Warm, a.Focused ? 1 : 0); if (label == "Settings" && settings) k = 1;
                 if (k > .01f) { Ui.Box(r, t.Fill.Fade(k), t.Radius); Ui.Box(new(r.X, r.Y + 14, 4, r.H - 28), t.Accent.Fade(k), 2); }
-                Ui.Text(label, r.Shrink(18, 0).Shift(k * 8, 0), 32, Color.Mix(t.Dim, t.Text, .35f + .65f * k), font: t.Strong); if (a.Clicked) Settings.Click(); return a.Clicked;
+                Ui.Text(Language.Say(label), r.Shrink(18, 0).Shift(k * 8, 0), 32, Color.Mix(t.Dim, t.Text, .35f + .65f * k), font: t.Strong); if (a.Clicked) Settings.Click(); return a.Clicked;
             }
             if (Entry("Continue")) Show(false);
             if (Entry("Settings")) { settings = !settings; if (settings) Ui.Focus("Picture##page"); }
             if (Restart != null && Entry("Start over")) { var again = Restart; Show(false); World.After(0, again); }
             foreach (var (label, act) in Entries.ToArray()) if (Entry(label)) { Show(false); act(); }
             if (Entry("Quit")) { Show(false); App.Quit(); }
-            if (settings) Settings.Draw(new(x + 470, y, 600, MathF.Min(620, Ui.Height - y - 60)));
+            if (settings) { var panel = new Rect(x + 430, y - 20, 680, MathF.Min(640, Ui.Height - y - 40)); Ui.Glass(panel, new(.012f, .015f, .02f, .72f), radius: 14); Settings.Draw(panel.Shrink(40, 24)); }
         }
         Ui.Layer = layer;
     }

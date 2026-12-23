@@ -35,11 +35,18 @@ sealed class Mcp
             a => Say(Quiet(() => Game.New(Text(a, "from") is { } from ? ["--from", from, Text(a, "folder")!] : [Text(a, "folder")!]))));
         Add("build", "Compile a game and list the errors.", [("game", game)], a => Say(At(a).Compile(out _) is { Length: > 0 } errors ? errors : "It builds"));
         Add("shot", "Pictures of a game from its start, always the same for the same arguments. Builds first.",
-            [("game", game), ("at", "Second of game time, several: 1,2.5,4, or nine from one to another on one picture: 1..3, which shows movement"), ("sheet", "Several times on one picture", "boolean"), ("input", input), ("look", look), ("eye", eye), ("bare", "Without the interface", "boolean"), ("size", "Such as 1280x720, which it is without this"), ("scene", "A scene file such as Assets/Level.scene"), ("do", "Call this static method of the game first, such as Night.Dawn. Write one that brings the game to a moment which takes long to play to"), ("set", "Weather.Rain=1,Picture.Exposure=1.4,Robot.Speed=4"), ("quality", "low, medium, high or ultra"), ("buffer", "One part of the picture as well: ao, gi, shadow, reflections, velocity, depth"), ("stats", "Times per render pass", "boolean"), ("file", "Keep the picture here too")],
+            [("game", game), ("at", "Second of game time, several: 1,2.5,4, or nine from one to another on one picture: 1..3, which shows movement"), ("sheet", "Several times on one picture", "boolean"), ("input", input), ("look", look), ("eye", eye), ("bare", "Without the interface", "boolean"), ("size", "Such as 1280x720, which it is without this"), ("scene", "A scene file such as Assets/Level.scene"), ("do", "Call this static method of the game first, such as Night.Dawn. Write one that brings the game to a moment which takes long to play to"), ("set", "Weather.Rain=1,Picture.Exposure=1.4,Robot.Speed=4"), ("quality", "low, medium, high or ultra"), ("buffer", "One part of the picture as well: ao, gi, shadow, reflections, velocity, depth"), ("stats", "Times per render pass", "boolean"), ("command", "Lines for the console first, such as: speed .5; god"), ("sketch", "With the lines and values that the code draws with Sketch", "boolean"), ("language", "In this language, such as ar"), ("file", "Keep the picture here too")],
             a => Shot(At(a), a));
         Add("film", "A film with sound of a game.", [("game", game), ("!file", "Where to save it, .mp4"), ("at", "Second it begins", "number"), ("seconds", "How long", "number"), ("input", input), ("size", "Such as 1920x1080"), ("look", look), ("eye", eye)],
             a => Say(Report(Shell.Read(At(a).Build(), ["--film", Path.GetFullPath(Text(a, "file")!), .. Pass(a, "at", "seconds", "input", "size", "look", "eye")]))));
-        Add("test", "Run the [Test] methods of a game.", [("game", game), ("filter", "Only tests with this in their name")], a => Say(Report(Shell.Read(At(a).Build(), Text(a, "filter") is { } f ? ["--test", f] : ["--test"]))));
+        Add("hear", "What a game sounds like, without having to listen: a picture of its tones, how loud each group is, and every sound with its times. Finds sounds that are missing, too loud, too quiet, too far away or never played.",
+            [("game", game), ("at", "Second it begins", "number"), ("seconds", "How long, 10 without it", "number"), ("input", input), ("do", "Call this static method of the game first"), ("command", "Lines for the console first"), ("file", "Keep the sound here, .wav")],
+            a =>
+            {
+                var file = Path.ChangeExtension(Picture(), ".wav"); var run = Shell.Read(At(a).Build(), ["--hear", file, .. Pass(a, "at", "seconds", "input", "do", "command")]); var seen = Path.ChangeExtension(file, ".png");
+                if (Text(a, "file") is { } keep && File.Exists(file)) File.Copy(file, Path.GetFullPath(keep), true); return File.Exists(seen) ? Show(seen, Clean(run.Text)) : throw new Stop(Report(run));
+            });
+        Add("test", "Run the [Test] methods of a game.", [("game", game), ("filter", "Only tests with this in their name, several with commas")], a => Say(Report(Shell.Read(At(a).Build(), Text(a, "filter") is { } f ? ["--test", f] : ["--test"]))));
         Add("pack", "Make a folder and a zip that run on any PC. Takes a minute or more.", [("game", game), ("for", "windows or linux. Without it this system")], a => Say(Quiet(() => Pack.Run(Text(a, "for") is { } system ? [At(a).Folder, "--for", system] : [At(a).Folder]))));
         Add("models", "Search free models: props, plants, rocks, furniture, people of every trade, animals. The first ones come with a small picture. Without words: the categories.", [("words", "Such as 'wooden barrel' or 'police woman'"), ("pictures", "So many of them, 12 without it, up to 40", "integer")], a =>
             {
@@ -56,7 +63,7 @@ sealed class Mcp
         Add("play", "Build a game and keep it running, without a window and without time going on by itself. Ends the one before. Use step, look, nodes, node and change with it.",
             [("game", game), ("scene", "A scene file"), ("do", "Call this static method of the game first"), ("size", "Such as 1280x720")], a =>
             {
-                live?.Dispose(); live = null; var g = At(a); live = new(g.Build(), ["--size", Text(a, "size") ?? "1280x720", .. Pass(a, "scene", "do")]);
+                live?.Dispose(); live = null; var g = At(a); live = new(g.Build(), ["--size", Text(a, "size") ?? "1280x720", .. Pass(a, "scene", "do", "command", "language")]);
                 return Say($"{live.Title} is running at 0 s\n{live.Log()}");
             });
         Add("step", "Let the running game go on, with input, and see what it looks like then.", [("seconds", "How long, 1 without it", "number"), ("input", input), ("pictures", "So many moments of that time on one picture, up to 24, which shows movement", "integer"), ("look", look), ("blind", "No picture", "boolean")], a => Step(a));
@@ -67,7 +74,7 @@ sealed class Mcp
         Add("change", "Change the running game to try something. The files of the game stay as they are.",
             [("!node", "Name, path or #number, or 'Weather' or 'Picture'"), ("values", "Such as {\"Health.Max\": 200, \"Position\": [0, 5, 0]}, for Weather and Picture just {\"Rain\": 1}", "object"), ("new", "Make a node with this name", "boolean"), ("add", "Components to add", "array"), ("remove", "Components to remove", "array"), ("destroy", "Remove the node", "boolean")],
             a => { var order = (JsonObject)a.DeepClone(); order["do"] = "change"; return Say((string)Playing.Ask(order)["text"]!); });
-        Add("call", "Call a static method of the running game that takes nothing, such as Night.Dawn or Cheats.NextLevel.", [("!name", "Its class and name")], a => Say((string)Playing.Ask(new() { ["do"] = "call", ["name"] = Text(a, "name") })["text"]!));
+        Add("call", "Call a static method of the running game that takes nothing, such as Night.Dawn, or run a line of the console of the game: 'speed .5', 'fly', 'god', and 'help' for what there is. [Command] in the code of the game adds more.", [("!name", "Class and name of the method, or the line")], a => Say((string)Playing.Ask(new() { ["do"] = "call", ["name"] = Text(a, "name") })["text"]!));
         Add("stop", "End the running game.", [], a => { live?.Dispose(); live = null; return Say("Stopped"); });
     }
 
@@ -157,7 +164,7 @@ sealed class Mcp
     static JsonArray Shot(Game game, JsonObject a)
     {
         var program = game.Build(); var file = Picture(); var stem = Path.GetFileNameWithoutExtension(file);
-        var run = Shell.Read(program, ["--shot", file, .. Pass(a, "at", "input", "look", "eye", "size", "scene", "do", "set", "quality", "buffer"), .. new[] { "stats", "sheet", "bare" }.Where(f => (bool?)a[f] == true).Select(f => "--" + f)], 300);
+        var run = Shell.Read(program, ["--shot", file, .. Pass(a, "at", "input", "look", "eye", "size", "scene", "do", "set", "quality", "buffer", "command", "language"), .. new[] { "stats", "sheet", "bare", "sketch" }.Where(f => (bool?)a[f] == true).Select(f => "--" + f)], 300);
         var made = Directory.GetFiles(scratch).Where(f => Path.GetFileNameWithoutExtension(f) is var n && (n == stem || n.StartsWith(stem + "-"))).Order(StringComparer.Ordinal).ToList();
         if (Text(a, "file") is { } keep) foreach (var f in made) File.Copy(f, made.Count == 1 ? Path.GetFullPath(keep) : Path.ChangeExtension(Path.GetFullPath(keep), null) + Path.GetFileNameWithoutExtension(f)[stem.Length..] + Path.GetExtension(f), true);
         return made.Count == 0 ? throw new Stop(Report(run)) : Show(made, Clean(run.Text));

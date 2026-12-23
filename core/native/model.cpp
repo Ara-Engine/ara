@@ -15,6 +15,38 @@ using namespace wi::graphics;
 namespace fs=std::filesystem;
 
 namespace ara {
+/// Strips of hair lie flat on a head and face anywhere, so each caught the sun by itself and stood out as a dark patch.
+/// They take the direction of the skin beneath them instead, and turn their front outwards.
+static void comb(Geometry& g,const std::vector<Look>& looks) {
+    auto strips=[&](const AraMeshPart& p) {
+        if (p.material>=looks.size()) return false;
+        auto& l=looks[size_t(p.material)];
+        return l.value.cutoff>0 && (l.name.find("opacity")!=std::string::npos || l.name.find("hair")!=std::string::npos || l.name.find("Hair")!=std::string::npos);
+    };
+    if (g.joints.empty() || g.parts.size()<2 || std::none_of(g.parts.begin(),g.parts.end(),strips)) return;
+    std::vector<uint32_t> skin;
+    for (auto& p:g.parts) if (!strips(p)) skin.insert(skin.end(),g.index.begin()+p.first,g.index.begin()+p.first+p.count);
+    std::sort(skin.begin(),skin.end());skin.erase(std::unique(skin.begin(),skin.end()),skin.end());
+    auto at=[&](const std::vector<XMFLOAT3>& v,uint32_t i) {return XMLoadFloat3(&v[i]);};
+    for (auto& p:g.parts) if (strips(p)) {
+        std::vector<uint32_t> own(g.index.begin()+p.first,g.index.begin()+p.first+p.count);
+        std::sort(own.begin(),own.end());own.erase(std::unique(own.begin(),own.end()),own.end());
+        for (auto i:own) {
+            float best=.08f*.08f;
+            uint32_t under=~0u;
+            for (auto k:skin) {
+                float x=g.position[k].x-g.position[i].x,y=g.position[k].y-g.position[i].y,z=g.position[k].z-g.position[i].z,d=x*x+y*y+z*z;
+                if (d<best) {best=d;under=k;}
+            }
+            if (under!=~0u) g.normal[i]=g.normal[under];
+        }
+        for (int t=p.first;t+2<p.first+p.count;t+=3) {
+            auto a=g.index[t],b=g.index[t+1],c=g.index[t+2];
+            auto face=XMVector3Cross(at(g.position,b)-at(g.position,a),at(g.position,c)-at(g.position,a));
+            if (XMVectorGetX(XMVector3Dot(face,at(g.normal,a)+at(g.normal,b)+at(g.normal,c)))<0) std::swap(g.index[t+1],g.index[t+2]);
+        }
+    }
+}
 static std::vector<std::unique_ptr<Model>> models;
 static std::mutex model_lock;
 Model* model_at(int id) {
@@ -424,6 +456,7 @@ static bool read_gltf(Model& m,std::vector<Geometry>& geometry) {
             }
         }
         for (auto& t:g.morphs) {t.position.resize(g.position.size());if (!t.normal.empty()) t.normal.resize(g.position.size());}
+        comb(g,m.looks);
     }
     // nodes, skins and clips
     bool backwards=false; // the first version of VRM looks the other way

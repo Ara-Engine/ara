@@ -30,7 +30,7 @@ sealed class Match : Component
     public static float Toughness(int wave) => 1 + (wave - 1) * .12f + (wave - 1) * (wave - 1) * .012f;
 
     public Phase Phase { get; private set; } = Phase.Menu;
-    public int Gold { get; private set; }
+    [Command("What you build with", Cheat = true)] public int Gold { get; private set; }
     public int Lives { get; private set; }
     /// <summary>Waves sent so far, 0 before the first.</summary>
     public int Wave { get; private set; }
@@ -179,7 +179,13 @@ sealed class Match : Component
         t.Node.Destroy();
     }
 
-    public override void Frame() => Since += App.FrameStep;
+    /// <summary>Quiet while there is time to build. The drums come with the wave, and more joins in as the road fills.</summary>
+    public static readonly Song Theme = new(100) { Gain = .7f, ["build"] = ["quest_pads", "quest_harp"], ["wave"] = ["quest_drums", "quest_bass", "quest_pads", "quest_strings", "quest_brass"] };
+    public override void Frame()
+    {
+        Since += App.FrameStep; bool wave = Phase == Phase.Playing && (due.Count > 0 || Attackers.Count > 0);
+        Theme.Go(wave ? "wave" : "build"); Theme.Intensity = wave ? .45f + (due.Count + Attackers.Count) / 24f + (Wave >= Waves.Length ? .3f : 0) : 1;
+    }
 
     public override void Tick()
     {

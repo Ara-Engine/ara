@@ -278,7 +278,7 @@ static unsafe class Stage
             }
         }
     }
-    static void Solids(Body b, Color c)
+    internal static void Solids(Body b, Color c)
     {
         var place = b.Node.Matrix;
         if (b.Shapes.Count > 0) { foreach (var s in b.Shapes) Sketch.Solid(s, place, c, 1); return; }

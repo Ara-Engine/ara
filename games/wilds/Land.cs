@@ -133,6 +133,8 @@ static class Land
             s.Add(new() { Meshes = [.. Enumerable.Range(0, 4).Select(i => Mesh.Rock(2.4f, 30 + i, .5f))], Material = stone, Every = 26, Size = new(.3f, 1.8f), Groves = .6f, Distance = 420, MaxSlope = 55, Heights = new(1, 900), Tilt = true, Sink = .5f, KeepOffPaths = false, Solid = Shape.Ball(1), Where = p => Free(p) * Maths.Lerp(.35f, 1, Maths.Smooth(60, 300, p.Y)), Seed = 15 });
         });
         Trees.Node.Add<Wildlife>();
+        // Under the trees below Ravenwood it is cooler, and light falls through a thin mist.
+        World.Spawn<LookZone>(Ground.On(-230, 60, 8), z => { z.Size = new(260, 50, 360); z.Blend = 70; z.Fog = .0035f; z.FogColor = "#8fa8a0"; z.Warmth = -.22f; z.DarkTint = "#5f8a86"; z.Contrast = 1.06f; z.ShaftStrength = .4f; });
         foreach (var s in new[] { Trees, Grass })
         {
             s.Clearings.Add(new(Village.X, Village.Z, s == Trees ? 58 : 7)); s.Clearings.Add(new(Pier.X, Pier.Z, 12));

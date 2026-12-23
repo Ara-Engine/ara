@@ -206,6 +206,7 @@ public static partial class World
     {
         Time.Delta = dt;
         Time.Blend = alpha;
+        Main.Run();
         StartPending();
         BlendMovers(alpha);
         RunTweens(dt);
@@ -214,7 +215,7 @@ public static partial class World
         StartPending();
         ApplyTouched();
     }
-    internal static void RunDraw() { if (Film.Showing) draw.Run(static c => { if (c is Cinema or PauseMenu) c.Draw(); }); else draw.Run(static c => c.Draw()); }
+    internal static void RunDraw() { if (Film.Showing) draw.Run(static c => { if (c is Cinema or PauseMenu or Video) c.Draw(); }); else draw.Run(static c => c.Draw()); }
 
     static ulong[] ids = new ulong[1024];
     static Matrix4x4[] matrices = new Matrix4x4[1024];
