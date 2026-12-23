@@ -7,7 +7,7 @@ static class Engine
     public static readonly string Root = Find();
     static string Find()
     {
-        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent) if (File.Exists(Path.Combine(d.FullName, "core", "Game.props"))) return d.FullName;
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent) if (File.Exists(Path.Combine(d.FullName, "core", "Game.props"))) return Path.TrimEndingDirectorySeparator(d.FullName); // the first one ends with a slash
         return "";
     }
     public static readonly string Core = Path.Combine(Root, "core"), Built = Path.Combine(Root, "out", "core", "engine");
@@ -24,7 +24,7 @@ static class Engine
         if (args.Count == 0)
         {
             if (Book.Installs.Count == 0) Console.WriteLine("No engine yet. ara engine get   downloads the newest one");
-            foreach (var e in Book.Installs) Console.WriteLine($"  {e.Version,-12}{(e.Root == Root ? "this one    " : "            ")}{e.Root}");
+            foreach (var e in Book.Installs) Console.WriteLine($"  {e.Version,-12}{(Book.Same(e.Root, Root) ? "this one    " : "            ")}{e.Root}");
             return;
         }
         if (args is ["get"]) args.Add("newest");

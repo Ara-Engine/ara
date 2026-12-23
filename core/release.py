@@ -19,7 +19,7 @@ OUT = ROOT / "out/release" / VERSION
 COMPILER = {"windows": "dxcompiler.dll", "linux": "libdxcompiler.so"}  # only where games are made
 LIBRARIES = ["ara.dll", "SDL2.dll", "libara.so", "libSDL2-2.0.so.0"]    # both in every engine: "ara pack" makes games for both systems
 # Folders and files of the repository that an engine takes along
-TAKES = ("core/Ara/", "core/Game.props", "core/Directory.Build.props", "core/version.txt", "core/GUIDE.md", "core/API.md", "core/languages/", "core/shaders/araSurface.hlsli", "core/shaders/surfaces/", "core/tests/Sound.cs", "core/tools/figures", "core/tools/cast.py", "core/tools/forge.py", "core/tools/moves.py",
+TAKES = ("core/Ara/", "core/brand/", "core/Game.props", "core/Directory.Build.props", "core/version.txt", "core/GUIDE.md", "core/API.md", "core/languages/", "core/shaders/araSurface.hlsli", "core/shaders/surfaces/", "core/tests/Sound.cs", "core/tools/figures", "core/tools/cast.py", "core/tools/forge.py", "core/tools/moves.py",
          "games/", "docs/pictures/", "licenses/", "LICENSE", "README.md")
 PACKED = {".png", ".jpg", ".jpeg", ".ogg", ".mp3", ".webp", ".mp4", ".zip"}  # these do not get smaller
 
@@ -101,7 +101,12 @@ def prove(engine_file):
         shutil.copytree(ROOT / "core/tests", top / "core/tests", dirs_exist_ok=True, ignore=shutil.ignore_patterns(".ara"))
         tool = top / ("ara.exe" if sys.platform == "win32" else "ara")
         tool.chmod(0o755)
-        said = subprocess.run([str(tool), "test", str(top / "core/tests")], cwd=place, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=os.environ | {"PATH": f"{Path(dotnet()).parent}{os.pathsep}{os.environ['PATH']}"})
+        about = {"cwd": place, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True, "env": os.environ | {"PATH": f"{Path(dotnet()).parent}{os.pathsep}{os.environ['PATH']}"}}
+        # Its own examples are its own work: it once handed them over to "another" engine, itself, without end
+        said = subprocess.run([str(tool), "build", "games/start"], timeout=180, **about)
+        if said.returncode:
+            sys.exit(f"{engine_file.name} does not build its own examples:\n{said.stdout[-4000:]}")
+        said = subprocess.run([str(tool), "test", str(top / "core/tests")], **about)
         if said.returncode:
             sys.exit(f"{engine_file.name} does not pass the tests:\n" + "\n".join(l for l in said.stdout.splitlines() if not l.startswith("  ok "))[-4000:])
         print(f"{engine_file.name}: {said.stdout.splitlines()[-1]}")

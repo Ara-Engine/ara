@@ -27,7 +27,7 @@ sealed record Game(string Folder)
         if ((args.Count > 0 && Named(args[0]) is { } named ? named : Around()) is not { } folder) return null;
         var text = File.ReadAllText(new Game(folder).Project);
         if (Regex.Match(text, "Import Project=\"([^\"]*core/Game\\.props)\"") is { Success: true } import) // straight from an engine, as the examples do
-            return Path.GetFullPath(Path.Combine(folder, import.Groups[1].Value, "..", "..")) is var root && root != Engine.Root && Book.IsGame(folder) && File.Exists(new Book.Installed(root, "", false).Tool) ? new Book.Installed(root, "", false).Tool : null;
+            return Path.GetFullPath(Path.Combine(folder, import.Groups[1].Value, "..", "..")) is var root && !Book.Same(root, Engine.Root) && Book.IsGame(folder) && File.Exists(new Book.Installed(root, "", false).Tool) ? new Book.Installed(root, "", false).Tool : null;
         var wanted = Book.VersionOf(folder);
         if (wanted == "" || wanted == Engine.Version) return null;
         return Book.Installs.Find(e => e.Version == wanted)?.Tool ?? throw new Stop($"{Path.GetFileName(folder)} was made with Ara {wanted}, which is not on this computer.\n  ara engine get {wanted}     to get it\n  ara upgrade {(args.Count > 0 && Named(args[0]) != null ? args[0] : ".")}     to move the game to {Engine.Version}");

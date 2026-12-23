@@ -38,7 +38,7 @@ static class Book
         for (int tries = 0; tries < 100; ++tries) try { return new(List + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(20); }
         return null;
     }
-    static bool Same(string a, string b) => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    public static bool Same(string a, string b) => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     // ---- projects
     public static bool IsGame(string folder) => Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*.csproj").Any();
@@ -56,7 +56,7 @@ static class Book
 
     // ---- engines
     static string Engines => Path.Combine(Folder, "engines");
-    static Installed? At(string root, bool ours) => File.Exists(Path.Combine(root, "core", "Game.props")) && Path.Combine(root, "core", "version.txt") is var file && File.Exists(file) ? new(root, File.ReadAllText(file).Trim(), ours) : null;
+    static Installed? At(string root, bool ours) => File.Exists(Path.Combine(root, "core", "Game.props")) && Path.Combine(root, "core", "version.txt") is var file && File.Exists(file) ? new(Path.TrimEndingDirectorySeparator(root), File.ReadAllText(file).Trim(), ours) : null;
     /// <summary>Every engine here, the newest first: downloaded ones, and copies of the repository that were used.</summary>
     public static List<Installed> Installs
     {

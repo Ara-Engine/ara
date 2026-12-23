@@ -49,17 +49,27 @@ static class Program
         An option nobody knows is an error. Words for the game itself have no dashes, or come after a lone --.
         """;
 
+    const string Handed = "ARA_HANDED_OVER";
+    /// <summary>Let the command line of another engine do it. It never hands over again: two that each take the other for the right one would go on forever.</summary>
+    static int HandOver(string tool, string[] args)
+    {
+        if (handed) throw new Stop($"Another Ara handed this over to the one in {(Engine.Root == "" ? AppContext.BaseDirectory : Engine.Root)}, which would hand it on to {tool}. Please report this");
+        Environment.SetEnvironmentVariable(Handed, "1"); return Shell.Run(tool, args);
+    }
+    static bool handed;
+
     static int Main(string[] args)
     {
+        handed = Environment.GetEnvironmentVariable(Handed) != null; Environment.SetEnvironmentVariable(Handed, null); // not for what this one starts
         Console.OutputEncoding = new UTF8Encoding(false);
         if (args.Length == 0 || args[0] is "help" or "-h" or "--help") { Console.WriteLine(Help); return 0; }
         var rest = args[1..].ToList(); if (rest.TakeWhile(a => a != "--").Any(a => a is "--help" or "-h")) { Console.WriteLine(About(args[0])); return 0; }
         Dotnet.Beside = Engine.Root;
         try
         {
-            if (Engine.Root == "" && args[0] is not ("engine" or "setup")) return Shell.Run(Book.Installs.FirstOrDefault()?.Tool ?? throw new Stop("There is no engine on this computer yet. Run: ara setup"), args);
+            if (Engine.Root == "" && args[0] is not ("engine" or "setup")) return HandOver(Book.Installs.FirstOrDefault()?.Tool ?? throw new Stop("There is no engine on this computer yet. Run: ara setup"), args);
             // A game that belongs to another engine is that engine's work.
-            if (args[0] is "edit" or "run" or "build" or "shot" or "film" or "hear" or "check" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return Shell.Run(other, args);
+            if (args[0] is "edit" or "run" or "build" or "shot" or "film" or "hear" or "check" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return HandOver(other, args);
             switch (args[0])
             {
                 case "new": Game.New(rest); break;
