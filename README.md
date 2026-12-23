@@ -1,6 +1,6 @@
 # Ara
 
-A game engine for people and AI agents to build big games with. You write C#, press save, and see it. The land, the sky, the light, physics, people, sound, effects, destruction and an editor are there from the first line.
+A game engine for people and AI agents to build big games with. You write C#, press save, and see it. The land, the sky, the light, physics, people, sound, effects, destruction, networking and an editor are there from the first line. An agent works on it as well as a person does: every change is seen as a picture seconds later, without a window.
 
 ![Wilds: a village in an open valley](docs/pictures/wilds.jpg)
 
@@ -8,7 +8,7 @@ A game engine for people and AI agents to build big games with. You write C#, pr
 |---|---|
 | ![Breach](docs/pictures/breach.jpg) | ![Void](docs/pictures/void.jpg) |
 | ![Coast](docs/pictures/coast.jpg) | ![Splash](docs/pictures/splash.jpg) |
-| ![Bastion](docs/pictures/bastion.jpg) | ![The editor](docs/pictures/editor.jpg) |
+| ![Bastion](docs/pictures/bastion.jpg) | ![Lantern](docs/pictures/lantern.jpg) |
 
 These are pictures of the examples in [`games/`](games). Each is a complete small game, a test of the engine, and a template to start from:
 
@@ -21,20 +21,35 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 | `void` | A fleet battle in space with pilots, capital ships that come apart, planets |
 | `splash` | A party game for one to eight over the network: robots shove each other off a platform that sinks into the sea |
 | `bastion` | Tower defence seen from above: a castle, three kinds of towers, a hundred and more attackers on the road at once |
+| `lantern` | 2D. A platformer in a dark wood with pixel art, soft light and shadows, water, enemies and a last fight |
 
 ## Start
 
+**With the Hub**, a program that gets the engine, makes games from the examples or from an idea, opens them and hands them to your coding agent: download it from [Releases](../../releases) (tags that start with `v`; the others belong to the earlier Ara), or run `dotnet run --project core/hub` here.
+
+![The Hub](docs/pictures/hub.jpg)
+
+**With the command line**, from this repository:
+
 ```sh
-./ara setup                       # once: gets and builds what is missing
-./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, blank
+./ara setup                       # once: gets .NET if it is missing and builds the native part
+./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, lantern, blank
 cd MyGame
 ../ara edit                       # F5 plays, Esc comes back
 ../ara shot . out.png --at 2      # a picture without a window: this is how an AI looks at its work
-../ara find doctor                # people, animals, scans and sounds that can be fetched by name
+../ara find old chair chairs.png  # 670 free models, people and animals, with pictures
 ../ara pack                       # a folder and a zip that run on a PC with nothing installed
 ```
 
 On Windows it is `ara.cmd`. **[core/GUIDE.md](core/GUIDE.md) explains everything in one read.** [core/API.md](core/API.md) lists every type and method, to search.
+
+**With an AI agent.** Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with the tools of `ara mcp`. With them it plays a game without a window, looks around in it, reads and changes values while it runs, searches models by their looks, and gets pictures back in seconds: 4 to 11 for a picture of the examples, build included. In one test an agent made a complete small game from one sentence in 16 minutes.
+
+## The editor
+
+![The film panel of the editor](docs/pictures/editor.jpg)
+
+Everything built in code can be looked at, moved and changed, everything built here can be saved as a scene. There are panels for assets, a library of free models, materials, terrain and tile map painting, films with a timeline, movements as a graph, weather, the look of the picture, a profiler and a console. New C# code comes in while it stays open.
 
 ## How it is built
 
@@ -43,7 +58,8 @@ core/Ara/         the engine that games use, in C#: world, components, players, 
 core/native/      a thin C++ layer over the renderer, physics, sound and text. api.h is the whole border
 core/shaders/     surfaces, sky, rain, interface. core/stage.py and core/renderer.py patch the renderer
 core/models/      people and animals that move; core/sounds/, core/effects/, core/fonts/
-core/tests/       68 checks of what games rely on:  ./ara test core/tests
+core/tests/       about a hundred checks of what games rely on:  ./ara test core/tests
+core/cli/         the ara command and the tools for agents; core/hub/ is the Hub, itself made with Ara
 games/            the examples
 ```
 

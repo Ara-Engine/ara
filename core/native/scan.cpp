@@ -30,7 +30,7 @@ void each(int count,const std::function<void(int)>& work) {
     for (int t=0;t<4;++t) pool.emplace_back([&]{for (int i;(i=next++)<count;) work(i);});
     for (auto& t:pool) t.join();
 }
-void encode(const std::vector<uint8_t>& rgba,int w,int h,bool perceptual,std::FILE* out) {
+void encode(const std::vector<uint8_t>& rgba,int w,int h,bool perceptual,std::vector<uint8_t>& out) {
     int across=(w+3)/4,down=(h+3)/4;
     std::vector<uint8_t> blocks(size_t(across)*down*16);
     bc7enc_compress_block_params p;
@@ -44,7 +44,7 @@ void encode(const std::vector<uint8_t>& rgba,int w,int h,bool perceptual,std::FI
             bc7enc_compress_block(&blocks[(size_t(y)*across+x)*16],block,&p);
         }
     });
-    std::fwrite(blocks.data(),1,blocks.size(),out);
+    out.insert(out.end(),blocks.begin(),blocks.end());
 }
 }
 
@@ -79,8 +79,9 @@ ARA int ara_scan_cook(const char* color,const char* height,const char* normal,co
     int mips=1;
     while ((w>>mips)>=4 && (h>>mips)>=4) ++mips;
     std::string part=std::string(path)+".part";
-    auto* colors=std::tmpfile();auto* details=std::tmpfile();auto* out=std::fopen(part.c_str(),"wb");
-    if (!colors || !details || !out) return 0;
+    std::vector<uint8_t> colors,details;
+    auto* out=std::fopen(part.c_str(),"wb");
+    if (!out) return 0;
     Header head{{'S','C','N','1'},w,h,mips,size};
     std::fwrite(&head,sizeof head,1,out);
     for (int m=0;m<mips;++m) {
@@ -118,12 +119,7 @@ ARA int ara_scan_cook(const char* color,const char* height,const char* normal,co
         });
         level.swap(next);
     }
-    std::vector<char> buffer(1<<20);
-    for (auto* f:{colors,details}) {
-        std::rewind(f);
-        for (size_t got;(got=std::fread(buffer.data(),1,buffer.size(),f));) std::fwrite(buffer.data(),1,got,out);
-        std::fclose(f);
-    }
+    for (auto* all:{&colors,&details}) std::fwrite(all->data(),1,all->size(),out);
     std::fclose(out);
     std::remove(path);
     return std::rename(part.c_str(),path)==0;

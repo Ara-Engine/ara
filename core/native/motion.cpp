@@ -78,9 +78,9 @@ void trace(const Model& m,Clip& c) {
         auto to=above(m,n);
         for (auto& v:t) {auto w=XMVector3TransformNormal(v3(v),to);low=XMVectorMin(low,w);high=XMVectorMax(high,w);}
         auto range=high-low;
-        bool far=std::max(XMVectorGetX(range),XMVectorGetZ(range))>size*.1f;
-        if (c.path.node<0 || far) c.path.node=n;
-        if (far) break;
+        bool away=std::max(XMVectorGetX(range),XMVectorGetZ(range))>size*.1f;
+        if (c.path.node<0 || away) c.path.node=n;
+        if (away) break;
     }
     if (c.path.node<0) return;
     auto [net,turn]=gone(m,c,c.seconds,false);
@@ -89,11 +89,11 @@ void trace(const Model& m,Clip& c) {
     if (std::abs(turn)>.05f) c.path.turn=turn;
 }
 static void stay(const Model& m,const Clip& c,int path,float time,Pose& p) {
-    auto [far,yaw]=gone(m,c,time,path==1);
-    if (far==plane() && yaw==0) return;
+    auto [away,yaw]=gone(m,c,time,path==1);
+    if (away==plane() && yaw==0) return;
     auto up=above(m,c.path.node);
     XMFLOAT4X4 w;
-    XMStoreFloat4x4(&w,matrix(p)*up*XMMatrixTranslation(-far.imag(),0,-far.real())*XMMatrixRotationY(-yaw)*XMMatrixInverse(nullptr,up));
+    XMStoreFloat4x4(&w,matrix(p)*up*XMMatrixTranslation(-away.imag(),0,-away.real())*XMMatrixRotationY(-yaw)*XMMatrixInverse(nullptr,up));
     XMStoreFloat3(&p.t,place_of(w));XMStoreFloat4(&p.r,turn_of(w));
 }
 
@@ -648,8 +648,8 @@ void swing(const Model& m,Instance& i,const XMFLOAT4X4& root) {
             v=wind+(v-wind)*std::exp(-set.drag*h);
             x[b]=x[b]+v*h;
             auto way=x[b]-hold[b].t;
-            float far=length(way);
-            x[b]=far>1e-6f?hold[b].t+way*(reach[b]/far):hold[b].aim;
+            float away=length(way);
+            x[b]=away>1e-6f?hold[b].t+way*(reach[b]/away):hold[b].aim;
             want[b]=hold[b].aim;
             point(b);
         }
@@ -661,8 +661,8 @@ void swing(const Model& m,Instance& i,const XMFLOAT4X4& root) {
                 float to=std::clamp(now,made*.7f,made*1.04f);
                 if (now>1e-5f && now!=to) {auto by=d*((to-now)/now*.5f);x[b]=x[b]+by;x[size_t(k)]=x[size_t(k)]-by;}
                 // and it bends in soft folds: the one in the middle goes with those beside it
-                if (int far=s.bones[size_t(k)].side;far>=0 && far!=int(b)) {
-                    size_t m=size_t(k),e=size_t(far);
+                if (int away=s.bones[size_t(k)].side;away>=0 && away!=int(b)) {
+                    size_t m=size_t(k),e=size_t(away);
                     auto by=((x[m]-(x[b]+x[e])*.5f)-(want[m]-(want[b]+want[e])*.5f))*.25f;
                     x[m]=x[m]-by;x[b]=x[b]+by*.5f;x[e]=x[e]+by*.5f;
                 }
@@ -676,18 +676,18 @@ void swing(const Model& m,Instance& i,const XMFLOAT4X4& root) {
                 if (set.radius>=0) for (auto& c:limbs) {
                     auto off=[&](XMVECTOR p) {auto d=p-c.a;return d-c.line*XMVectorSaturate(XMVector3Dot(d,c.over));}; // from the nearest point of its middle line
                     auto from=off(x[b]);
-                    float room=c.radius+set.radius*scale,far=XMVectorGetX(XMVector3LengthSq(from));
-                    if (far>=room*room || far<1e-12f) continue;
-                    far=std::sqrt(far);room=std::min(room,length(off(want[b])));
-                    if (far<room) x[b]=x[b]+from*(room/far-1);
+                    float room=c.radius+set.radius*scale,away=XMVectorGetX(XMVector3LengthSq(from));
+                    if (away>=room*room || away<1e-12f) continue;
+                    away=std::sqrt(away);room=std::min(room,length(off(want[b])));
+                    if (away<room) x[b]=x[b]+from*(room/away-1);
                 }
                 auto way=x[b]-hold[b].t,to=want[b]-hold[b].t;
                 if (set.limit>0) {
                     float along=XMVectorGetX(XMVector3Dot(way,to)),both=std::sqrt(XMVectorGetX(XMVector3LengthSq(way))*XMVectorGetX(XMVector3LengthSq(to)));
                     if (along<bend[b]*both) way=XMVector3Rotate(to,XMQuaternionSlerp(XMQuaternionIdentity(),arc(to,way),set.limit/std::acos(std::max(-1.f,along/both))));
                 }
-                float far=length(way);
-                if (far>1e-6f) x[b]=hold[b].t+way*(reach[b]/far);
+                float away=length(way);
+                if (away>1e-6f) x[b]=hold[b].t+way*(reach[b]/away);
             }
         }
         for (size_t b=0;b<count;++b) {

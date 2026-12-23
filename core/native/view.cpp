@@ -10,6 +10,7 @@
 #endif
 #include <SDL_vulkan.h>
 #include <chrono>
+#include <clocale>
 #include <filesystem>
 #include <memory>
 #ifndef _WIN32
@@ -158,6 +159,9 @@ ARA float ara_density() {
     return 1;
 }
 ARA int ara_init(const AraInit* init) {
+#ifdef _WIN32
+    std::setlocale(LC_CTYPE,".UTF8"); // for paths with letters from all over the world, such as the user's name
+#endif
     // Warnings and errors reach the game's log through ara_log_drain. The rest is only for the file.
     std::cout.rdbuf(nullptr);std::clog.rdbuf(nullptr);std::cerr.rdbuf(nullptr);
     wi::backlog::SetLogFile(init->log);
