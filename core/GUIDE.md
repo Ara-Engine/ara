@@ -209,17 +209,22 @@ Look at the game after every visual change. No window or display is needed.
 
 ```sh
 ara shot . a.png --at 3 --input "W@0-3,Space@1.2,Mouse=4:0@1-2"    # hold W, jump, turn, then take the picture
-ara shot . a.png --at 1,5,20 --stats                                # several moments, with timings
+ara shot . a.png --at 1,5,20 --stats                                # several moments, with timings. --sheet puts them on one picture
+ara shot . a.png --at 1.2..2 --input "Space@1.2"                    # nine moments of a movement on one picture: does the jump look right?
+ara shot . a.png --look Robot                                       # one thing, from where all of it can be seen: a node, a component, or x,y,z
 ara shot . a.png --eye 0,+20,-40,25,0,60                            # x,y,z,pitch,yaw,fov: from anywhere. +20 is above the ground there
 ara shot . a.png --at 4 --input "Click=Play@1,Click=Settings@2"      # click buttons by their names
 ara shot . a.png --at 4 --input "At=960:540@1-3,Mouse1@3"            # point at the middle of the screen, 1080 units high, and click
-ara shot . a.png --set Weather.Rain=1 --set Picture.Exposure=1.3    # try a setting
+ara shot . a.png --set Weather.Rain=1 --set Robot.Speed=6           # try a setting, or a value of every component of a kind
+ara shot . a.png --do Night.Dawn                                    # call a static method of yours first, to begin at a moment
+ara shot . a.png --bare                                             # without the interface
 ara shot . a.png --quality low --size 1280x720
+ara show . Models/car/car.gltf a.png                                # a model from four sides, on squares of a metre: size, front, names of its parts
 ara film . a.mp4 --seconds 10                                       # with sound
 ara test .                                                          # runs the [Test] methods
 ```
 
-Words after the options reach the game as `App.Arguments`: let `level=3` or `hour=19` start where you want to look. Pictures, films and tests begin without saved progress and settings and leave the player's own alone; `--saves` uses those.
+A moment that takes minutes to play to, such as an ending, deserves a method that brings the game there: `static void Dawn() { ... }`, then `--do Night.Dawn`. Words after the options reach the game as `App.Arguments`: let `level=3` or `hour=19` start where you want to look. Pictures, films and tests begin without saved progress and settings and leave the player's own alone; `--saves` uses those.
 
 ```csharp
 static class Tests
@@ -236,6 +241,8 @@ static class Tests
 A test can press buttons too. `Input.Script("Click=Play@.2")` then `App.Simulate(1)` clicks the button of that name as a player would, menus included, without drawing anything; that catches a button that is missing, covered or off the screen, and says which ones there are. `At=1700:980@.2-.4,Mouse1@.5` does the same at a place.
 
 The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` with a seed, instead of `System.Random`.
+
+**For an AI agent** `ara mcp` offers all of this as tools (`claude mcp add ara -- ara mcp`; new games bring a `.mcp.json`). Pictures come back as pictures. `play` keeps a game open without a window: `step` lets it go on with input and shows what it looks like then, `look` goes around in it while time stands still, `nodes` and `node` read what is in it, `change` tries values, `call` runs a method of yours. An idea costs seconds that way, because nothing starts again. Write the code when it is right.
 
 ## Shipping
 

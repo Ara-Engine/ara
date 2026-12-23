@@ -108,7 +108,7 @@ static class Studio
     public static void SaveScene() => SaveScene(null);
     static void SaveScene(Action? then)
     {
-        if (World.Playing) { Skin.Say("Stop the game first. Changes during play are not kept", "triangle-alert", Skin.Accent); return; }
+        if (World.Playing) { Skin.Say("Stop the game first. Changes during play are not kept", "triangle-alert", Skin.Warm); return; }
         if (code || World.ScenePath == null) { SaveAs(then); return; }
         World.Save(World.ScenePath); World.ForgetPrefab(World.ScenePath); History.Saved(); Keep(); Skin.Say("Saved " + World.ScenePath); then?.Invoke();
     }
@@ -234,8 +234,8 @@ static class Studio
     }
     public static void NewScript(string name)
     {
-        name = string.Concat(name.Where(c => char.IsLetterOrDigit(c) || c == '_')); if (name == "" || char.IsDigit(name[0])) { Skin.Say("A name starts with a letter", "triangle-alert", Skin.Accent); return; }
-        var path = Path.Combine(App.Root, name + ".cs"); if (File.Exists(path)) { Skin.Say("That name is taken", "triangle-alert", Skin.Accent); return; }
+        name = string.Concat(name.Where(c => char.IsLetterOrDigit(c) || c == '_')); if (name == "" || char.IsDigit(name[0])) { Skin.Say("A name starts with a letter", "triangle-alert", Skin.Warm); return; }
+        var path = Path.Combine(App.Root, name + ".cs"); if (File.Exists(path)) { Skin.Say("That name is taken", "triangle-alert", Skin.Warm); return; }
         File.WriteAllText(path, $"/// <summary>Turns its node around.</summary>\npublic sealed class {name} : Component\n{{\n    /// <summary>Degrees per second.</summary>\n    public float Speed {{ get; set; }} = 90;\n\n    public override void Tick() => Node.LocalRotation *= Maths.Yaw(Speed * Time.Delta);\n}}\n");
         changed = true; Files.Outside(path); Skin.Say($"Made {name}.cs. Press Ctrl R to use it", "file-code");
     }
@@ -259,6 +259,7 @@ static class Studio
         yield return C("Weather settings", "cloud-sun", "", () => { Select(); Panel = 1; }); yield return C("Picture settings", "aperture", "", () => { Select(); Panel = 2; });
         foreach (var z in new[] { 0f, 1, 1.25f, 1.5f, 2 }) yield return new(z == 0 ? "Interface size automatic" : $"Interface size {z * 100:0} %", "scaling", () => State.Zoom = z);
         yield return C("New script", "file-code", "", () => Skin.AskText("Name of the component", "Spinner", "Create", NewScript)); yield return C("Open the game's folder", "folder", "", () => Files.Outside(App.Root));
+        foreach (var e in Inspector.Settings()) yield return e;
         foreach (var n in World.Everything().Where(n => !n.Helper).Take(3000)) yield return new(n.Name, Tree.IconOf(n), () => { Select(n); Stage.Frame([n]); }, "in the scene");
     }
     static void Keys()
@@ -303,9 +304,9 @@ static class Studio
     {
         float w = App.Width / Zoom, h = App.Height / Zoom; var all = new Rect(0, 0, w, h);
         if (wide) { top = left = right = bottom = status = default; stage = all; Stage.View = stage; return; }
-        top = all.CutTop(42, 1); status = all.CutBottom(24, 1);
+        const float g = Skin.Gap; top = all.CutTop(44); status = all.CutBottom(24); all = all.Shrink(g, 0);
         State.Left = Math.Clamp(State.Left, 170, w * .35f); State.Right = Math.Clamp(State.Right, 250, w * .4f); State.Bottom = Math.Clamp(State.Bottom, 110, h * .6f);
-        left = all.CutLeft(State.Left, 1); right = all.CutRight(State.Right, 1); bottom = all.CutBottom(State.BottomOpen ? State.Bottom : 32, 1); stage = all; Stage.View = stage;
+        left = all.CutLeft(State.Left, g); right = all.CutRight(State.Right, g); bottom = all.CutBottom(State.BottomOpen ? State.Bottom : 36, g); stage = all; Stage.View = stage;
     }
     /// <summary>The whole interface.</summary>
     public static void Frame()
@@ -318,11 +319,13 @@ static class Studio
         Stage.Draw(stage);
         if (!wide)
         {
-            foreach (var r in new[] { top, left, right, bottom, status }) Ui.Box(r, Skin.Panel);
+            const float g = Skin.Gap; float w = Ui.Width, h = Ui.Height;
+            Ui.Box(new Rect(0, 0, w, stage.Y), Skin.Ground); Ui.Box(new Rect(0, stage.Bottom, w, h - stage.Bottom), Skin.Ground); Ui.Box(new Rect(0, stage.Y, stage.X, stage.H), Skin.Ground); Ui.Box(new Rect(stage.Right, stage.Y, w - stage.Right, stage.H), Skin.Ground);
+            Ui.Outline(stage.Shrink(-g), Skin.Ground, g, Skin.Round + g); Ui.Outline(stage, Color.White.Fade(.06f), 1, Skin.Round); // round corners for the picture
+            foreach (var r in new[] { left, right, bottom }) Skin.Card(r);
             Top(top); Left(left); Right(right); Below(bottom); Status(status);
-            State.Left = Skin.Splitter("left edge", new(left.Right, left.Y, 1, left.H), State.Left, 170, 700, true, 1); State.Right = Skin.Splitter("right edge", new(right.X - 1, right.Y, 1, right.H), State.Right, 250, 800, true, -1);
-            Ui.Box(new Rect(0, top.Bottom, Ui.Width, 1), Skin.Edge); Ui.Box(new Rect(0, status.Y - 1, Ui.Width, 1), Skin.Edge);
-            if (State.BottomOpen) State.Bottom = Skin.Splitter("bottom edge", new(bottom.X, bottom.Y - 1, bottom.W, 1), State.Bottom, 110, 900, false, -1); else Ui.Box(new Rect(bottom.X, bottom.Y - 1, bottom.W, 1), Skin.Edge);
+            State.Left = Skin.Splitter("left edge", new(left.Right, left.Y, g, left.H), State.Left, 170, 700, true, 1); State.Right = Skin.Splitter("right edge", new(right.X - g, right.Y, g, right.H), State.Right, 250, 800, true, -1);
+            if (State.BottomOpen) State.Bottom = Skin.Splitter("bottom edge", new(bottom.X, bottom.Y - g, bottom.W, g), State.Bottom, 110, 900, false, -1);
         }
         Carrying(); Skin.DrawToasts(stage); Finder.Draw(); Skin.DrawMenu(); Skin.DrawAsk(); Skin.DrawTip();
         Ui.Theme = game;
@@ -340,7 +343,7 @@ static class Studio
 
     static void Top(Rect r)
     {
-        var a = r.Shrink(8, 7); var menu = a.CutLeft(30, 6);
+        var a = r.Shrink(10, 7); Ui.Image(a.CutLeft(24, 6).Middle(22, 22), Mark); var menu = a.CutLeft(28, 8);
         if (Skin.Tool(menu.Middle(28, 28), "menu", "Menu")) Skin.Menu([
             new("New scene", "file-plus", "Ctrl N", NewScene), new("Save", "save", "Ctrl S", SaveScene), new("Save as…", "save", "Ctrl Shift S", SaveAs), Skin.Item.Break,
             new("Undo" + (History.Next is { } u ? " " + u : ""), "undo-2", "Ctrl Z", History.Undo, History.Next != null), new("Redo" + (History.Again is { } d ? " " + d : ""), "redo-2", "Ctrl Y", History.Redo, History.Again != null), Skin.Item.Break,
@@ -352,32 +355,36 @@ static class Studio
             Finder.Open("Open a scene", Files.All(Kind.Scene).Select(f => new Finder.Entry(Path.GetFileNameWithoutExtension(f), "clapperboard", () => TryOpen(f), f)).Append(new("What the code builds", "braces", () => Leave(() => { StopNow(); FromCode(); }))).Append(new("New scene", "file-plus", NewScene)), scene);
         if (Skin.Tool(a.CutLeft(28, 2), "undo-2", History.Next is { } n ? "Undo " + n : "Nothing to undo", false, "Ctrl Z", History.Next != null)) History.Undo(); if (Skin.Tool(a.CutLeft(28), "redo-2", History.Again is { } m ? "Redo " + m : "Nothing to redo", false, "Ctrl Y", History.Again != null)) History.Redo();
 
-        // play controls stay in the middle of the view
-        bool on = World.Playing; var mid = new Rect(stage.Center.X - (on ? 80 : 48), r.Y + 6, on ? 160 : 96, 30); Ui.Box(mid, Color.White.Fade(.05f), 8); var c = mid.Shrink(2);
-        if (!on) { var id = Ui.Id("play"); var p = Ui.Press(id, c, false); Ui.Box(c, Color.Mix(Skin.Green.Fade(.16f), Skin.Green.Fade(.32f), p.Warm), 6); Ui.Icon("play", new(c.X + 14, c.Y, 16, c.H), 14, Skin.Green); Ui.Text("Play", new Rect(c.X + 38, c.Y, 50, c.H), 13, Color.Mix(Skin.Green, Color.White, .35f), font: Font.Strong); Skin.Tip(id, p, c, "Run the game from this scene", "F5"); if (p.Clicked) Later(() => Play()); }
-        else
-        {
-            if (Skin.Tool(c.CutLeft(37, 2), "square", "Stop and go back to editing", false, "F5", color: Skin.Red)) Stop(); if (Skin.Tool(c.CutLeft(37, 2), App.Paused ? "play" : "pause", App.Paused ? "Go on" : "Pause", App.Paused, "F6")) App.Paused = !App.Paused;
-            if (Skin.Tool(c.CutLeft(37, 2), "step-forward", "One step", false, "F7", App.Paused)) App.OneTick = true; if (Skin.Tool(c, "plane", ejected ? "Back to the game's camera" : "Fly around while it runs", ejected, "F8")) { ejected = !ejected; if (ejected) { GameFocused = false; (Stage.At, var turn) = Camera.Eye; var e = turn.ToAngles(); (Stage.Yaw, Stage.Pitch) = (e.Y, e.X); } }
-        }
-        var find = a.CutRight(MathF.Min(230, a.W * .4f), 8); var fid = Ui.Id("find box"); var f = Ui.Press(fid, find, false); Ui.Box(find, Skin.Well, 6); Ui.Outline(find, Color.White.Fade(.07f + f.Warm * .1f), 1, 6); Ui.Icon("search", new(find.X + 7, find.Y, 16, find.H), 13, Skin.Faint); Ui.Text("Search or run", new Rect(find.X + 29, find.Y, 120, find.H), 13, Skin.Faint); Skin.Keys(find.Right - 9, find, "Ctrl K"); if (f.Clicked) Finder.Open("Run a command, open a scene, find a node", Commands());
+        // play controls stay in the middle of the view, the same ones always at the same place
+        bool on = World.Playing; var c = new Rect(stage.Center.X - 104, a.Y, 208, a.H); Ui.Box(c, Skin.Raised, 9); c = c.Shrink(3);
+        var id = Ui.Id("play"); var first = c.CutLeft(88, 3); var p = Ui.Press(id, first, false); var ink = on ? Skin.Red : Skin.Green; Ui.Box(first, ink.Fade(.14f + .14f * p.Warm), 7); Ui.Icon(on ? "square" : "play", new(first.X + 12, first.Y, 16, first.H), 14, ink); Ui.Text(on ? "Stop" : "Play", new Rect(first.X + 35, first.Y, 50, first.H), 13, Color.Mix(ink, Color.White, .45f), font: Font.Strong);
+        Skin.Tip(id, p, first, on ? "Stop and go back to editing" : "Run the game from this scene", "F5"); if (p.Clicked) { if (on) Stop(); else Later(() => Play()); }
+        if (Skin.Tool(c.CutLeft(36, 1), on && App.Paused ? "play" : "pause", App.Paused ? "Go on" : "Pause", on && App.Paused, "F6", on)) App.Paused = !App.Paused; if (Skin.Tool(c.CutLeft(36, 1), "step-forward", "One step", false, "F7", on && App.Paused)) App.OneTick = true;
+        if (Skin.Tool(c.CutLeft(36), "plane", ejected ? "Back to the game's camera" : "Fly around while it runs", on && ejected, "F8", on)) { ejected = !ejected; if (ejected) { GameFocused = false; (Stage.At, var turn) = Camera.Eye; var e = turn.ToAngles(); (Stage.Yaw, Stage.Pitch) = (e.Y, e.X); } }
+        var find = a.CutRight(MathF.Min(260, a.W * .4f), 8); var fid = Ui.Id("find box"); var f = Ui.Press(fid, find, false); Ui.Box(find, Skin.Panel, 8); Ui.Outline(find, Color.White.Fade(.06f + f.Warm * .1f), 1, 8); Ui.Icon("search", new(find.X + 7, find.Y, 16, find.H), 13, Skin.Faint); Ui.Text("Search or run", new Rect(find.X + 29, find.Y, 120, find.H), 13, Skin.Faint); Skin.Keys(find.Right - 9, find, "Ctrl K"); if (f.Clicked) Finder.Open("Run a command, open a scene, find a node", Commands());
         if (Skin.Tool(a.CutRight(28, 6), "save", "Save the scene", false, "Ctrl S", History.Dirty || code)) SaveScene();
         if (building != null) { var b = a.CutRight(118, 6); float t = (float)(App.Clock % 1.2 / 1.2); Ui.Text("Compiling…", new Rect(b.X + 24, b.Y, b.W, b.H), 13, Skin.Dim); Ui.Arc(new(b.X + 11, b.Center.Y), 7, 2, t * 360, 260, Skin.Accent, Skin.Accent.Fade(0)); }
         else if (changed) { var b = a.CutRight(118, 6); if (Skin.Flat(b, "Use new code", "hammer", "Compile the code and continue. Ctrl R", true)) Rebuild(); }
     }
     static readonly string[] sideNames = ["Inspector", "Weather", "Picture"], sideIcons = ["sliders-horizontal", "cloud-sun", "aperture"], lowNames = ["Assets", "Console", "Profiler"], lowIcons = ["folder", "square-terminal", "activity"];
-    static void Strip(ref Rect r) { Ui.Box(new Rect(r.X, r.Y, r.W, 32), "#101214"); r.CutTop(33); }
-    static void Left(Rect r) { var strip = new Rect(r.X, r.Y, r.W, 32); Strip(ref r); Ui.Icon("list-tree", new(strip.X + 11, strip.Y, 14, 32), 14, Skin.Accent); Ui.Text("Hierarchy", new Rect(strip.X + 32, strip.Y, 120, 32), 13, Skin.Text, font: Font.Medium); using var _ = Ui.Clip(r); Tree.Draw(r); }
-    static void Right(Rect r) { var strip = new Rect(r.X, r.Y, r.W, 32); Strip(ref r); Skin.Tabs(strip, sideNames, sideIcons, ref Panel); using var _ = Ui.Clip(r); if (Panel == 0) Inspector.Draw(r); else Inspector.Environment(r, Panel == 2); }
+    static Texture Mark => field ??= Texture.Load(Path.Combine(App.EngineRoot, "fonts", "ara.png"), compress: false)!;
+    /// <summary>The top of a panel, for its name or its tabs.</summary>
+    static Rect Strip(ref Rect r) => r.CutTop(36).Shrink(6, 0);
+    static void Left(Rect r)
+    {
+        var strip = Strip(ref r); Ui.Icon("list-tree", new(strip.X + 7, strip.Y, 14, strip.H), 14, Skin.Dim); Ui.Text("Hierarchy", new Rect(strip.X + 28, strip.Y, 120, strip.H), 13, Skin.Text, font: Font.Medium);
+        if (Skin.Tool(strip.CutRight(28).Middle(26, 26), "plus", "Add something to the scene", keys: "Shift A")) Tree.AddMenu(new(strip.Right, strip.Y, 26, strip.H)); using var _ = Ui.Clip(r.Shrink(0, 0) with { H = r.H - 4 }); Tree.Draw(r with { H = r.H - 4 });
+    }
+    static void Right(Rect r) { Skin.Tabs(Strip(ref r), sideNames, sideIcons, ref Panel); r.H -= 4; using var _ = Ui.Clip(r); if (Panel == 0) Inspector.Draw(r); else Inspector.Environment(r, Panel == 2); }
     static void Below(Rect r)
     {
-        var strip = new Rect(r.X, r.Y, r.W, 32); Strip(ref r); int was = below; var rest = Skin.Tabs(strip, lowNames, lowIcons, ref below, [0, Messages.Errors, 0]); if (was != below) State.BottomOpen = true;
-        if (Skin.Tool(rest.CutRight(34).Middle(24, 24), State.BottomOpen ? "chevron-down" : "chevron-up", State.BottomOpen ? "Fold away" : "Open")) State.BottomOpen = !State.BottomOpen; if (!State.BottomOpen) return;
-        using var _ = Ui.Clip(r); if (below == 0) Files.Draw(r); else if (below == 1) Messages.Draw(r); else Meter.Draw(r);
+        var strip = Strip(ref r); int was = below; var rest = Skin.Tabs(strip, lowNames, lowIcons, ref below, [0, Messages.Errors, 0]); if (was != below) State.BottomOpen = true;
+        if (Skin.Tool(rest.CutRight(28).Middle(26, 26), State.BottomOpen ? "chevron-down" : "chevron-up", State.BottomOpen ? "Fold away" : "Open")) State.BottomOpen = !State.BottomOpen; if (!State.BottomOpen) return;
+        r.H -= 4; using var _ = Ui.Clip(r); if (below == 0) Files.Draw(r); else if (below == 1) Messages.Draw(r); else Meter.Draw(r);
     }
     static void Status(Rect r)
     {
-        r = r.Shrink(12, 0); var s = App.Stats; var facts = $"{1 / MathF.Max(1e-4f, App.FrameTime):0} fps    {s.Gpu:0.0} ms    {s.Objects:N0} objects    {s.Memory >> 20:N0} MB"; Ui.Text(facts, r, 12, Skin.Dim, Align.Right);
+        r = r.Shrink(14, 0); var s = App.Stats; var facts = $"{1 / MathF.Max(1e-4f, App.FrameTime):0} fps    {s.Gpu:0.0} ms    {s.Objects:N0} objects    {s.Memory >> 20:N0} MB"; Ui.Text(facts, r, 12, Skin.Dim, Align.Right);
         var help = World.Playing ? GameFocused ? "Esc gives the pointer back    F5 stops" : "Click the view to play    F8 flies around    F5 stops" : Brush.Active ? "Drag to work    Ctrl wheel changes the size    B ends" : Tool == Tool.Points && Gizmo.Line != null ? "Drag points    Shift moves up and down    Ctrl click adds    Del removes" : "Right mouse flies with WASD    Alt drag orbits    Middle mouse pans    F shows the selection";
         Ui.Text(help, new Rect(r.X, r.Y, r.W - 380, r.H), 12, Skin.Faint);
     }

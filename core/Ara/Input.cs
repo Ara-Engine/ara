@@ -112,6 +112,9 @@ public static unsafe class Input
     public static float LookSpeed { get; set; } = 1;
     public static bool InvertY { get; set; }
 
+    /// <summary>Somebody moved the mouse, pressed something or changed the window since the last look.</summary>
+    internal static bool Stirred { get; private set; }
+    static (bool, int, int) window;
     internal static void Begin(AraInput* s, float dt)
     {
         // Down and up again within one frame still counts as held for that frame, or nothing would ever be released.
@@ -132,6 +135,7 @@ public static unsafe class Input
         }
         if (!App.Headless) Mouse = s->mouse; // a capture's script moves it
         MouseDelta = s->mouse_delta; Wheel = s->wheel;
+        var seen = (s->focused != 0, s->width, s->height); Stirred = MouseDelta != default || Wheel != default || s->text[0] != 0 || s->mouse_buttons != 0 || s->closed != 0 || seen != window || down.Contains(true) || frameTaps.Any(t => t > 0); window = seen;
         Typed = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)s->text) ?? "";
         Focused = s->focused != 0;
         if (MouseDelta != default || frameTaps.Any(t => t > 0)) UsingPad = false;

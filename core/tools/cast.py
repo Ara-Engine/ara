@@ -193,4 +193,7 @@ def make(names, folder, say=print):
 
 
 if __name__ == "__main__":
+    if "--to" in sys.argv:
+        target = Path(sys.argv[-1])
+        del sys.argv[-2:]
     make(sys.argv[1:] or [*PEOPLE, *FORGED, *ANIMALS], target)

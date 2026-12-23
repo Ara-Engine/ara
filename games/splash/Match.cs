@@ -7,7 +7,7 @@ public sealed class Match : Component
     public const int Seats = 6, Goal = 3;
     [Synced] public Phase Phase; [Synced] public int Round, Winner = -1; [Synced] public float Left = 1; [Synced] public int[] Stars = new int[8]; [Synced] public bool[] Down = [];
     /// <summary>The host wants to play too, instead of only watching the robots.</summary>
-    public bool Playing; float next, bomb; int before; readonly Rng rng = new((ulong)Random.Shared.NextInt64()); Phase shown; float since;
+    public bool Playing; float next, bomb; int before; readonly Rng rng = new(Rng.Game.Next()); Phase shown; float since;
     public override void Start()
     {
         Now = this;

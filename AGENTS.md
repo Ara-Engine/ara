@@ -5,7 +5,7 @@ A game engine in C# with a thin C++ layer over Wicked Engine and Jolt. Read [REA
 ## Making a game
 
 - Start from the example closest to the idea: `./ara new NAME --from wilds`. Copy from the examples freely.
-- Look at the game after every visual change: `./ara shot . out.png --at 2`. Open the picture. "It builds" says nothing about how it looks. Use `--input` to play, `--eye` to look from elsewhere, `--stats` for times.
+- Look at the game after every visual change: `./ara shot . out.png --at 2`. Open the picture. "It builds" says nothing about how it looks. Use `--input` to play, `--look Robot` to see one thing, `--at 1..3` for a movement on one picture, `--do Class.Method` to begin at a moment, `--stats` for times. `ara show` shows a model with its size before you place it. As an MCP server (`ara mcp`) all this comes as tools, with a running game one can step through.
 - Write `[Test]` methods for rules that matter and run `./ara test`. They play the real game at full speed.
 - Missing something in the engine? Add it to `core/Ara` where every game gets it. Do not work around it in the game.
 

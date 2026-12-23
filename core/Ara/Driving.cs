@@ -116,7 +116,12 @@ public sealed class Pilot : Component
             if (o == me) continue;
             var there = Node.ToLocal(o.Position); if (there.Z is < -6 or > 90 || MathF.Abs(there.X) > Width + 4 || MathF.Abs(there.Y) > 5) continue;
             float gap = there.Z, side = there.X, closing = speed - Vector3.Dot(o.Body.Velocity, Node.Forward), need = 2.7f;
-            if (gap < 5.6f) { if (MathF.Abs(side) < need && gap > -4.6f) wish -= MathF.Sign(side) * (need - MathF.Abs(side)) * 1.4f; continue; } // alongside, leave room
+            if (gap < 5.6f) // alongside, leave room. Who has run out of road there gives in and drops back
+            {
+                if (gap > -4.6f && MathF.Abs(side) < need) wish -= MathF.Sign(side) * (need - MathF.Abs(side)) * 1.4f;
+                if (gap > -2 && MathF.Abs(Aside) > edge - .2f && side * Aside < 0 && MathF.Abs(side) < Width) most = MathF.Min(most, speed - closing - 3);
+                continue;
+            }
             if (gap > 12 + MathF.Max(0, closing) * 2.4f || MathF.Abs(side) > 2.5f && MathF.Abs(Aside + side - line - offset) > 2.5f) continue;
             float at = Aside + side, left = at - need, right = at + need, pass = left < -edge ? right : right > edge ? left : MathF.Abs(left - Aside) < MathF.Abs(right - Aside) ? left : right;
             if (Race || closing > 3) wish += pass - line;

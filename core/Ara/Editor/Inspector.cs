@@ -22,7 +22,7 @@ static class Inspector
         var id = Ui.Id(name); float h = heights.GetValueOrDefault(id, 400); list = r;
         using var scroll = Ui.Scroll(r, name, h, out var inside);
         var at = new Ref { Area = new(inside.X, inside.Y, inside.W, 1e6f) };
-        content(at);
+        content(at); End(at);
         heights[id] = at.Area.Y - inside.Y + 60;
     }
     /// <summary>The space that is left, shared by everything that takes rows from it.</summary>
@@ -47,18 +47,17 @@ static class Inspector
             { int id = n.Id; string[] was = [.. n.Tags], now = t.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries); void Go(string[] to) { if (World.ById(id) is { } x) { x.Tags.Clear(); x.Tag(to); } } Go(now); History.Add("change tags", () => Go(was), () => Go(now)); }
         }
         else Ui.Text("Changes go to all of them", second, 12, Skin.Faint);
-        Ui.Box(new Rect(r.X, r.Y - 1, r.W, 1), Skin.Line);
         Scrolled(r, "node", at =>
         {
             at.Take(6);
             Transform(at, s);
             foreach (var c in n.components.ToArray()) Component(at, s, n, c);
-            at.Take(10);
+            End(at); at.Take(10);
             var add = at.Take(32).Shrink(12, 0);
             if (Ui.Button(add, "Add component", icon: "plus")) Parts(s, add);
         });
     }
-    static readonly Theme title = new() { Shade = Color.Clear, Font = Font.Strong, Strong = Font.Strong, Size = 14.5f, Radius = 5, Pad = 14, Text = Skin.Text, Dim = Skin.Dim, Faint = Skin.Faint, Accent = Skin.Accent, Fill = "#ffffff0a", Hover = "#ffffff14" };
+    static readonly Theme title = new() { Shade = Color.Clear, Font = Font.Strong, Strong = Font.Strong, Size = 14.5f, Radius = 7, Pad = 14, Text = Skin.Text, Dim = Skin.Dim, Faint = Skin.Faint, Accent = Skin.Accent, Fill = "#ffffff0a", Hover = "#ffffff14" };
     public static void Parts(IReadOnlyList<Node> nodes, Rect? below = null)
     {
         var ids = nodes.Select(n => n.Id).ToArray();
@@ -71,16 +70,20 @@ static class Inspector
     }
     static string Short(Type t) { var text = Docs.Of(t); int stop = text.IndexOf(". ", StringComparison.Ordinal); return stop > 0 ? text[..stop] : text.TrimEnd('.'); }
 
+    static uint card; static float from; static bool shut;
+    /// <summary>Close the card of the part that was drawn last. Its height is known now, and used for the next frame.</summary>
+    static void End(Ref at) { if (card == 0) return; if (!shut) at.Take(6); heights[card] = at.Area.Y - from; card = 0; at.Area.X -= 8; at.Area.W += 16; }
+    /// <summary>The head of a part, which folds it away. What follows lies on the same card until the next head.</summary>
     static bool Header(Ref at, string key, string name, string icon, out Rect tools, string tip = "", bool dim = false)
     {
-        at.Take(4); var r = at.Take(30); tools = r;
-        Ui.Box(new Rect(r.X, r.Y - 2, r.W, 1), Skin.Line);
-        bool shut = closed.Contains(key); var a = Ui.Press(Ui.Id("head " + key), new(r.X, r.Y, r.W - 70, r.H), false);
+        End(at); at.Take(3, 3); at.Area.X += 8; at.Area.W -= 16; card = Ui.Id("card " + key); from = at.Area.Y; if (heights.TryGetValue(card, out float tall)) { var whole = new Rect(at.Area.X, from, at.Area.W, tall); Ui.Box(whole, Skin.Raised, 8); Ui.Outline(whole, Skin.Line, 1, 8); }
+        var r = at.Take(32); tools = r;
+        shut = closed.Contains(key); var a = Ui.Press(Ui.Id("head " + key), new(r.X, r.Y, r.W - 70, r.H), false);
         if (a.Clicked) { if (shut) closed.Remove(key); else closed.Add(key); }
         Skin.Tip(Ui.Id("head " + key), a, new(r.X, r.Y, 160, r.H), tip);
-        Ui.Icon(shut ? "chevron-right" : "chevron-down", new(r.X + 6, r.Y, 14, r.H), 13, Color.Mix(Skin.Faint, Skin.Text, a.Warm));
-        Ui.Icon(icon, new(r.X + 24, r.Y, 16, r.H), 14, dim ? Skin.Faint : Skin.Accent);
-        Ui.Text(name, new Rect(r.X + 47, r.Y, r.W - 120, r.H), 13, dim ? Skin.Dim : Skin.Text, font: Font.Strong);
+        Ui.Icon(shut ? "chevron-right" : "chevron-down", new(r.X + 8, r.Y, 14, r.H), 13, Color.Mix(Skin.Faint, Skin.Text, a.Warm));
+        Ui.Icon(icon, new(r.X + 27, r.Y, 16, r.H), 14, dim ? Skin.Faint : Skin.Dim);
+        Ui.Text(name, new Rect(r.X + 50, r.Y, r.W - 120, r.H), 13, dim ? Skin.Dim : Skin.Text, font: Font.Strong);
         return !shut;
     }
 
@@ -133,7 +136,6 @@ static class Inspector
         at.Take(2);
         Properties(at, c, Property.Of(type).Where(p => p.Name != "Enabled"), (p, v) => History.Set(Skin.Words(p.Name).ToLowerInvariant() + " of " + n.Name, p, [.. same.Select(History.Find)], v));
         Extra(at, c);
-        at.Take(4);
     }
     static List<Component> Same(List<Node> s, Component c)
     {
@@ -170,6 +172,7 @@ static class Inspector
 
     // ---- properties
     static readonly Dictionary<Type, object?> plain = [];
+    static readonly Dictionary<string, string> icons = new() { ["Sky"] = "sun", ["Fog and haze"] = "cloud-fog", ["Wind"] = "wind", ["Clouds"] = "cloud", ["Rain and snow"] = "cloud-rain", ["Sea"] = "waves", ["Resolution"] = "scaling", ["Light"] = "lightbulb", ["Exposure and colour"] = "contrast", ["Grading"] = "palette", ["Lens"] = "aperture", ["Detail"] = "mountain" };
     static object? Plain(Type t) { if (!plain.TryGetValue(t, out var o)) { try { o = Activator.CreateInstance(t); } catch (MissingMethodException) { o = null; } plain[t] = o; } return o; }
     /// <summary>One row for each property. set is called with the new value.</summary>
     public static void Properties(Ref at, object owner, IEnumerable<Property> list, Action<Property, object?> set, bool sections = false, float indent = 0)
@@ -177,7 +180,7 @@ static class Inspector
         var usual = Plain(owner.GetType()); bool show = true;
         foreach (var p in list)
         {
-            if (sections && p.Section != null) show = Header(at, owner.GetType().Name + p.Section, p.Section, "chevrons-up-down", out _);
+            if (sections && p.Section != null) show = Header(at, owner.GetType().Name + p.Section, p.Section, icons.GetValueOrDefault(p.Section, "settings-2"), out _);
             if (filter != "" && !p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
             if (sections && !show && filter == "") continue;
             var now = p.Get(owner); var was = usual != null ? p.Get(usual) : null;
@@ -229,7 +232,7 @@ static class Inspector
     static float Speed(float v) => MathF.Max(.005f, MathF.Pow(10, MathF.Floor(MathF.Log10(MathF.Max(.1f, MathF.Abs(v))))) * .02f);
     static readonly string[] meshes = ["box 1 1 1", "roundbox 1 1 1 0.05 4", "ball 0.5 48", "cylinder 0.5 1 40", "cone 0.5 1 40", "capsule 0.3 1.8 32", "torus 0.5 0.15 48", "plane 10 10 1", "quad 1 1", "rock 1 1 0.5 16", "broadleaf 1", "conifer 1", "palm 1", "bush 1", "grass 1", "fern 1"];
 
-    static void Frame(Rect r, bool hover) { Ui.Box(r, Color.White.Fade(hover ? .1f : .05f), 5); }
+    static void Frame(Rect r, bool hover) { Ui.Box(r, Color.White.Fade(hover ? .1f : .05f), 6); }
     /// <summary>A reference to a file. Click for a list, or drop a file on it.</summary>
     static bool Slot(Rect f, object? now, string? source, string icon, Kind kind, Func<string, object?> load, out object? next, string[]? extra = null)
     {
@@ -403,6 +406,9 @@ static class Inspector
 
     // ---- light, weather and picture
     static readonly (string name, Func<Weather> make)[] skies = [("Clear", () => Weather.Clear), ("Overcast", () => Weather.Overcast), ("Drizzle", () => Weather.Drizzle), ("Storm", () => Weather.Storm), ("Mist", () => Weather.Mist), ("Winter", () => Weather.Winter), ("Indoors", () => Weather.Indoors)];
+    /// <summary>Every setting of the weather and the picture for the finder. Choosing one shows only that one.</summary>
+    public static IEnumerable<Finder.Entry> Settings() => new[] { (typeof(Weather), "weather", "cloud-sun", 1), (typeof(Picture), "picture", "aperture", 2) }
+        .SelectMany(x => Property.Of(x.Item1).Select(p => new Finder.Entry(Skin.Words(p.Name), x.Item3, () => { Studio.Select(); Studio.Panel = x.Item4; filter = p.Name; }, x.Item2 + " setting")));
     public static void Environment(Rect r, bool picture)
     {
         var top = r.CutTop(40).Shrink(12, 7); Skin.Search(top, picture ? "picture filter" : "weather filter", ref filter, "Find a setting");

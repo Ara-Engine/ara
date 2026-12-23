@@ -1,0 +1,63 @@
+using System.Text;
+namespace Ara;
+
+/// <summary>
+/// The option --model: instead of the game, one model on squares of a metre beside a post of 1.8 m, from four sides on one picture. So one knows how large it is, where its front is and
+/// what its parts are called, before writing code with it.
+/// </summary>
+sealed partial class Exhibit : Component
+{
+    static readonly (string name, Vector3 from)[] sides = [("From the front and its right", new(.62f, .42f, 1)), ("Front, seen from +Z", new(0, .06f, 1)), ("Its right side, seen from +X", new(1, .06f, 0)), ("From above, +Z is up and +X to the right", new(0, 1, 0))];
+    ModelView view = null!; Camera camera = null!; Bounds box; int side; Vector3 post;
+
+    public static void Set(string path)
+    {
+        World.Weather = Weather.Clear; World.Weather.Clouds = .2f; World.Sun(heading: 215, height: 48);
+        if (path.StartsWith("Assets/")) path = path[7..]; string[] places = [path, $"engine/models/{path}.glb", $"Models/{path}.glb", $"Models/{path}/{path}.gltf"];
+        var node = World.Model(places.FirstOrDefault(Assets.Exists) ?? throw new App.Unknown($"There is no model {path}. This game has: {string.Join(", ", Directory.EnumerateFiles(Path.Combine(App.Root, "Assets"), "*.*", SearchOption.AllDirectories).Where(f => f.EndsWith(".glb") || f.EndsWith(".gltf")).Select(f => Path.GetRelativePath(Path.Combine(App.Root, "Assets"), f)).DefaultIfEmpty("none"))}")); World.Spawn<Exhibit>(default, e => { e.view = node.Get<ModelView>()!; e.box = e.view.Model!.Bounds; });
+    }
+    public override void Start()
+    {
+        World.Ground(400, Surfaces.Grid("#7b8088")).Position = new(0, MathF.Min(0, box.Min.Y) - .002f, 0); var size = box.Size; float gap = MathF.Max(.4f, size.X * .08f); post = new(box.Max.X + gap, .9f, box.Min.Z - gap);
+        if (size.Length() is > .6f and < 60) World.Show(Mesh.Cylinder(.05f, 1.8f), Surfaces.Paint("#e8742a"), post);
+        camera = Node.Add<Camera>(c => { c.Priority = int.MaxValue; c.Fov = 24; }); Aim();
+        Log.Info(Text());
+    }
+    void Aim()
+    {
+        var way = Vector3.Normalize(sides[side].from); var turn = side == 3 ? Maths.Angles(90, 0) : Maths.Look(-way); var s = box.Size / 2; float w = 0, h = 0, d = 0;
+        for (int i = 0; i < 8; ++i) { var c = Vector3.Transform(new Vector3((i & 1) * 2 - 1, (i & 2) - 1, (i & 4) / 2 - 1) * s, Quaternion.Inverse(turn)); w = MathF.Max(w, c.X); h = MathF.Max(h, c.Y); d = MathF.Max(d, c.Z); }
+        float up = MathF.Tan(camera.Fov / 2 * Maths.Degrees); Node.Teleport(box.Center + way * (d + MathF.Max(h * 1.22f, w * 1.15f * App.Height / App.Width) / up), turn);
+    }
+    /// <summary>The four pictures, on one.</summary>
+    public static bool Save(string file)
+    {
+        var e = World.All<Exhibit>().First(); var sheet = new Sheet(sides.Length);
+        for (e.side = 0; e.side < sides.Length; ++e.side) { e.Aim(); for (int i = 0; i < 28; ++i) { if (i == 27) { Ui.Begin(App.Width, App.Height); World.RunDraw(); Ui.End(); } World.Hold(Time.Step); } sheet.Add(); }
+        return sheet.Save(file);
+    }
+    public override void Draw()
+    {
+        var s = box.Size; Ui.Box(new(14, 14, Ui.Measure(sides[side].name, 34) + 30, 88), "#000000a0", 10); Ui.Text(sides[side].name, 28, 22, 34, "#ffffff", font: Font.Medium);
+        Ui.Text(side switch { 1 => $"{s.X:0.00} m wide, {s.Y:0.00} m high", 2 => $"{s.Z:0.00} m long, {s.Y:0.00} m high", 3 => $"{s.X:0.00} m by {s.Z:0.00} m", _ => $"{view.Model!.Triangles:N0} triangles" }, 28, 64, 26, "#ffffffc0");
+        if (side is 1 or 2) return;
+        var parts = view.Model!.Parts.Where(p => p.Mesh != null).ToList(); if (parts.Count is < 2 or > 40) return;
+        foreach (var p in parts) { var at = Camera.ToScreen(p.Mesh!.Bounds.Moved(p.Matrix).Center); var w = Ui.Measure(p.Name, 20) + 14; Ui.Box(new(at.X - w / 2, at.Y - 14, w, 28), "#000000a8", 6); Ui.Text(p.Name, at.X, at.Y - 12, 20, "#ffffff", Align.Center); }
+    }
+    /// <summary>The same in words and numbers.</summary>
+    string Text()
+    {
+        var m = view.Model!; var s = box.Size; var b = new StringBuilder();
+        b.Append($"{s.X:0.###} m wide (x), {s.Y:0.###} m high (y), {s.Z:0.###} m long (z). It reaches from {box.Min:0.##} to {box.Max:0.##} around its origin. {m.Triangles:N0} triangles\n");
+        var parts = m.Parts.Where(p => p.Mesh != null).ToList();
+        if (parts.Count > 0) b.Append("Parts with a shape, where their middle is and how large they are:\n");
+        foreach (var p in parts.Take(60)) { var o = p.Mesh!.Bounds.Moved(p.Matrix); b.Append($"  {p.Name}  at {o.Center:0.##}  {o.Size.X:0.##} x {o.Size.Y:0.##} x {o.Size.Z:0.##} m\n"); }
+        if (parts.Count > 60) b.Append($"  and {parts.Count - 60} more\n");
+        if (m.Materials.Count > 0) b.Append($"Materials: {string.Join(", ", m.Materials.Select(x => x.Name))}\n");
+        if (m.Parts.Where(p => p.Mesh == null && !Small().IsMatch(p.Name)).Select(p => p.Name).ToList() is { Count: > 0 } bones) b.Append($"Bones and places: {string.Join(", ", bones.Take(60))}{(bones.Count > 60 ? $" and {bones.Count - 60} more" : "")}\n");
+        if (m.Clips.Count > 0) b.Append($"Movements: {string.Join(", ", m.Clips.Select(c => $"{c.Name} {c.Seconds:0.0} s{(c.Stride > 0 ? $" at {c.Stride:0.0} m/s" : "")}"))}\n");
+        return b.ToString().TrimEnd();
+    }
+    /// <summary>Fingers and faces: nobody hangs something on them, and they fill the list.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex("Finger|Thumb|Index|Middle|Ring|Pinky|Eye|Lip|Mouth|Cheek|Tongue|Jaw|Nose|Masseter|Caninus|_end$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)] private static partial System.Text.RegularExpressions.Regex Small();
+}

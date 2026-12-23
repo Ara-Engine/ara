@@ -59,7 +59,10 @@ float4 main(AraUiVertex input) : SV_Target
 		else if (q.soft > 0)
 			cover = halo(q, p, half_size * 2);
 		else
+		{
 			cover = bindless_textures[NonUniformResourceIndex(q.image)].SampleLevel(sampler_linear_clamp, lerp(q.uv.xy, q.uv.zw, t), 0).r;
+			cover = pow(cover, lerp(1, 0.78, dot(color.rgb, float3(0.3, 0.6, 0.1)))); // light letters look thinner than dark ones
+		}
 	}
 	else if (q.kind == 3)
 	{
@@ -103,5 +106,7 @@ float4 main(AraUiVertex input) : SV_Target
 		}
 	}
 	float alpha = color.a * cover;
-	return float4(color.rgb * alpha, q.additive ? 0 : alpha);
+	// Slow gradients on a dark ground would show steps
+	float noise = (q.kind != 2 && any(q.color != q.color2)) || q.kind == 1 ? frac(52.9829189 * frac(dot(floor(pixel), float2(0.06711056, 0.00583715)))) - 0.5 : 0;
+	return float4(color.rgb * alpha + noise / 255 * alpha, q.additive ? 0 : alpha);
 }

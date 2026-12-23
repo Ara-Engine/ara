@@ -1,3 +1,15 @@
 #!/usr/bin/env bash
 # The engine's command line. "ara help" lists what it does.
-exec python3 "$(dirname "$(readlink -f "$0")")/core/cli.py" "$@"
+here="$(dirname "$(readlink -f "$0")")"
+for d in "${ARA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/Ara Engine}/dotnet" "$here/.tools/dotnet" "$HOME/.dotnet" /usr/lib/dotnet /usr/share/dotnet; do
+    ls -d "$d"/sdk/10.* > /dev/null 2>&1 && dotnet="$d" && break
+done
+if [ -z "$dotnet" ]; then
+    echo "Getting the .NET 10 SDK from Microsoft" >&2
+    curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0 --install-dir "$here/.tools/dotnet" >&2 || exit 1
+    dotnet="$here/.tools/dotnet"
+fi
+export DOTNET_ROOT="$dotnet" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+tool="$here/out/core/cli/ara"
+[ -x "$tool" ] && [ -z "$(find "$here/core/cli" -newer "$tool" -name '*.cs*' -print -quit)" ] || "$dotnet/dotnet" build "$here/core/cli" -v q -nologo >&2 || exit 1
+exec "$tool" "$@"

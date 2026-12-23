@@ -8,6 +8,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,8 @@ import shutil
 import subprocess as sp
 import sys
 import time
+import urllib.request
+import zipfile
 
 here = Path(__file__).resolve().parent
 root = here.parent
@@ -25,8 +28,16 @@ WICKED = "42f03d3b89adf2afe6087555b8d96e6399a24dd2"
 WINDOWS = os.name == "nt"
 if WINDOWS and not sys.flags.utf8_mode:
     raise SystemExit(sp.call([sys.executable, "-X", "utf8", *sys.argv]))
+LLVM = root/".tools/llvm/usr/lib/llvm-21/bin"
+PACKAGES = {"main/g/glibc/libc6_2.35-0ubuntu3_amd64.deb": "ea9a27e0ebdd0cfc9c750d94f8074f3a35d1f97dcc77ae04c370fb498a6b6db2",
+            "main/g/glibc/libc6-dev_2.35-0ubuntu3_amd64.deb": "cc37cab5c60bcfe4bbf289a8002f369949a41ed46e8b51a0503a001099370c56",
+            "main/libx/libxcrypt/libcrypt-dev_4.4.27-1_amd64.deb": "a79be2f6e45823dcc09e04d5e98c88ec88d07d5b8895d05b875a8ade8b345efa",
+            "main/g/gcc-12/libgcc-12-dev_12-20220319-1ubuntu1_amd64.deb": "a83374135068a144b49e9a3e518c6efc3a8f566b67a63610086318a17b299ccc",
+            "universe/g/gcc-12/libstdc++-12-dev_12-20220319-1ubuntu1_amd64.deb": "27767620a793cd97f58580e795592aa8f49122116f74b45fa8a5fc9ad62eb07e",
+            "main/l/linux/linux-libc-dev_5.15.0-25.25_amd64.deb": "1b2a93020593c9e94a25f750ce442da5a6e8ff48a20f52cec92dfc3fa35336d8",
+            "universe/libs/libsdl2/libsdl2-dev_2.32.10+dfsg-6_amd64.deb": "b8e94803098e9299afc031fb898d0908387d88308eb62ea239918f455c69e985"}
 OPTIONS = ["-DCMAKE_BUILD_TYPE=Release", "-DWICKED_EDITOR=OFF", "-DWICKED_TESTS=OFF", "-DWICKED_IMGUI_EXAMPLE=OFF",
-           "-DWICKED_WINDOWS_TEMPLATE=OFF", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
+           "-DWICKED_WINDOWS_TEMPLATE=OFF", "-DWICKED_LINUX_TEMPLATE=OFF", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
 
 
 def upstream(repo):
@@ -39,57 +50,93 @@ def upstream(repo):
         sp.run(["git", "-C", str(repo), *command], check=True)
 
 
+def stop(message):
+    raise SystemExit(message)
+
+
+def download(url):
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "asset-fetch/1.0"})).read()
+
+
 def pinned(data, digest, name):
     if hashlib.sha256(data).hexdigest() != digest:
         raise SystemExit(f"{name} is not the pinned file")
 
 
 class Linux:
-    """GCC, for games that run here."""
+    """Clang with the C and C++ libraries of Ubuntu 22.04, so that games start on every Linux from 2022 on and not only on systems as new as this one."""
     library = "libara.so"
     sdk = root/"out/wicked/upstream/WickedEngine"
-    wicked, objects = out/"wicked", out/"obj"
-    deps = root/"out/wicked/deps/usr"
-    c = ["cc", "-O2", "-DNDEBUG", "-fPIC", "-fvisibility=hidden"]
-    cpp = ["-fPIC", "-Wextra", "-Wno-unused-parameter", "-Wno-missing-field-initializers", "-Wno-deprecated-copy", "-Wno-class-memaccess"]
+    wicked, objects = out/"wicked-linux", out/"obj-linux"
+    deps = root/"out/wicked/deps/usr"    # the headers of SDL
+    system = root/"out/linux-sdk/root"
+    sdl = root/"out/linux-sdk/libSDL2-2.0.so.0"
 
     def __init__(self):
+        self.env = dict(os.environ)
         base = self.deps/"include/x86_64-linux-gnu"
-        self.env = dict(os.environ, CPATH=f"{base}:{base}/SDL2")
+        self.old = [f"--sysroot={self.system}", f"--gcc-install-dir={self.system}/usr/lib/gcc/x86_64-linux-gnu/12"]
+        self.usual = ["-fPIC", "-fvisibility=hidden", f"-isystem{base}", f"-isystem{base}/SDL2"]
+
+    def compiler(self, name):
+        local = LLVM/name
+        found = str(local) if local.exists() else shutil.which(name) or shutil.which(f"{name}-21")
+        return found or stop(f"Install clang and lld first, version 16 or later: {name} is missing")
 
     def fetch(self):
-        """The renderer, and beside it the build tools and the headers of the SDL that Ubuntu has. Nothing is installed."""
+        """The renderer, and beside it the build tools, SDL and the older system libraries to link with. Nothing is installed."""
         base = self.sdk.parent.parent
         upstream(self.sdk.parent)
         if not (base/"tools").is_dir():
             sp.run([sys.executable, "-m", "pip", "install", "--no-cache-dir", "--target", str(base/"tools"), "cmake==3.31.10", "ninja==1.13.0"], check=True)
-        if not self.deps.is_dir():
-            package = base/"libsdl2-dev_2.32.10+dfsg-6_amd64.deb"
-            if not package.exists():
-                sp.run(["apt-get", "download", "libsdl2-dev=2.32.10+dfsg-6"], cwd=base, check=True)
-            pinned(package.read_bytes(), "b8e94803098e9299afc031fb898d0908387d88308eb62ea239918f455c69e985", package.name)
-            sp.run(["dpkg-deb", "-x", str(package), str(base/"deps")], check=True)
-            (self.deps/"lib/x86_64-linux-gnu/libSDL2-2.0.so.0.3200.10").symlink_to("/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0.3200.10")
+        for name, digest in PACKAGES.items():
+            sdl = "sdl2" in name
+            target = self.deps.parent if sdl else self.system
+            stamp = target/f".{name.split('/')[-1]}"
+            if stamp.exists():
+                continue
+            target.mkdir(parents=True, exist_ok=True)
+            package = target.parent/name.split("/")[-1]
+            package.write_bytes(download(f"http://archive.ubuntu.com/ubuntu/pool/{name}"))
+            pinned(package.read_bytes(), digest, package.name)
+            sp.run(["dpkg-deb", "-x", str(package), str(target)], check=True)
+            package.unlink()
+            stamp.touch()
+        if not self.sdl.exists():
+            # Loads X11, Wayland, PulseAudio and PipeWire when it finds them. The one of a distribution needs all of them.
+            data = download("https://files.pythonhosted.org/packages/2b/1c/91fb667c3968b420de5dd76e840259b44b876b6fc84c5889151633fcc06e/pysdl2_dll-2.32.10-py2.py3-none-manylinux_2_28_x86_64.whl")
+            pinned(data, "1e6139e3ce832d95d8376b77f4c9288bef34d6b131f844f2a5fcc8873ce8e6da", "SDL 2.32.10 for Linux")
+            self.sdl.write_bytes(zipfile.ZipFile(io.BytesIO(data)).read("sdl2dll/dll/libSDL2-2.0.so"))
+            self.sdl.chmod(0o755)
+        link = self.deps/"lib/x86_64-linux-gnu/libSDL2-2.0.so.0.3200.10"
+        link.unlink(missing_ok=True)
+        link.symlink_to(self.sdl)
 
     def setup(self):
         """Position-independent renderer archives, so they can live in a shared library."""
         self.fetch()
         env = dict(self.env, PATH=cmake_path())
-        sp.run(["cmake", "-S", self.sdk.parent, "-B", self.wicked, "-G", "Ninja", *OPTIONS,
-                "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG -fvisibility=hidden", "-DWICKED_PIC=ON"], env=env, check=True)
-        sp.run(["cmake", "--build", self.wicked, "-j2"], env=env, check=True)
+        flags = " ".join([*self.old, *self.usual])
+        sp.run(["cmake", "-S", self.sdk.parent, "-B", self.wicked, "-G", "Ninja", *OPTIONS, f"-DCMAKE_C_COMPILER={self.compiler('clang')}", f"-DCMAKE_CXX_COMPILER={self.compiler('clang++')}",
+                f"-DSDL2_DIR={self.deps}/lib/x86_64-linux-gnu/cmake/SDL2", f"-DCMAKE_C_FLAGS={flags}", f"-DCMAKE_CXX_FLAGS={flags}", "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -static-libgcc -static-libstdc++ -Wl,--allow-shlib-undefined",
+                "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG", "-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG", "-DWICKED_PIC=ON"], env=env, check=True)
+        sp.run(["cmake", "--build", self.wicked, "--target", "WickedEngine_ext_shaders", "-j2"], env=env, check=True)
 
     def compile(self, source, target, dep, base):
-        first = self.c if source.suffix == ".c" else ["c++", *base, *(f"-I{d}" for d in (self.sdk, here/"native", here/"extern")), *self.cpp]
+        first = [self.compiler("clang"), "-O2", "-DNDEBUG", *self.old, *self.usual] if source.suffix == ".c" else [
+            *base, *(f"-I{d}" for d in (self.sdk, here/"native", here/"extern")), "-Wextra", *(f"-Wno-{w}" for w in ("unused-parameter", "missing-field-initializers", "deprecated-copy", "nontrivial-memcall"))]
+        if source.suffix != ".c":
+            first.insert(0, self.compiler("clang++"))
         return [*first, "-MMD", "-MF", str(dep), "-c", str(source), "-o", str(target)]
 
     def archives(self):
         return [self.wicked/"WickedEngine"/n for n in ("libWickedEngine.a", "libJolt.a", "LUA/libLUA.a", "Utility/libUtility.a", "Utility/FAudio/libFAudio.a")]
 
     def link(self, target, objects):
-        sp.run(["c++", "-shared", "-o", str(target), *map(str, objects), "-Wl,--start-group", *map(str, self.archives()), "-Wl,--end-group",
-                f"-L{self.deps}/lib/x86_64-linux-gnu", "-ldl", "-l:libSDL2-2.0.so.0", "-pthread", "-Wl,--gc-sections", "-Wl,--no-undefined",
+        sp.run([self.compiler("clang++"), *self.old, "-fuse-ld=lld", "-shared", "-o", str(target), *map(str, objects), "-Wl,--start-group", *map(str, self.archives()), "-Wl,--end-group",
+                str(self.sdl), "-static-libstdc++", "-static-libgcc", "-pthread", "-Wl,--gc-sections", "-Wl,--no-undefined",
                 "-Wl,--exclude-libs,ALL", "-Wl,-Bsymbolic", "-Wl,-rpath,$ORIGIN"], check=True)
+        shutil.copy2(self.sdl, engine)
 
 
 class Windows:
@@ -99,7 +146,6 @@ class Windows:
     wicked, objects = out/"wicked-windows", out/"obj-windows"
     sdl = root/"out/windows/SDL2-2.32.10"
     system = root/"out/windows-sdk"      # laid out like the installed ones: "VC/Tools/MSVC/VERSION" and "Windows Kits/10"
-    llvm = root/".tools/llvm/usr/lib/llvm-21/bin"
 
     def __init__(self):
         self.env = dict(os.environ)
@@ -107,7 +153,7 @@ class Windows:
             self.env.update(developer_shell())
             self.cl, self.linker, self.extra = "cl", "link", []
         else:
-            self.cl, self.linker = str(self.llvm/"clang-cl"), str(self.llvm/"lld-link")
+            self.cl, self.linker = str(LLVM/"clang-cl"), str(LLVM/"lld-link")
             self.extra = [f"/winsysroot{self.system}", "-Xclang", "-ivfsoverlay", "-Xclang", str(self.any_case()), "-Wno-unused-command-line-argument", "-Wno-unknown-argument"]
 
     def any_case(self):
@@ -132,10 +178,7 @@ class Windows:
         """The same renderer revision and SDL the Linux build uses."""
         upstream(self.sdk.parent)
         if not self.sdl.is_dir():
-            import io
-            import urllib.request
-            import zipfile
-            data = urllib.request.urlopen("https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-VC.zip").read()
+            data = download("https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-VC.zip")
             pinned(data, "af347939395a58b365846aaea27391e69f9ec9d4dd650d6ac40802159b418a6e", "SDL2-devel-2.32.10-VC.zip")
             zipfile.ZipFile(io.BytesIO(data)).extractall(self.sdl.parent)
 

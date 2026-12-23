@@ -5,7 +5,9 @@
 #include "Utility/stb_image.h"
 #include "wiGraphicsDevice_Vulkan.h"
 #include <SDL.h>
+#ifdef _WIN32
 #include <SDL_syswm.h>
+#endif
 #include <SDL_vulkan.h>
 #include <chrono>
 #include <filesystem>
@@ -57,6 +59,16 @@ static wi::platform::window_type native_window(SDL_Window* w) {
 static std::unique_ptr<GraphicsDevice_Vulkan> device;
 static std::unique_ptr<View> view;
 static SDL_Window* window;
+
+// The frame Windows draws around the window goes with a dark interface.
+static void dark_frame() {
+#ifdef _WIN32
+    auto set=(HRESULT(WINAPI*)(HWND,DWORD,const void*,DWORD))(void*)GetProcAddress(LoadLibraryA("dwmapi.dll"),"DwmSetWindowAttribute");
+    if (!set) return;
+    const BOOL dark=TRUE;const COLORREF color=RGB(11,12,14);
+    set(native_window(window),20,&dark,sizeof dark);set(native_window(window),35,&color,sizeof color); // the second one since Windows 11
+#endif
+}
 static SwapChain swap;
 static gpu::Texture final_image;
 static std::string dropped;
@@ -132,6 +144,19 @@ static void open_pads() {
 using namespace ara;
 
 // ---- application
+ARA void ara_message(const char* title,const char* text) {SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,title,text,window);}
+ARA float ara_density() {
+    if (window) {
+        int w=0,h=0,dw=0,dh=0;
+        SDL_GetWindowSize(window,&w,&h);SDL_Vulkan_GetDrawableSize(window,&dw,&dh);
+        if (w>0 && dw>w) return float(dw)/w;
+    }
+#ifdef _WIN32
+    float dpi=96;
+    if (SDL_GetDisplayDPI(window?SDL_GetWindowDisplayIndex(window):0,&dpi,nullptr,nullptr)==0 && dpi>96) return dpi/96;
+#endif
+    return 1;
+}
 ARA int ara_init(const AraInit* init) {
     // Warnings and errors reach the game's log through ara_log_drain. The rest is only for the file.
     std::cout.rdbuf(nullptr);std::clog.rdbuf(nullptr);std::cerr.rdbuf(nullptr);
@@ -142,11 +167,14 @@ ARA int ara_init(const AraInit* init) {
     if (init->window) systems|=SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER;
     if (SDL_Init(systems)) {fail(std::string("SDL: ")+SDL_GetError());return 1;}
     out_width=init->width;out_height=init->height;
+    if (init->window && init->tool) {out_width=int(out_width*ara_density());out_height=int(out_height*ara_density());}
     if (init->window) {
         uint32_t flags=SDL_WINDOW_VULKAN|SDL_WINDOW_RESIZABLE|SDL_WINDOW_ALLOW_HIGHDPI;
         if (init->fullscreen) flags|=SDL_WINDOW_FULLSCREEN_DESKTOP;
-        window=SDL_CreateWindow(init->title,SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,init->width,init->height,flags);
+        window=SDL_CreateWindow(init->title,SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,out_width,out_height,flags);
         if (!window) {fail(std::string("Window: ")+SDL_GetError());return 1;}
+        if (init->tool) SDL_SetWindowMinimumSize(window,out_width*7/10,out_height*7/10);
+        dark_frame();
         SDL_Vulkan_GetDrawableSize(window,&out_width,&out_height);
         open_pads();
     }
@@ -667,6 +695,12 @@ ARA int ara_capture(const char* path) {
     auto format=final_image.desc.format;
     if (format==gpu::Format::R8G8B8A8_UNORM || format==gpu::Format::B8G8R8A8_UNORM) for (size_t i=3;i<data.size();i+=4) data[i]=255;
     return wi::helper::saveTextureToFile(data,final_image.desc,path)?1:0;
+}
+
+ARA int ara_image_save(const char* path,const uint8_t* rgba,int width,int height) {
+    gpu::TextureDesc d;d.width=uint32_t(width);d.height=uint32_t(height);d.format=gpu::Format::R8G8B8A8_UNORM;
+    wi::vector<uint8_t> data(rgba,rgba+size_t(width)*size_t(height)*4);
+    return wi::helper::saveTextureToFile(data,d,path)?1:0;
 }
 
 ARA int ara_capture_buffer(const char* name,const char* path) {

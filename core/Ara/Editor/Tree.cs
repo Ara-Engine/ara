@@ -4,7 +4,7 @@ namespace Ara.Editor;
 static class Tree
 {
     static readonly HashSet<int> open = []; static string search = "", renaming = ""; static int rename; static bool renameFresh;
-    static List<(Node node, int depth, bool parent)> rows = []; static int anchor;
+    static List<(Node node, int depth, bool parent, Node[]? same)> rows = []; static int anchor;
     static (int row, float part)? drop;
 
     public static string IconOf(Component c) => c is Light { Kind: LightKind.Sun } ? "sun" : Attribute.GetCustomAttribute(c.GetType(), typeof(MenuAttribute)) is MenuAttribute { Icon: not "" } m ? m.Icon : c.GetType().Assembly == App.Game ? "braces" : "component";
@@ -15,56 +15,68 @@ static class Tree
         foreach (var c in n.components) { if (c is Camera or Light or Terrain or Vehicle or SoundSource) return IconOf(c); if (c.GetType().Assembly == App.Game) return "braces"; plain ??= c; }
         return plain != null ? IconOf(plain) : n.children.Any(c => !c.Helper) ? "folder" : "circle-dashed";
     }
-    public static void Reveal(Node n) { for (var p = n.Parent; p != null; p = p.Parent) open.Add(p.Id); Collect(); int i = rows.FindIndex(r => r.node == n); if (i >= 0) wantRow = i; }
+    public static void Reveal(Node n) { for (var p = n.Parent; p != null; p = p.Parent) open.Add(p.Id); Collect(); int i = rows.FindIndex(r => r.node == n && r.same == null); if (i < 0 && rows.Find(r => r.same?.Contains(n) == true) is { same: not null } pack) { open.Add(-pack.node.Id); Collect(); i = rows.FindIndex(r => r.node == n && r.same == null); } if (i >= 0) wantRow = i; }
     static int wantRow = -1;
     public static void Rename(Node n) { rename = n.Id; renaming = n.Name; renameFresh = true; Reveal(n); }
     static void Collect()
     {
         rows = [];
-        if (search != "") { foreach (var n in World.Everything()) if (!n.Helper && Match(n)) rows.Add((n, 0, false)); return; }
-        void Walk(Node n, int depth) { if (n.Helper) return; bool parent = n.children.Any(c => !c.Helper); rows.Add((n, depth, parent)); if (parent && open.Contains(n.Id)) foreach (var c in n.children) Walk(c, depth + 1); }
-        foreach (var r in World.roots) Walk(r, 0);
+        if (search != "") { foreach (var n in World.Everything()) if (!n.Helper && Match(n)) rows.Add((n, 0, false, null)); return; }
+        // Many of the same beside each other are one row with their number, which opens like a parent.
+        void Among(IReadOnlyList<Node> all, int depth)
+        {
+            var many = all.Where(n => !n.Helper).GroupBy(n => n.Name).Where(g => g.Count() >= 4).ToDictionary(g => g.Key, g => g.ToArray()); var done = new HashSet<string>();
+            foreach (var n in all)
+            {
+                if (n.Helper) continue; if (!many.TryGetValue(n.Name, out var same)) { Walk(n, depth); continue; }
+                if (!done.Add(n.Name)) continue; rows.Add((n, depth, true, same)); if (open.Contains(-n.Id)) foreach (var m in same) Walk(m, depth + 1);
+            }
+        }
+        void Walk(Node n, int depth) { bool parent = n.children.Any(c => !c.Helper); rows.Add((n, depth, parent, null)); if (parent && open.Contains(n.Id)) Among(n.children, depth + 1); }
+        Among(World.roots, 0);
     }
     static bool Match(Node n) => n.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || n.Tags.Any(t => t.Contains(search, StringComparison.OrdinalIgnoreCase)) || n.components.Any(c => c.GetType().Name.StartsWith(search, StringComparison.OrdinalIgnoreCase));
     public static void Draw(Rect r)
     {
-        var top = r.CutTop(38).Shrink(8, 6);
-        if (Skin.Tool(top.CutRight(26, 4), "plus", "Add something to the scene", keys: "Shift A")) AddMenu(new(top.Right + 4, top.Y, 26, top.H));
+        var top = r.CutTop(36).Shrink(8, 2); top.H = 28;
         Skin.Search(top, "tree search", ref search, "Search");
         Collect();
         if (rows.Count == 0) { Skin.Note(r, "boxes", search != "" ? "Nothing matches" : "An empty scene", search != "" ? "" : "Add something with +, or drag a model from the assets."); if (Ui.Over(r) && Input.Pressed(Key.Mouse2)) Context(); return; }
-        const float h = 24; var list = r; float view = list.H;
+        const float h = 23; var list = r; float view = list.H;
         if (wantRow >= 0) { Ui.Reveal("tree", wantRow * h, h, view); wantRow = -1; }
         using var scroll = Ui.Scroll(list, "tree", rows.Count * h + 40, out var inside);
         drop = null; bool carrying = Studio.Carried?.What is Node;
         for (int i = Math.Max(0, (int)((list.Y - inside.Y) / h)); i < rows.Count; ++i)
         {
             var row = new Rect(inside.X, inside.Y + i * h, inside.W, h); if (row.Y > list.Bottom) break;
-            var (n, depth, parent) = rows[i]; bool on = Studio.Selected.Contains(n), dim = !n.ActiveInWorld;
-            var id = Ui.Id("node" + n.Id);
+            var (n, depth, parent, same) = rows[i]; bool on = same != null ? same.All(Studio.Selected.Contains) : Studio.Selected.Contains(n), dim = same == null && !n.ActiveInWorld; int key = same != null ? -n.Id : n.Id;
+            var id = Ui.Id("node" + key);
             float x = row.X + 8 + depth * 14;
             var arrow = new Rect(x, row.Y, 16, h); bool folded = false;
-            if (parent) { var f = Ui.Press(id + 1, arrow, false); if (f.Pressed) { if (!open.Remove(n.Id)) open.Add(n.Id); if (Input.Down(Key.LeftAlt)) Deep(n, open.Contains(n.Id)); } folded = f.Hover || f.Held; }
+            if (parent) { var f = Ui.Press(id + 1, arrow, false); if (f.Pressed) { if (!open.Remove(key)) open.Add(key); if (same == null && Input.Down(Key.LeftAlt)) Deep(n, open.Contains(n.Id)); } folded = f.Hover || f.Held; }
             var eye = new Rect(row.Right - 26, row.Y, 22, h); bool hover = Ui.Over(row);
-            if (hover || !n.Active) { if (Ui.Press(id + 2, eye, false) is { Clicked: true }) { bool v = !n.Active; var ids = (on ? Studio.Selected.Select(s => s.Id) : [n.Id]).ToArray(); void Go(bool to) { foreach (int k in ids) if (World.ById(k) is { } m) m.Active = to; } Go(v); History.Add(v ? "show" : "hide", () => Go(!v), () => Go(v)); } }
+            if (same == null && (hover || !n.Active)) { if (Ui.Press(id + 2, eye, false) is { Clicked: true }) { bool v = !n.Active; var ids = (on ? Studio.Selected.Select(s => s.Id) : [n.Id]).ToArray(); void Go(bool to) { foreach (int k in ids) if (World.ById(k) is { } m) m.Active = to; } Go(v); History.Add(v ? "show" : "hide", () => Go(!v), () => Go(v)); } }
             var a = folded || Ui.Over(eye) ? default : Ui.Press(id, row, false);
-            if (on) Ui.Box(row.Shrink(4, 0), Skin.Select, 4); else if (hover) Ui.Box(row.Shrink(4, 0), Color.White.Fade(.045f), 4);
-            if (parent) Ui.Icon(open.Contains(n.Id) ? "chevron-down" : "chevron-right", arrow, 13, Skin.Faint);
-            var icon = IconOf(n); var tint = n.Prefab != null ? Skin.Blue : on ? Skin.Accent : Skin.Dim;
+            if (on) Ui.Box(row.Shrink(6, 0), Skin.Select, 6); else if (hover) Ui.Box(row.Shrink(6, 0), Color.White.Fade(.05f), 6);
+            for (int k = 1; k <= depth; ++k) Ui.Box(new Rect(row.X + 15 + (k - 1) * 14, row.Y, 1, h), Color.White.Fade(.05f));
+            if (parent) Ui.Icon(open.Contains(key) ? "chevron-down" : "chevron-right", arrow, 13, Skin.Faint);
+            var icon = IconOf(n); var tint = n.Prefab != null ? Skin.Blue : on ? Color.White : Skin.Dim;
             Ui.Icon(icon, new(x + 17, row.Y, 16, h), 14, dim ? tint.Fade(.45f) : tint);
-            var label = new Rect(x + 39, row.Y, row.Right - x - 39 - (hover || !n.Active ? 28 : 6), h);
-            if (rename == n.Id)
+            var label = new Rect(x + 39, row.Y, row.Right - x - 39 - (same == null && (hover || !n.Active) ? 28 : 6), h);
+            if (rename == n.Id && same == null)
             {
                 if (renameFresh) { Ui.Edit(Ui.Id("rename"), n.Name); renameFresh = false; }
                 bool changed = Ui.Field(label.Shrink(-6, 2), "rename", ref renaming, "", false);
                 if (changed && renaming.Trim() != "") Name(n, renaming.Trim());
                 if (changed || !Ui.Editing) rename = 0;
             }
+            else if (same != null) { float wide = Ui.Text(n.Name, label with { W = label.W - 40 }, 13, Skin.Text); var t = same.Length.ToString(); Ui.Text("×" + t, new Rect(label.X + wide + 7, label.Y, 40, h), 12, Skin.Faint); }
             else Ui.Text(n.Name, label, 13, dim ? Skin.Faint : n.Prefab != null ? Color.Mix(Skin.Text, Skin.Blue, .45f) : Skin.Text);
-            if (hover || !n.Active) Ui.Icon(n.Active ? "eye" : "eye-off", eye, 13, Skin.Faint);
+            if (same == null && (hover || !n.Active)) Ui.Icon(n.Active ? "eye" : "eye-off", eye, 13, Skin.Faint);
+            if (same != null) { if (a.Pressed) { Studio.Select(same); anchor = i; } if (a.Double) Stage.Frame(same); if (a.RightClicked) { Studio.Select(same); Context(); } continue; }
             if (a.Pressed)
             {
-                if (Input.Down(Key.LeftShift) && anchor < rows.Count) Studio.Select([.. rows[Math.Min(anchor, i)..(Math.Max(anchor, i) + 1)].Select(q => q.node)]);
+                if (Input.Down(Key.LeftShift) && anchor < rows.Count) Studio.Select([.. rows[Math.Min(anchor, i)..(Math.Max(anchor, i) + 1)].SelectMany(q => q.same ?? [q.node]).Distinct()]);
                 else if (Input.Down(Key.LeftCtrl)) { Studio.Toggle(n); anchor = i; } else if (!on) { Studio.Select(n); anchor = i; }
             }
             if (a.Clicked && on && !Input.Down(Key.LeftCtrl) && !Input.Down(Key.LeftShift)) { Studio.Select(n); anchor = i; }
@@ -86,7 +98,7 @@ static class Tree
         Node? parent = null; int order = -1; bool here = false;
         if (drop is { } d && d.row < rows.Count)
         {
-            var (n, depth, _) = rows[d.row]; here = true; var row = new Rect(inside.X, inside.Y + d.row * h, inside.W, h);
+            var (n, depth, _, _) = rows[d.row]; here = true; var row = new Rect(inside.X, inside.Y + d.row * h, inside.W, h);
             if (d.part == .5f) { parent = n; Ui.Outline(row.Shrink(4, 0), Skin.Accent, 1.5f, 4); }
             else { parent = n.Parent; order = n.Order + (d.part == 1 ? 1 : 0); Ui.Box(new Rect(row.X + 24 + depth * 14, (d.part == 1 ? row.Bottom : row.Y) - 1, row.W - 30 - depth * 14, 2), Skin.Accent, 1); }
         }

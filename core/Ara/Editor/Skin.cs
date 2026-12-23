@@ -3,15 +3,17 @@ namespace Ara.Editor;
 /// <summary>Look and small controls of the editor. One unit is one pixel at 100 percent.</summary>
 static class Skin
 {
-    public static readonly Color Ground = "#0b0c0e", Panel = "#15171a", Raised = "#1e2125", Well = "#0e1012", Edge = "#000000", Line = "#ffffff12",
-        Text = "#e3e6e9", Dim = "#959ca4", Faint = "#5f666e", Accent = "#ffb13d", Red = "#f2655b", Green = "#5fc479", Blue = "#5aa2f5", Select = "#ffb13d26",
-        X = "#ef5b5b", Y = "#7ac74f", Z = "#4d8df6";
-    public const float Row = 26, Gap = 8;
+    /// <summary>Graphite, with Ara's blue for what is chosen. Warm is for warnings, and for marks in the 3D view, where it is seen on grass, sand and sky alike.</summary>
+    public static readonly Color Ground = "#08080a", Panel = "#131316", Raised = "#1b1b1f", Well = "#0a0a0c", Line = "#ffffff0f",
+        Text = "#e8e8eb", Dim = "#9a9aa3", Faint = "#65656e", Accent = "#7ea3ff", Fill = "#3d74f5", Warm = "#ffb13d", Red = "#ff6b6e", Green = "#4fd08a", Blue = "#7ea3ff", Select = "#3d74f552",
+        X = "#f0616d", Y = "#7bc65a", Z = "#5b8df7";
+    /// <summary>Between panels, and how round they are.</summary>
+    public const float Gap = 6, Round = 10;
     public static readonly Theme Theme = new()
     {
         Shade = Color.Clear,
-        Font = Font.Regular, Strong = Font.Medium, Size = 13, Radius = 5, Pad = 14, Row = 28,
-        Text = Text, Dim = Dim, Faint = Faint, Accent = Accent, OnAccent = "#1a1204", Panel = "#1b1e22", Fill = "#ffffff0d", Hover = "#ffffff1c", Line = "#ffffff1c", Track = "#ffffff17"
+        Font = Font.Regular, Strong = Font.Medium, Size = 13, Radius = 6, Pad = 14, Row = 28,
+        Text = Text, Dim = Dim, Faint = Faint, Accent = Fill, OnAccent = "#ffffff", Panel = "#1c1c21", Fill = "#ffffff0c", Hover = "#ffffff1a", Line = "#ffffff1a", Track = "#ffffff16"
     };
 
     // ---- tooltips
@@ -35,9 +37,9 @@ static class Skin
         if (r.Bottom > Ui.Height - 6) r.Y = tipAt.Y - 7 - r.H;
         Ui.Layer = 3;
         Ui.Shadow(r.Shift(0, 4), Color.Black.Fade(.55f), 18, 6);
-        Ui.Box(r, "#2a2e33", 6); Ui.Outline(r, "#ffffff1f", 1, 6);
+        Ui.Box(r, "#26262c", 7); Ui.Outline(r, "#ffffff1c", 1, 7);
         Ui.Paragraph(tipText, new(r.X + 10, r.Y + 6, w + 1, h), 12.5f, Text);
-        if (keys > 0) Ui.Text(tipKeys, new Rect(r.Right - keys - 2, r.Y, keys - 6, r.H), 11.5f, Accent, Align.Right);
+        if (keys > 0) Ui.Text(tipKeys, new Rect(r.Right - keys - 2, r.Y, keys - 6, r.H), 11.5f, Dim, Align.Right);
         Ui.Layer = 0;
     }
 
@@ -48,8 +50,8 @@ static class Skin
         var id = Ui.Id(icon + tip);
         var a = Ui.Press(id, r, false);
         Tip(id, a, r, tip, keys);
-        if (on) Ui.Box(r, Accent.Fade(.2f + a.Warm * .08f), 5); else if (enabled && a.Warm > 0) Ui.Box(r, Color.White.Fade(.1f * a.Warm + (a.Held ? .05f : 0)), 5);
-        Ui.Icon(icon, r, size, !enabled ? Faint.Fade(.6f) : on ? Accent : color ?? Color.Mix(Dim, Text, a.Warm));
+        if (on) Ui.Box(r, Color.White.Fade(.15f + a.Warm * .05f), 6); else if (enabled && a.Warm > 0) Ui.Box(r, Color.White.Fade(.08f * a.Warm + (a.Held ? .05f : 0)), 6);
+        Ui.Icon(icon, r, size, !enabled ? Faint.Fade(.6f) : on ? Color.White : color ?? Color.Mix(Dim, Text, a.Warm));
         return a.Clicked && enabled;
     }
     /// <summary>A flat button with text, for toolbars and lists.</summary>
@@ -59,10 +61,10 @@ static class Skin
         var a = Ui.Press(id, r, false);
         Tip(id, a, r, tip);
         var shown = label.Split("##")[0];
-        Ui.Box(r, on ? Accent.Fade(.2f) : Color.White.Fade((filled ? .05f : 0) + a.Warm * .07f + (a.Held ? .04f : 0)), 5);
-        var c = on ? Accent : color ?? Color.Mix(filled ? Text : Dim, Text, a.Warm);
+        Ui.Box(r, on ? Fill.Fade(.3f + a.Warm * .1f) : Color.White.Fade((filled ? .06f : 0) + a.Warm * .07f + (a.Held ? .04f : 0)), 7);
+        var c = on ? Color.White : color ?? Color.Mix(filled ? Text : Dim, Text, a.Warm);
         float w = icon == null ? 0 : 20, text = Ui.Measure(shown, 13), x = align == Align.Center ? r.X + (r.W - text - w) / 2 : r.X + 9;
-        if (icon != null) Ui.Icon(icon, new(x - 1, r.Y, 16, r.H), 14, on ? Accent : color ?? Dim);
+        if (icon != null) Ui.Icon(icon, new(x - 1, r.Y, 16, r.H), 14, on ? Color.White : color ?? Dim);
         Ui.Text(shown, new Rect(x + w, r.Y, r.Right - x - w, r.H), 13, c);
         return a.Clicked;
     }
@@ -80,22 +82,22 @@ static class Skin
         for (int i = 0; i < names.Length; ++i)
         {
             string badge = badges?[i] > 0 ? badges[i] > 999 ? "999" : badges[i].ToString() : "";
-            float w = Ui.Measure(names[i], 13, Font.Medium) + 40 + (badge == "" ? 0 : Ui.Measure(badge, 10.5f) + 14);
-            var r = strip.CutLeft(w);
+            float w = Ui.Measure(names[i], 13, Font.Medium) + 38 + (badge == "" ? 0 : Ui.Measure(badge, 10.5f) + 14);
+            var r = strip.CutLeft(w, 2).Shrink(0, 4);
             var id = Ui.Id("tab " + names[i]);
             var a = Ui.Press(id, r, false);
             if (a.Clicked) at = i;
             float on = Ui.Follow(id + 1, at == i ? 1 : 0, 22);
-            Ui.Icon(icons[i], new(r.X + 11, r.Y, 14, r.H), 14, Color.Mix(Color.Mix(Faint, Dim, a.Warm), Accent, on));
-            Ui.Text(names[i], r.X + 30, r.Y + (r.H - 16) / 2, 13, Color.Mix(Color.Mix(Dim, Text, a.Warm), Text, on), font: Font.Medium);
+            Ui.Box(r, Color.White.Fade(.09f * on + .04f * a.Warm * (1 - on)), 7);
+            Ui.Icon(icons[i], new(r.X + 9, r.Y, 14, r.H), 14, Color.Mix(Color.Mix(Faint, Dim, a.Warm), Text, on));
+            Ui.Text(names[i], r.X + 28, r.Y + (r.H - 16) / 2, 13, Color.Mix(Color.Mix(Dim, Text, a.Warm), Text, on), font: Font.Medium);
             if (badge != "") { float b = Ui.Measure(badge, 10.5f) + 9; var pill = new Rect(r.Right - b - 7, r.Center.Y - 7.5f, b, 15); Ui.Box(pill, Red.Fade(.85f), 7.5f); Ui.Text(badge, pill, 10.5f, Color.White, Align.Center, Font.Medium); }
-            if (on > 0) Ui.Box(new Rect(r.X + 9, r.Bottom - 2, (r.W - 18), 2), Accent.Fade(on), 1);
         }
         return strip;
     }
     public static bool Search(Rect r, string label, ref string text, string hint)
     {
-        Ui.Box(r, Well, 5); Ui.Outline(r, Line, 1, 5);
+        Ui.Box(r, Well, 7); Ui.Outline(r, Line, 1, 7);
         Ui.Icon("search", new(r.X + 5, r.Y, 18, r.H), 13, Faint);
         bool changed = Ui.Field(new(r.X + 18, r.Y, r.W - (text == "" ? 20 : 42), r.H), label, ref text, hint, true, frame: false);
         if (text != "" && Tool(new(r.Right - 22, r.Y + (r.H - 20) / 2, 20, 20), "x", "Clear", size: 12)) { text = ""; changed = true; }
@@ -113,10 +115,10 @@ static class Skin
     public static float Splitter(string name, Rect r, float size, float min, float max, bool sideways, float sign)
     {
         var id = Ui.Id(name);
-        var a = Ui.Press(id, sideways ? r.Shrink(-3, 0) : r.Shrink(0, -3), false);
+        var a = Ui.Press(id, r, false);
         if (a.Hover || a.Held) Ui.Cursor(sideways ? 3 : 4);
         if (a.Held) size += sign * (sideways ? Ui.MouseDelta.X : Ui.MouseDelta.Y);
-        Ui.Box(r, Color.Mix(Edge, Accent, a.Warm * (a.Held ? 1 : .6f)));
+        if (a.Warm > 0) Ui.Box(sideways ? new(r.Center.X - 1, r.Y + 8, 2, r.H - 16) : new(r.X + 8, r.Center.Y - 1, r.W - 16, 2), Color.White.Fade(a.Warm * (a.Held ? .5f : .25f)), 1);
         return Math.Clamp(size, min, MathF.Max(min, max));
     }
 
@@ -148,9 +150,9 @@ static class Skin
                 if (i.Label == "-") { var s = a.CutTop(9); Ui.Box(new Rect(s.X + 4, s.Center.Y, s.W - 8, 1), Line); continue; }
                 var row = a.CutTop(27);
                 var p = Ui.Press(Ui.Id("item" + k), row, false);
-                if (i.Enabled && p.Hover) Ui.Box(row, i.Danger ? Red.Fade(.2f) : Color.White.Fade(.09f), 4);
+                if (i.Enabled && p.Hover) Ui.Box(row, i.Danger ? Red.Fade(.2f) : Color.White.Fade(.09f), 6);
                 var c = !i.Enabled ? Faint : i.Danger ? Red : Text;
-                if (i.On) Ui.Icon("check", new(row.X + 7, row.Y, 16, row.H), 14, Accent); else if (i.Icon != "") Ui.Icon(i.Icon, new(row.X + 7, row.Y, 16, row.H), 14, i.Enabled ? i.Danger ? Red : Dim : Faint);
+                if (i.On) Ui.Icon("check", new(row.X + 7, row.Y, 16, row.H), 14, Text); else if (i.Icon != "") Ui.Icon(i.Icon, new(row.X + 7, row.Y, 16, row.H), 14, i.Enabled ? i.Danger ? Red : Dim : Faint);
                 Ui.Text(i.Label, new Rect(row.X + 31, row.Y, row.W - 38, row.H), 13, c);
                 Keys(row.Right - 9, row, i.Keys);
                 if (p.Clicked && i.Enabled) { Ui.Close(); Studio.Later(() => i.Do?.Invoke()); }
@@ -173,7 +175,7 @@ static class Skin
             var r = new Rect(view.Center.X - w / 2, y - 34, w, 34); y -= 40;
             using var _ = Ui.Fade(k);
             Ui.Shadow(r.Shift(0, 4), Color.Black.Fade(.5f), 18, 8);
-            Ui.Box(r, "#24282dfa", 8); Ui.Outline(r, "#ffffff1a", 1, 8);
+            Ui.Box(r, "#222227fa", 9); Ui.Outline(r, "#ffffff1a", 1, 9);
             Ui.Icon(t.icon, new(r.X + 10, r.Y, 18, r.H), 15, t.color);
             Ui.Text(t.text, new Rect(r.X + 36, r.Y, r.W - 44, r.H), 13, Text);
         }
@@ -195,8 +197,8 @@ static class Skin
         Ui.Press(Ui.Id("ask shade"), Ui.Screen, false);
         float text = q.text == "" ? 0 : Ui.ParagraphHeight(q.text, 372, 13) + 6;
         var r = Ui.Screen.Middle(420, 112 + text + (q.field != null ? 40 : 0));
-        Ui.Shadow(r.Shift(0, 12), Color.Black.Fade(.6f), 40, 10);
-        Ui.Box(r, "#1d2024", 10); Ui.Outline(r, "#ffffff1c", 1, 10);
+        Ui.Shadow(r.Shift(0, 12), Color.Black.Fade(.6f), 40, 14);
+        Ui.Box(r, "#1b1b20", 14); Ui.Outline(r, "#ffffff1a", 1, 14);
         r = r.Shrink(24, 20);
         Ui.Text(q.title, r.CutTop(24, 8), 16, Text, font: Font.Strong);
         if (q.text != "") Ui.Paragraph(q.text, r.CutTop(text), 13, Dim);
@@ -213,6 +215,11 @@ static class Skin
         else if (q.other is { } o && Ui.Button(buttons.CutLeft(Ui.Measure(o.name, 13) + 32), o.name)) { ask = null; o.act(); }
         Ui.Layer = 0;
     }
+
+    /// <summary>A panel of the editor.</summary>
+    public static void Card(Rect r) => Ui.Box(r, Panel, Round);
+    /// <summary>What lies over the 3D view: a dark glass.</summary>
+    public static void Glass(Rect r) { Ui.Shadow(r.Shift(0, 3), Color.Black.Fade(.3f), 14, 9); Ui.Glass(r, "#121215d0", 9); Ui.Outline(r, "#ffffff17", 1, 9); }
 
     /// <summary>"DrawDistance" reads better as "Draw distance".</summary>
     public static string Words(string name)

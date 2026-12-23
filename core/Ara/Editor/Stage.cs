@@ -146,7 +146,7 @@ static unsafe class Stage
         {
             if (Studio.State.Grid) Grid();
             Guides();
-            Ui.Highlight(r, Skin.Accent, 1.6f);
+            Ui.Highlight(r, Skin.Warm, 1.6f);
             Labels(r);
         }
         bool busy = own && Toolbar(r);
@@ -180,7 +180,7 @@ static unsafe class Stage
     static void Marquee(Vector2 from, Rect r, bool finish)
     {
         var to = Ui.Mouse; var box = new Rect(MathF.Min(from.X, to.X), MathF.Min(from.Y, to.Y), MathF.Abs(to.X - from.X), MathF.Abs(to.Y - from.Y));
-        if (!finish) { using var _ = Ui.Clip(r); Ui.Box(box, Skin.Accent.Fade(.08f)); Ui.Outline(box, Skin.Accent.Fade(.8f)); return; }
+        if (!finish) { using var _ = Ui.Clip(r); Ui.Box(box, Skin.Warm.Fade(.08f)); Ui.Outline(box, Skin.Warm.Fade(.8f)); return; }
         // Not the ground you stand on or the room you are in, nor the camera you look through.
         bool Around(Node n) => Extent(n) is { } e ? e.Size.Length() > 2 * (e.Center - At).Length() : (n.Position - At).Length() < .5f;
         var found = World.Everything().Where(n => !n.Helper && n.components.Count > 0 && n.ActiveInWorld && Spot(Extent(n)?.Center ?? n.Position) is { Z: > 0 } s && box.Contains(new(s.X, s.Y)) && !Around(n)).Select(n => Whole(n)!).Distinct().ToList();
@@ -208,7 +208,7 @@ static unsafe class Stage
             if (!r.Contains(box.Center)) continue;
             icons.Add((n, box));
             using var fade = Ui.Fade(k);
-            Ui.Box(box, Color.Black.Fade(on ? .8f : .5f), side / 2); if (on) Ui.Outline(box, Skin.Accent, 1.5f, side / 2);
+            Ui.Box(box, Color.Black.Fade(on ? .8f : .5f), side / 2); if (on) Ui.Outline(box, Skin.Warm, 1.5f, side / 2);
             var tint = shown is Light l ? Color.Mix(l.Color, Color.White, .3f) : Skin.Text;
             Ui.Icon(Tree.IconOf(shown), box, 14, tint);
         }
@@ -235,7 +235,7 @@ static unsafe class Stage
     }
     static void Guides()
     {
-        var c = Skin.Accent.Fade(.85f);
+        var c = Skin.Warm.Fade(.85f);
         if (Studio.State.Colliders) foreach (var b in World.All<Body>()) if (!b.Node.Helper) Solids(b, "#58e08a99");
         foreach (var n in Studio.Selected)
         {
@@ -293,7 +293,7 @@ static unsafe class Stage
     static bool Toolbar(Rect r)
     {
         bool over = false;
-        Rect Bar(float x, float w) { var b = new Rect(x, r.Y + 10, w, 34); Ui.Shadow(b.Shift(0, 3), Color.Black.Fade(.3f), 14, 8); Ui.Glass(b, "#15181ccc", 8); Ui.Outline(b, "#ffffff17", 1, 8); over |= Ui.Over(b); return b.Shrink(4); }
+        Rect Bar(float x, float w) { var b = new Rect(x, r.Y + 10, w, 34); Skin.Glass(b); over |= Ui.Over(b); return b.Shrink(4); }
         var left = Bar(r.X + 10, 4 * 30 + 8 + (Studio.HasTerrain ? 30 : 0) + (Gizmo.Line != null ? 30 : 0));
         foreach (var (name, icon, keys, tool) in tools) if (Skin.Tool(left.CutLeft(28, 2), icon, name, !Brush.Active && Studio.Tool == tool, keys)) { Studio.Tool = tool; Brush.Active = false; }
         if (Gizmo.Line != null && Skin.Tool(left.CutLeft(28, 2), "spline-pointer", "Edit the points of this line", !Brush.Active && Studio.Tool == Tool.Points, "T")) { Studio.Tool = Tool.Points; Brush.Active = false; }
@@ -321,7 +321,7 @@ static unsafe class Stage
     public static void CameraHere()
     {
         var n = Studio.Selected.FirstOrDefault(n => n.Get<Camera>() != null) ?? World.Find<Camera>()?.Node;
-        if (n == null) { Skin.Say("The scene has no camera", "triangle-alert", Skin.Accent); return; }
+        if (n == null) { Skin.Say("The scene has no camera", "triangle-alert", Skin.Warm); return; }
         var before = History.Place.Of(n);
         n.Position = At; n.Rotation = Turn;
         History.Moved("place the camera", [before]);

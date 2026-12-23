@@ -1,0 +1,13 @@
+<Project>
+  <!-- The Hub: a program made with the engine, for the projects and engines on this computer -->
+  <Import Project="../Game.props" />
+  <PropertyGroup>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../version.txt').Trim())</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <OutputType Condition="'$(AraPack)' == ''">Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../cli/Book.cs;../cli/Manual.cs;../cli/Shell.cs;../cli/Dotnet.cs" />
+    <Using Include="Ara.Editor" /><Using Include="Ara.Tool" />
+  </ItemGroup>
+</Project>

@@ -35,7 +35,7 @@ static class Files
         if (n != null) n.Name = Studio.FreeName(Path.GetFileNameWithoutExtension(path), n);
         return n;
     }
-    public static void Outside(string full) { try { Process.Start(new ProcessStartInfo(OperatingSystem.IsWindows() ? "explorer" : "xdg-open", [full]) { UseShellExecute = false })?.Dispose(); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException) { Skin.Say("Cannot open " + Path.GetFileName(full), "triangle-alert", Skin.Accent); } }
+    public static void Outside(string full) { try { Process.Start(new ProcessStartInfo(OperatingSystem.IsWindows() ? "explorer" : "xdg-open", [full]) { UseShellExecute = false })?.Dispose(); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException) { Skin.Say("Cannot open " + Path.GetFileName(full), "triangle-alert", Skin.Warm); } }
     /// <summary>Copy files that were dropped on the window into the open folder.</summary>
     public static void Import(IEnumerable<string> files)
     {
@@ -60,7 +60,7 @@ static class Files
     public static void Draw(Rect r)
     {
         Look();
-        side = Skin.Splitter("asset folders", new(r.X + side, r.Y, 1, r.H), side, 90, r.W * .4f, true, 1);
+        side = Skin.Splitter("asset folders", new(r.X + side - 2, r.Y, 5, r.H), side, 90, r.W * .4f, true, 1); Ui.Box(new Rect(r.X + side, r.Y, 1, r.H), Skin.Line);
         Folders(new(r.X, r.Y, side, r.H)); r.X += side + 1; r.W -= side + 1;
         var top = r.CutTop(36).Shrink(8, 5);
         if (Skin.Tool(top.CutRight(26, 4), "plus", "Make a scene, material, script or folder")) Skin.Menu(New());
@@ -101,16 +101,16 @@ static class Files
         {
             var row = inside.CutTop(24); if (row.Bottom < r.Y || row.Y > r.Bottom) continue;
             var a = Ui.Press(Ui.Id("folder" + path), row, false); bool on = path == folder; float x = row.X + 8 + depth * 12;
-            if (on) Ui.Box(row.Shrink(4, 0), Skin.Select, 4); else if (a.Hover) Ui.Box(row.Shrink(4, 0), Color.White.Fade(.045f), 4);
+            if (on) Ui.Box(row.Shrink(6, 0), Color.White.Fade(.09f), 6); else if (a.Hover) Ui.Box(row.Shrink(6, 0), Color.White.Fade(.045f), 6);
             if (more) Ui.Icon(open.Contains(path) ? "chevron-down" : "chevron-right", new(x, row.Y, 12, 24), 12, Skin.Faint);
-            Ui.Icon(on ? "folder-open" : "folder", new(x + 14, row.Y, 16, 24), 14, on ? Skin.Accent : Skin.Dim); Ui.Text(path == "" ? "Assets" : Path.GetFileName(path), new Rect(x + 36, row.Y, row.Right - x - 40, 24), 13, on ? Skin.Text : Skin.Dim);
+            Ui.Icon(on ? "folder-open" : "folder", new(x + 14, row.Y, 16, 24), 14, on ? Skin.Text : Skin.Dim); Ui.Text(path == "" ? "Assets" : Path.GetFileName(path), new Rect(x + 36, row.Y, row.Right - x - 40, 24), 13, on ? Skin.Text : Skin.Dim);
             if (a.Clicked) { if (Ui.Mouse.X < x + 14 && more || on) { if (!open.Remove(path)) open.Add(path); } folder = path; }
         }
     }
     static void Folder(Rect c, string path)
     {
         var a = Ui.Press(Ui.Id("cell" + path), c, false); if (a.Hover) Ui.Box(c, Color.White.Fade(.05f), 6);
-        Ui.Icon("folder", new(c.X, c.Y + 6, c.W, 62), 44, Color.Mix(Skin.Dim, Skin.Accent, .35f)); Label(c, Path.GetFileName(path), false);
+        Ui.Icon("folder", new(c.X, c.Y + 6, c.W, 62), 44, "#6f7078"); Label(c, Path.GetFileName(path), false);
         if (a.Double) { folder = path; open.Add(path); }
         if (a.RightClicked) Skin.Menu([new("Open", "folder-open", Do: () => folder = path), new("Show in the file manager", "external-link", Do: () => Outside(Assets.Full(path)))]);
     }
@@ -118,9 +118,9 @@ static class Files
     static void Tile(Rect c, string path)
     {
         var id = Ui.Id("cell" + path); var a = Ui.Press(id, c, false); bool on = picked == path; var kind = Kind(path);
-        if (on) { Ui.Box(c, Skin.Select, 6); Ui.Outline(c, Skin.Accent.Fade(.6f), 1, 6); } else if (a.Hover) Ui.Box(c, Color.White.Fade(.05f), 6);
+        if (on) Ui.Box(c, Skin.Select, 8); else if (a.Hover) Ui.Box(c, Color.White.Fade(.05f), 8);
         var image = new Rect(c.X + (c.W - 64) / 2, c.Y + 6, 64, 64);
-        if (Thumbs.Of(path) is { } t) Ui.Image(image, t, radius: 5); else { Ui.Box(image, Color.White.Fade(.04f), 5); Ui.Icon(Icon(path), image, 26, kind switch { Editor.Kind.Scene => Skin.Accent, Editor.Kind.Model => Skin.Blue, Editor.Kind.Sound => Skin.Green, _ => Skin.Dim }); }
+        if (Thumbs.Of(path) is { } t) Ui.Image(image, t, radius: 7); else { Ui.Box(image, Color.White.Fade(.05f), 7); Ui.Icon(Icon(path), image, 26, kind switch { Editor.Kind.Scene => Skin.Warm, Editor.Kind.Model => Skin.Blue, Editor.Kind.Sound => Skin.Green, _ => Skin.Dim }); }
         Label(c, Path.GetFileNameWithoutExtension(path), on); Skin.Tip(id, a, c, Path.GetFileName(path));
         if (a.Pressed) { picked = path; Studio.Select(); Studio.Asset = path; }
         if (a.Double) Open(path);
@@ -131,7 +131,7 @@ static class Files
             Skin.Item.Break, new("Copy the path", "copy", Do: () => Native.ara_clipboard_set(path)), new("Rename…", "text-cursor-input", Do: () => Skin.AskText("Rename the file", Path.GetFileName(path), "Rename", to => Move(path, (Path.GetDirectoryName(path) is { Length: > 0 } d ? d + "/" : "") + to))), new("Show in the file manager", "external-link", Do: () => Outside(Path.GetDirectoryName(Assets.Full(path))!)),
             Skin.Item.Break, new("Delete…", "trash-2", Danger: true, Do: () => Skin.Ask("Delete " + Path.GetFileName(path) + "?", "It moves to .ara/trash inside the game's folder, so you can still get it back.", "Delete", () => Trash(path), true))]);
     }
-    static void Move(string from, string to) { if (to == "" || File.Exists(Assets.Full(to))) { Skin.Say("That name is taken", "triangle-alert", Skin.Accent); return; } File.Move(Assets.Full(from), Assets.Full(to)); Refresh(); Log.Warn($"{from} is now {to}. Scenes and code that use the old name need the new one."); }
+    static void Move(string from, string to) { if (to == "" || File.Exists(Assets.Full(to))) { Skin.Say("That name is taken", "triangle-alert", Skin.Warm); return; } File.Move(Assets.Full(from), Assets.Full(to)); Refresh(); Log.Warn($"{from} is now {to}. Scenes and code that use the old name need the new one."); }
     static void Trash(string path) { var to = Path.Combine(App.Root, ".ara", "trash", DateTime.Now.ToString("yyyyMMdd-HHmmss"), Path.GetFileName(path)); Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Move(Assets.Full(path), to); Refresh(); Studio.Asset = null; Skin.Say("Deleted " + Path.GetFileName(path), "trash-2", Skin.Dim); }
     static void Open(string path)
     {
@@ -147,7 +147,7 @@ static class Files
     static List<Skin.Item> New()
     {
         string At(string name) => folder == "" ? name : folder + "/" + name;
-        void Make(string title, string start, string end, Action<string, string> write) => Skin.AskText(title, start, "Create", name => { if (name == "") return; var path = At(name + end); if (File.Exists(Assets.Full(path))) { Skin.Say("That name is taken", "triangle-alert", Skin.Accent); return; } Directory.CreateDirectory(Path.GetDirectoryName(Assets.Full(path))!); write(name, path); Refresh(); picked = path; Studio.Asset = path; });
+        void Make(string title, string start, string end, Action<string, string> write) => Skin.AskText(title, start, "Create", name => { if (name == "") return; var path = At(name + end); if (File.Exists(Assets.Full(path))) { Skin.Say("That name is taken", "triangle-alert", Skin.Warm); return; } Directory.CreateDirectory(Path.GetDirectoryName(Assets.Full(path))!); write(name, path); Refresh(); picked = path; Studio.Asset = path; });
         return [new("New scene", "clapperboard", Do: () => Make("Name of the scene", "level", ".scene", (_, p) => File.WriteAllText(Assets.Full(p), "{\n  \"nodes\": [\n    { \"name\": \"Sun\", \"at\": [0, 10, 0], \"turn\": [0.34, -0.28, 0.108, 0.89],\n      \"parts\": [\n        { \"type\": \"Light\", \"Kind\": \"Sun\", \"Power\": 8, \"Shadows\": true }\n      ] }\n  ]\n}\n"))),
             new("New material", "palette", Do: () => Make("Name of the material", "material", ".mat", (n, p) => new Material("#b9bdc2", .6f) { Name = n }.Save(p))),
             new("New script", "file-code", Do: () => Skin.AskText("Name of the component", "Spinner", "Create", n => Studio.NewScript(n))), new("New folder", "folder-plus", Do: () => Skin.AskText("Name of the folder", "Folder", "Create", n => { if (n != "") Directory.CreateDirectory(Assets.Full(At(n))); })),

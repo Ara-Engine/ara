@@ -26,6 +26,7 @@ struct AraInit {
     int audio;              // open the output device
     int validate;           // Vulkan validation layers
     const char* log;        // file for the renderer's own messages
+    int tool;               // the size is for a screen at 100 percent, and the window does not get much smaller
 };
 struct AraPad {
     int connected;
@@ -51,6 +52,7 @@ struct AraStats {
 };
 ARA int ara_init(const AraInit* init);          // 0 on success, otherwise see ara_error
 ARA const char* ara_error();
+ARA float ara_density();                        // pixels of the screen per point: 1.5 where Windows shows everything at 150 percent
 ARA void ara_shutdown();
 ARA const AraInput* ara_poll();
 ARA void ara_icon(const uint8_t* rgba,int side);
@@ -64,6 +66,7 @@ ARA void ara_surface_reload(int id);
 ARA int ara_cook();                                                        // compile every surface function for a shipped game. Returns how many failed
 ARA int ara_capture(const char* path);          // write the last frame as PNG, JPG or TGA
 ARA int ara_capture_buffer(const char* name,const char* path);
+ARA int ara_image_save(const char* path,const uint8_t* rgba,int width,int height); // the same for pixels of your own
 ARA int ara_flaws(int* x,int* y);  // undefined or endless pixels in the last picture before the lens effects, and where the first one is
 ARA const uint8_t* ara_pixels(int* width,int* height); // RGBA of the last frame, valid until the next call
 ARA void ara_window(int width,int height,int fullscreen,int vsync);
@@ -337,9 +340,10 @@ ARA void ara_wireframe(int on);
 ARA int ara_image_small(const char* path,int side,uint8_t* rgba,int* width,int* height); // square preview of an image file, any thread
 ARA void ara_ui(const AraQuad* quads,int count);  // adds to this frame, null starts over
 ARA void ara_canvas(uint32_t texture,vec4 clear,const AraQuad* quads,int count); // replace what is on a canvas, before the next picture
+ARA void ara_message(const char* title,const char* text); // a window of the system, for when there is no other left
 ARA uint32_t ara_font_load(const char* path);
 struct AraGlyph {float x,y,w,h,advance; vec4 uv; uint32_t texture;}; // offsets from the pen on the baseline
-ARA int ara_glyph(uint32_t font,float size,uint32_t codepoint,AraGlyph* out);
+ARA int ara_glyph(uint32_t font,float size,uint32_t codepoint,int phase,AraGlyph* out); // phase: quarters of a pixel right of a whole one
 ARA void ara_font_metrics(uint32_t font,float size,float* ascent,float* descent,float* line);
 ARA float ara_kerning(uint32_t font,float size,uint32_t left,uint32_t right);
 

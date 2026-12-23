@@ -82,7 +82,7 @@ public sealed class Pilot : Component
 [OwnerOnly]
 public sealed class Brain : Component
 {
-    float think, nerve; Vector3 way; readonly Rng rng = new((ulong)Random.Shared.NextInt64());
+    float think, nerve; Vector3 way; readonly Rng rng = new(Rng.Game.Next());
     public override void Tick()
     {
         var r = Get<Robot>()!; if (!r.Bot || r.Out || Match.Now.Phase != Phase.Fight) { if (r.Bot) r.Body.Wish = default; return; }

@@ -8,11 +8,11 @@ namespace ara {
 constexpr int page_size=1024;
 constexpr uint32_t glyph_bit=0x80000000u;
 
-struct Font {wi::vector<uint8_t> data; stbtt_fontinfo info{};};
+struct Font {wi::vector<uint8_t> data; stbtt_fontinfo info{}; int x_height=0;};
 struct Page {gpu::Texture texture; std::vector<uint8_t> pixels; int x=1,y=1,row=0; bool dirty=true;};
 static std::vector<std::unique_ptr<Font>> fonts;
 static std::vector<std::unique_ptr<Page>> pages;
-static std::map<std::tuple<uint32_t,int,uint32_t>,AraGlyph> glyphs;
+static std::map<std::tuple<uint32_t,int,uint32_t,int>,AraGlyph> glyphs;
 static std::vector<AraQuad> quads;
 static Shader vs,ps;
 static PipelineState pso,pso_canvas;
@@ -132,10 +132,12 @@ void draw_canvases(CommandList cmd) {
     canvases.clear();
 }
 
-static const AraGlyph* find_glyph(uint32_t font,float size,uint32_t code) {
+// Small letters are made to measure: once for every quarter of a pixel they can begin at, and with the tops of x, o and n
+// on a whole pixel. Then their edges are sharp, and equal letters look equal wherever they stand.
+static const AraGlyph* find_glyph(uint32_t font,float size,uint32_t code,int phase) {
     if (!font || font>fonts.size()) return nullptr;
     int px=std::clamp(int(size*4+.5f),16,1200); // quarter pixels
-    auto key=std::make_tuple(font,px,code);
+    auto key=std::make_tuple(font,px,code,phase);
     auto it=glyphs.find(key);
     if (it!=glyphs.end()) return &it->second;
     auto& f=*fonts[font-1];
@@ -144,9 +146,11 @@ static const AraGlyph* find_glyph(uint32_t font,float size,uint32_t code) {
     const Font* source=&f;
     if (!index && code>32) for (auto& other:fonts) if (int n=stbtt_FindGlyphIndex(&other->info,int(code))) {source=other.get();index=n;break;}
     float scale=stbtt_ScaleForMappingEmToPixels(&source->info,px*.25f);
+    float rise=scale,shift=phase*.25f;
+    if (px<=4*32 && source->x_height>0) {float x=source->x_height*scale;rise=scale*std::max(1.f,std::floor(x+.5f))/x;}
     int advance,bearing,x0,y0,x1,y1;
     stbtt_GetGlyphHMetrics(&source->info,index,&advance,&bearing);
-    stbtt_GetGlyphBitmapBox(&source->info,index,scale,scale,&x0,&y0,&x1,&y1);
+    stbtt_GetGlyphBitmapBoxSubpixel(&source->info,index,scale,rise,shift,0,&x0,&y0,&x1,&y1);
     AraGlyph g{};
     g.advance=advance*scale;
     int w=x1-x0,h=y1-y0;
@@ -158,7 +162,7 @@ static const AraGlyph* find_glyph(uint32_t font,float size,uint32_t code) {
             page=pages.back().get();
             page->pixels.assign(page_size*page_size,0);
         }
-        stbtt_MakeGlyphBitmap(&source->info,&page->pixels[size_t(page->y)*page_size+page->x],w,h,page_size,scale,scale,index);
+        stbtt_MakeGlyphBitmapSubpixel(&source->info,&page->pixels[size_t(page->y)*page_size+page->x],w,h,page_size,scale,rise,shift,0,index);
         g.x=float(x0);g.y=float(y0);g.w=float(w);g.h=float(h);
         g.uv={float(page->x)/page_size,float(page->y)/page_size,float(page->x+w)/page_size,float(page->y+h)/page_size};
         g.texture=glyph_bit|uint32_t(pages.size()-1);
@@ -184,12 +188,14 @@ ARA uint32_t ara_font_load(const char* path) {
         fail(std::string("Unreadable font: ")+path);
         return 0;
     }
+    int x0,y0,x1,y1;
+    if (stbtt_GetCodepointBox(&f->info,'x',&x0,&y0,&x1,&y1)) f->x_height=y1;
     fonts.push_back(std::move(f));
     return uint32_t(fonts.size());
 }
 
-ARA int ara_glyph(uint32_t font,float size,uint32_t code,AraGlyph* out) {
-    auto* g=find_glyph(font,size,code);
+ARA int ara_glyph(uint32_t font,float size,uint32_t code,int phase,AraGlyph* out) {
+    auto* g=find_glyph(font,size,code,phase);
     if (!g) {*out={};return 0;}
     *out=*g;
     return 1;

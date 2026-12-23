@@ -226,7 +226,7 @@ static class Gizmo
         {
             var s = Stage.Spot(node.ToWorld(line.Points[i])); if (s.Z < .05f) continue;
             var p = new Vector2(s.X, s.Y); bool here = active && !dragging && Ui.Over(Rect.Around(p, 20, 20)); if (here) over = i;
-            Ui.Circle(p, i == point ? 7 : 5.5f, i == point ? "#ffd27a" : here ? Color.White : Skin.Accent); Ui.Circle(p, 3, Skin.Ground);
+            Ui.Circle(p, i == point ? 7 : 5.5f, i == point ? "#ffd27a" : here ? Color.White : Skin.Warm); Ui.Circle(p, 3, Skin.Ground);
             Ui.Text(i.ToString(), p.X + 9, p.Y - 16, 11, Skin.Text);
         }
         void Commit(string what, List<Vector3> to) { History.Set(what, points, [History.Find(line)], to); line.Refresh(); }
@@ -265,7 +265,7 @@ static class Brush
     public static bool Panel(Rect r)
     {
         var b = new Rect(r.X + 10, r.Y + 52, 196, 128);
-        Ui.Shadow(b.Shift(0, 3), Color.Black.Fade(.3f), 14, 8); Ui.Glass(b, "#15181cd9", 8); Ui.Outline(b, "#ffffff17", 1, 8);
+        Skin.Glass(b);
         bool over = Ui.Over(b); var i = b.Shrink(8);
         var row = i.CutTop(26, 6);
         for (int m = 0; m < modes.Length; ++m) if (Skin.Tool(row.CutLeft(25, .8f), modes[m].icon, modes[m].name, mode == m)) mode = m;
@@ -278,7 +278,7 @@ static class Brush
         if (Input.Down(Key.LeftCtrl) && Input.Wheel.Y != 0) size = Math.Clamp(size * MathF.Pow(1.12f, Input.Wheel.Y), 1, 80);
         if (!land.Covers(hit.at.X, hit.at.Z)) return;
         var ring = new Vector3[49]; for (int i = 0; i < 49; ++i) { float a = i * MathF.Tau / 48; ring[i] = land.On(hit.at.X + MathF.Cos(a) * size, hit.at.Z + MathF.Sin(a) * size, .1f); }
-        Sketch.Path(ring, Skin.Accent, false, 2);
+        Sketch.Path(ring, Skin.Warm, false, 2);
         if (Input.Pressed(Key.Mouse1) && !Input.Down(Key.LeftAlt)) { working = true; was = land.Keep(); level = hit.at.Y; }
         if (!working) return;
         float k = strength * App.FrameStep;

@@ -1,0 +1,103 @@
+using System.Text;
+namespace Ara.Tool;
+
+static class Program
+{
+    const string Help = """
+        Ara
+
+          ara new NAME [--from EXAMPLE]     start a game in a new folder
+          ara edit [GAME]                   open it in the editor
+          ara run  [GAME]                   play it
+          ara shot [GAME] OUT.png           save a picture    --at 2, or --at 1,2.5,4 for several   --size 1920x1080
+                                            --at 1..3 is nine moments on one picture, --sheet puts several times on one too
+          ara film [GAME] OUT.mp4           save a film with sound    --at 0   --seconds 10   --fps 60   --size 1920x1080
+          ara test [GAME] [FILTER]          run its [Test] methods
+          ara pack [GAME]                   make a folder and a zip that run on any PC    --for linux|windows   --to FOLDER
+          ara find [WORDS]                  search free models: props, plants, rocks, furniture, people of every trade, animals
+          ara get [GAME] MODEL...           add some of them to a game    --detail 1k|2k|4k   (textures, 1k unless told otherwise)
+          ara show [GAME] MODEL [OUT.png]   a model from four sides, its size, parts, materials and movements. MODEL is a file or an engine figure such as knight
+          ara games                         list the examples
+          ara mcp                           the engine as tools for an AI agent: claude mcp add ara -- ara mcp
+          ara engine [get [VERSION|FILE]]   the engines on this computer, and more of them
+          ara upgrade [GAME]                move a game to this engine
+          ara setup                         get what is missing on this computer
+
+        GAME is a folder with a .csproj, the name of an example, or nothing for the current folder. Anything after it goes to the game.
+          --input "W@0-3,Space@1.2,Mouse=4:0@1-2"   scripted input: keys, buttons and mouse with the seconds they are held
+          --input "Click=Play@1"            the button with that name
+          --input "At=960:540@1-1.5,Mouse1@1.6,Wheel=-1@2,Type=Ada@3"   the pointer, on a screen 1080 units high
+          --eye 0,+20,-40,25,0,60           look from x,y,z with pitch,yaw,fov instead of the game's camera; +20 is above the ground there
+          --look Robot                      a picture of one thing: a node, a component or x,y,z. With --eye x,y,z from there
+          --bare                            without the interface
+          --do Night.Dawn                   call a static method of the game first, one that brings it to the moment you want to see
+          --set Weather.Rain=1 --set Picture.Exposure=1.4 --set Robot.Speed=4   --scene Assets/Level.scene
+          --quality low|medium|high|ultra   (a window chooses by itself, pictures and films use high)
+          --stats                           times per pass      --flaws   pixels that are not a number, and black holes
+          --buffer ao|gi|shadow|reflections|velocity|depth|hdr   one part of the picture alone
+          --saves                           pictures and tests start without saved progress and settings; this uses the player's own
+          --fullscreen  --no-vsync  --no-audio  --validate
+        An option nobody knows is an error. Words for the game itself have no dashes, or come after a lone --.
+        """;
+
+    static int Main(string[] args)
+    {
+        Console.OutputEncoding = new UTF8Encoding(false);
+        if (args.Length == 0 || args[0] is "help" or "-h" or "--help") { Console.WriteLine(Help); return 0; }
+        var rest = args[1..].ToList(); Dotnet.Beside = Engine.Root;
+        try
+        {
+            if (Engine.Root == "" && args[0] is not ("engine" or "setup")) return Shell.Run(Book.Installs.FirstOrDefault()?.Tool ?? throw new Stop("There is no engine on this computer yet. Run: ara setup"), args);
+            // A game that belongs to another engine is that engine's work.
+            if (args[0] is "edit" or "run" or "shot" or "film" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return Shell.Run(other, args);
+            switch (args[0])
+            {
+                case "new": Game.New(rest); break;
+                case "edit": return Game.Take(rest).Remember().Play(["--edit", .. rest]);
+                case "run": return Game.Take(rest).Play(rest);
+                case "test": return Game.Take(rest).Play(["--test", .. rest]);
+                case "shot": return Picture(rest, "--shot", ".png", ".jpg");
+                case "film": return Picture(rest, "--film", ".mp4", ".webm");
+                case "pack": Pack.Run(rest); break;
+                case "find": Models.Find(rest); break;
+                case "get": Models.Get(rest); break;
+                case "show": return Shown(rest);
+                case "games": foreach (var e in Game.Examples) Console.WriteLine($"  {e.Name,-12}{e.About}"); break;
+                case "mcp": return new Mcp().Serve();
+                case "engine": Engine.Command(rest); break;
+                case "upgrade": Game.Take(rest).Upgrade(); break;
+                case "setup": return Engine.Setup();
+                case "version" or "--version": Console.WriteLine(Engine.Version); break;
+                default: throw new Stop($"No command {args[0]}. See: ara help");
+            }
+            return 0;
+        }
+        catch (Stop e) { Console.Error.WriteLine(e.Message); return 1; }
+        catch (HttpRequestException e) { Console.Error.WriteLine($"No answer from the network: {e.Message}"); return 1; }
+    }
+
+    static int Shown(List<string> args)
+    {
+        var file = args.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (file != null) args.Remove(file); file = Path.GetFullPath(file ?? Path.Combine(Path.GetTempPath(), "ara-model.png"));
+        var (code, text) = Models.Show(args, file); Console.WriteLine(Mcp.Clean(text)); if (code == 0) Console.WriteLine($"Picture: {file}");
+        return code;
+    }
+    /// <summary>shot and film take the output file by its ending, wherever it stands.</summary>
+    static int Picture(List<string> args, string option, params string[] ends)
+    {
+        var file = args.Find(a => ends.Any(e => a.EndsWith(e, StringComparison.OrdinalIgnoreCase))) ?? throw new Stop($"Say where to save it, for example out{ends[0]}");
+        args.Remove(file);
+        var full = Path.GetFullPath(file);
+        return Game.Take(args).Play([option, full, .. args]);
+    }
+
+    /// <summary>Take "--name value" out of the arguments.</summary>
+    public static string? Option(this List<string> args, string name)
+    {
+        int i = args.IndexOf(name);
+        if (i < 0) return null;
+        if (i + 1 >= args.Count) throw new Stop($"{name} needs a value");
+        var value = args[i + 1]; args.RemoveRange(i, 2);
+        return value;
+    }
+}

@@ -149,7 +149,7 @@ public sealed class Gulls : Component
             n.Position = at; n.Rotation = Maths.Look(way.Unit(Vector3.UnitZ)) * Maths.Angles(0, 0, -MathF.Sign(speed) * 24);
         }
         if (Time.Now < cry || Game.Sky is { Day: < .4f }) return;
-        cry = Time.Now + Random.Shared.NextSingle() * 7 + 2; var b = birds[Random.Shared.Next(birds.Count)]; float pitch = Random.Shared.NextSingle() * .2f + .9f;
+        cry = Time.Now + Rng.Game.Value * 7 + 2; var b = birds[Rng.Game.Range(0, birds.Count)]; float pitch = Rng.Game.Value * .2f + .9f;
         Sound.Pick("engine/sounds/gull")?.Play(b.node.Position, .7f, pitch, 260, Bus.Ambience, 12);
     }
 }

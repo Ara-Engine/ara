@@ -81,16 +81,24 @@ public static unsafe class App
 
     internal sealed class Options
     {
-        public bool Flaws, Saves; public string? Shot, Film, Scene, Buffer, Resume, Cook; public float At = 1; public float Seconds = 10; public int Fps = 60;
+        public bool Flaws, Saves, Remote, Bare; public string? Shot, Film, Scene, Model, Buffer, Resume, Cook; public float At = 1; public float Seconds = 10; public int Fps = 60;
         public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
-        public float[]? Eye; public bool EyeAbove;
-        public readonly List<string> Overrides = [];
+        public string? Eye, Look; public bool Sheet;
+        public readonly List<string> Overrides = [], Do = [];
     }
 
     [ThreadStatic] static bool mainThread;
     internal static bool OnMainThread => mainThread;
+
+    /// <summary>For a program that is only interface, such as a tool or a launcher. Call it before Run with the size of the window. No world is drawn, one unit of Ui is one pixel
+    /// on a screen at 100 percent, and while nobody does anything it draws nothing and costs nothing. Call Wake while something moves by itself.</summary>
+    public static void Tool(int width, int height) => tool = (width, height);
+    internal static (int width, int height)? tool;
+    /// <summary>In a Tool: go on drawing for a while.</summary>
+    public static void Wake(float seconds = .5f) => awake = Math.Max(awake, watch.Elapsed.TotalSeconds + seconds);
+    static double awake = 2; static readonly Stopwatch watch = Stopwatch.StartNew();
 
     /// <summary>Run a game. Returns the exit code, so end Main with "return App.Run(...)".</summary>
     public static int Run(string[] args, string title, Action start)
@@ -108,15 +116,19 @@ public static unsafe class App
             if (options.Test) return RunTests();
             if (options.Cook != null) return Shaders.Cook(options.Cook);
             Begin();
-            int result = Headless ? Offline() : Live();
+            int result = options.Remote ? Remote.Run() : Headless ? Offline() : Live();
             return Failures > 0 && Headless ? 1 : result;
         }
-        catch (Exception e) { Log.Error(e); return 1; }
+        catch (Unknown e) { Log.Error(e.Message); return 2; }
+        catch (Exception e) { Log.Error(e); Tell($"{Title} has to close", $"{e.GetType().Name}: {e.Message}"); return 1; }
         finally { Net.Leave(); World.Clear(); Native.ara_shutdown(); if (DataRoot != home) try { Directory.Delete(DataRoot, true); } catch (IOException) { } }
     }
+    /// <summary>Somebody asked for something by a name that nothing has.</summary>
+    internal sealed class Unknown(string text) : ArgumentException(text);
     /// <summary>End the program after this frame. In the editor it only ends play.</summary>
     public static void Quit() { if (Editing && World.Playing) Editor.Studio.Stop(); else quit = true; }
     internal static void Exit() => quit = true;
+    internal static bool Ending => quit;
     /// <summary>Begin again after this frame: everything is removed and the start of the program runs once more. Values in your own static fields stay.</summary>
     public static void Restart() => again = true;
     static bool again;
@@ -135,7 +147,7 @@ public static unsafe class App
     static bool Moving => World.Playing && !Paused;
 
     /// <summary>What the command line takes besides words for the game. Those have no dashes in front, or come after a lone "--".</summary>
-    const string Known = "--shot --film --test --at --eye --buffer --seconds --fps --size --input --scene --set --quality --stats --flaws --saves --edit --resume --fullscreen --no-vsync --no-audio --validate --cook";
+    const string Known = "--shot --film --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --model --set --quality --stats --flaws --bare --saves --edit --resume --fullscreen --no-vsync --no-audio --validate --cook --remote";
     static bool Parse(string[] args)
     {
         if (Array.IndexOf(args, "--") is >= 0 and var end) { Arguments.AddRange(args[(end + 1)..]); args = args[..end]; }
@@ -150,9 +162,16 @@ public static unsafe class App
                 switch (args[i])
                 {
                     case "--flaws": o.Flaws = true; break;
+                    case "--bare": o.Bare = true; break;
                     case "--shot": o.Shot = Value(); Headless = true; break;
-                    case "--at": foreach (var t in Value().Split(',')) o.Shots.Add(float.Parse(t, CultureInfo.InvariantCulture)); break;
-                    case "--eye": var words = Value().Split(','); var e = words.Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray(); if (e.Length < 5) throw new FormatException("needs x,y,z,pitch,yaw or x,y,z,pitch,yaw,fov"); o.Eye = e; o.EyeAbove = words[1].StartsWith('+'); break;
+                    case "--at":
+                        foreach (var t in Value().Split(','))
+                            if (t.Split("..") is { Length: 2 } ends) { float from = float.Parse(ends[0], CultureInfo.InvariantCulture), to = float.Parse(ends[1], CultureInfo.InvariantCulture); for (int k = 0; k < 9; ++k) o.Shots.Add(from + (to - from) * k / 8); o.Sheet = true; }
+                            else o.Shots.Add(float.Parse(t, CultureInfo.InvariantCulture));
+                        break;
+                    case "--eye": o.Eye = Value(); break;
+                    case "--look": o.Look = Value(); break;
+                    case "--sheet": o.Sheet = true; break;
                     case "--buffer": o.Buffer = Value(); break;
                     case "--film": o.Film = Value(); Headless = true; break;
                     case "--seconds": o.Seconds = Number(); break;
@@ -160,9 +179,12 @@ public static unsafe class App
                     case "--size": var s = Value().Split('x'); o.Width = int.Parse(s[0]); o.Height = int.Parse(s[1]); break;
                     case "--input": o.Input = Value(); break;
                     case "--scene": o.Scene = Value(); break;
+                    case "--do": o.Do.AddRange(Value().Split(',')); break;
+                    case "--model": o.Model = Value(); break;
                     case "--set": o.Overrides.AddRange(Value().Split(',')); break;
                     case "--test": o.Test = Headless = true; if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Filter = Value(); break;
                     case "--cook": o.Cook = Value(); Headless = true; break;
+                    case "--remote": o.Remote = Headless = true; break;
                     case "--edit": o.Edit = true; break;
                     case "--resume": o.Edit = true; o.Resume = Value(); break;
                     case "--fullscreen": o.Fullscreen = true; break;
@@ -222,28 +244,34 @@ public static unsafe class App
         else if (!export)
         {
             var link = Path.Combine(AppContext.BaseDirectory, "libdxcompiler.so");
-            if (!File.Exists(link)) { File.Delete(link); File.CreateSymbolicLink(link, Path.Combine(EngineRoot, "libdxcompiler.so")); }
+            if (!File.Exists(link)) try { File.Delete(link); File.CreateSymbolicLink(link, Path.Combine(EngineRoot, "libdxcompiler.so")); } catch (IOException) when (File.Exists(link)) { } // two copies of the game started together
         }
         NativeLibrary.SetDllImportResolver(typeof(App).Assembly, (name, _, _) => name == "ara"
             ? NativeLibrary.Load(Path.Combine(EngineRoot, OperatingSystem.IsWindows() ? "ara.dll" : "libara.so")) : 0);
     }
 
+    /// <summary>Players have no terminal that says why a game is gone. A window of the system does.</summary>
+    static void Tell(string title, string text) { if (!Headless && (Shipped || tool != null)) Native.ara_message(title, $"{text}\n\nMore about it: {Path.Combine(DataRoot, "log.txt")}"); }
+
     static bool Open()
     {
         string shaders = Shaders.Prepare(EngineRoot, Root);
         int w = options.Width > 0 ? options.Width : Headless ? 1280 : 1600, h = options.Height > 0 ? options.Height : Headless ? 720 : 900;
-        if (options.Test && options.Width == 0) (w, h) = (320, 180);
+        if (options.Test && options.Width == 0) (w, h) = (320, 180); else if (tool is { } t && options.Width == 0) (w, h) = t;
         nint title = Marshal.StringToCoTaskMemUTF8(Title), path = Marshal.StringToCoTaskMemUTF8(shaders), log = Marshal.StringToCoTaskMemUTF8(Path.Combine(Headless && !Shipped ? KeptFolder(Path.Combine(Root, ".ara")) : KeptFolder(home), "renderer.txt"));
         var init = new AraInit
         {
             title = (byte*)title, shaders = (byte*)path, log = (byte*)log, width = w, height = h, window = Headless ? 0 : 1, fullscreen = options.Fullscreen ? 1 : 0,
-            vsync = options.NoVsync ? 0 : 1, audio = Headless || options.NoAudio ? 0 : 1, validate = options.Validate ? 1 : 0
+            vsync = options.NoVsync ? 0 : 1, audio = Headless || options.NoAudio ? 0 : 1, validate = options.Validate ? 1 : 0, tool = tool != null ? 1 : 0
         };
         int result = Native.ara_init(&init);
         Marshal.FreeCoTaskMem(title); Marshal.FreeCoTaskMem(path); Marshal.FreeCoTaskMem(log);
         DrainLog();
         if (result == 0) { Shaders.Register(); Keep(); if (!options.Test) { Model.Ahead(); if (!options.Edit) Late.Ahead(); } }
-        if (result != 0) { Log.Error($"Cannot start: {Marshal.PtrToStringUTF8((nint)Native.ara_error())}"); return false; }
+        if (result != 0)
+        {
+            var why = Marshal.PtrToStringUTF8((nint)Native.ara_error()); Log.Error($"Cannot start: {why}"); Tell($"{Title} cannot start", $"{why}\n\nIt needs a graphics card with Vulkan 1.3 and its newest driver."); return false;
+        }
         var input = Native.ara_poll();
         (Width, Height) = (input->width, input->height);
         if (!Headless && Path.Combine(Root, "icon.png") is var icon && File.Exists(icon))
@@ -263,10 +291,12 @@ public static unsafe class App
         main = Environment.CurrentManagedThreadId; starting = true; Loading();
         if (options.Edit) { Editing = true; World.Playing = false; if (options.Resume != null) Editor.Studio.Resume(options.Resume); else Editor.Studio.Open(options.Scene); }
         else if (options.Scene != null) World.Load(options.Scene);
+        else if (options.Model != null) Exhibit.Set(options.Model);
         else using (new Timed("your code")) start!();
+        foreach (var name in options.Do) Do(name);
         foreach (var text in options.Overrides) Override(text);
         World.StartPending(); // land is there now, so a camera can stand on it
-        if (options.Eye is { } e) World.Spawn("Capture", new(e[0], e[1] + (options.EyeAbove ? Terrain.Main?.Height(e[0], e[2]) ?? 0 : 0), e[2]), Maths.Angles(e[3], e[4])).Add<Camera>(c => { c.Priority = int.MaxValue; c.Fov = e.Length > 5 ? e[5] : 57; });
+        if (options.Eye != null || options.Look != null) try { Lens.Set(options.Eye, options.Look); } catch (FormatException e) { Log.Error(e.Message); Environment.Exit(2); }
         World.StartPending(); World.ApplyTouched();
         World.RunFrame(0, 1);
         using (new Timed("what play needs")) Late.Fetch();
@@ -275,6 +305,7 @@ public static unsafe class App
         Model.Remember(); Native.ara_kept_save();
         Log.Info($"Ready after {started.Elapsed.TotalSeconds:0.0} s" + string.Concat(times.Where(t => t.Value > .1).OrderByDescending(t => t.Value).Take(6).Select(t => $", {t.Key} {t.Value:0.0}")));
         GC.Collect(2, GCCollectionMode.Aggressive, true, true); Native.ara_tidy(); // what loading needed and the game does not
+        if (!Headless && !Editing) Rng.Game = new((ulong)Random.Shared.NextInt64()); // the same world for everybody, but not the same game every time
         starting = false; accumulator = 0; // loading is not part of the first frame's time
     }
     /// <summary>
@@ -283,6 +314,7 @@ public static unsafe class App
     /// </summary>
     static void FinishShaders()
     {
+        if (tool != null) return;
         var clock = Stopwatch.StartNew();
         for (int round = 0, waiting = 0; round < 8 && !quit; ++round)
         {
@@ -344,17 +376,35 @@ public static unsafe class App
     static readonly Stopwatch curtain = new(), started = Stopwatch.StartNew(); static string told = ""; internal static bool starting; static int main;
     /// <summary>What the game does when it starts.</summary>
     internal static void StartGame() => start!();
-    /// <summary>"Weather.Rain=1" or "Picture.Bloom=0", for trying things without changing code.</summary>
+    /// <summary>--do Night.Dawn: call a static method of the game, which brings it to a moment that would take long to play to.</summary>
+    internal static void Do(string name)
+    {
+        var all = game.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            .Where(m => m.GetParameters().Length == 0 && !m.IsGenericMethod && m.ReturnType == typeof(void) && !m.Name.Contains('<')).ToList();
+        static string Full(MethodInfo m) => $"{m.DeclaringType!.Name}.{m.Name}";
+        var m = all.Find(m => Full(m).Equals(name, StringComparison.OrdinalIgnoreCase)) ?? all.Find(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new Unknown($"There is no static void {name}(). {(all.Count > 0 ? $"There are: {string.Join(", ", all.Select(Full).Take(40))}" : "Write one that brings the game to the moment you want to see")}");
+        World.StartPending(); // what the game made has to stand before anybody can change it
+        try { m.Invoke(null, null); } catch (TargetInvocationException e) when (e.InnerException != null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerException); }
+        World.StartPending(); World.ApplyTouched();
+    }
+    /// <summary>--set Weather.Rain=1, Picture.Exposure=1.4, or a value of every component of a kind: Robot.Speed=4.</summary>
     static void Override(string text)
     {
-        var parts = text.Split('=', 2);
-        var name = parts[0].Split('.', 2);
-        object target = name[0].Equals("weather", StringComparison.OrdinalIgnoreCase) ? World.Weather : World.Picture;
-        var p = Property.Of(target.GetType()).FirstOrDefault(p => p.Name.Equals(name[^1], StringComparison.OrdinalIgnoreCase));
-        if (p == null || parts.Length < 2) { Log.Error($"--set {text}: use Weather.Name=value or Picture.Name=value"); return; }
-        var v = parts[1];
-        p.Set(target, p.Type == typeof(float) ? float.Parse(v) : p.Type == typeof(int) ? int.Parse(v) : p.Type == typeof(bool) ? v is "1" or "true" : p.Type.IsEnum ? Enum.Parse(p.Type, v, true)
-            : p.Type == typeof(Color) ? Color.Parse(v) : p.Type == typeof(Vector3) ? new Vector3([.. v.Split(':').Select(float.Parse)]) : throw new ArgumentException($"{name[^1]} cannot be set from the command line"));
+        var parts = text.Split('=', 2); int dot = parts[0].LastIndexOf('.'); string whose = dot > 0 ? parts[0][..dot] : "", field = parts[0][(dot + 1)..];
+        object[] targets = whose.ToLowerInvariant() switch { "weather" => [World.Weather], "picture" => [World.Picture], _ => [.. World.Everything().SelectMany(n => n.Components).Where(c => c.GetType().Name.Equals(whose, StringComparison.OrdinalIgnoreCase))] };
+        if (parts.Length < 2 || dot <= 0) { Log.Error($"--set {text}: write Weather.Rain=1, Picture.Exposure=1.4, or a component and its value: Robot.Speed=4"); return; }
+        if (targets.Length == 0) { Log.Error($"--set {text}: nothing in this world has a {whose}"); return; }
+        var known = Property.Of(targets[0].GetType()); var p = known.FirstOrDefault(p => p.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
+        if (p == null) { Log.Error($"--set {text}: {whose} has no {field}. It has {string.Join(", ", known.Select(k => k.Name))}"); return; }
+        try
+        {
+            var v = parts[1]; float F(string t) => float.Parse(t, CultureInfo.InvariantCulture);
+            object value = p.Type == typeof(float) ? F(v) : p.Type == typeof(int) ? int.Parse(v) : p.Type == typeof(bool) ? v is "1" or "true" : p.Type == typeof(string) ? v : p.Type.IsEnum ? Enum.Parse(p.Type, v, true)
+                : p.Type == typeof(Color) ? Color.Parse(v) : p.Type == typeof(Vector3) ? new Vector3([.. v.Split(':').Select(F)]) : throw new ArgumentException($"{field} cannot be set from the command line");
+            foreach (var t in targets) p.Set(t, value);
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException) { Log.Error($"--set {text}: {e.Message}"); }
     }
 
     /// <summary>Running from a folder made by "ara pack".</summary>
@@ -368,6 +418,11 @@ public static unsafe class App
         {
             var line = raw.Replace(Path.Combine(Root, ".ara", "shaders", "shaders", "game"), Path.Combine(Root, "Shaders"));
             if (line.Contains("shader compile FAILED") || Shipped && line.Contains("dxcompiler")) continue;
+            if (line.Contains("DEVICE_LOST")) // nothing can be drawn any more, and a black picture would only mislead
+            {
+                const string why = "The graphics card stopped answering. Too many programs may use it at once, or one frame took it several seconds.";
+                Log.Error(why); Console.Out.Flush(); Tell($"{Title} has to close", why); Environment.Exit(3);
+            }
             if (line.Contains("error", StringComparison.OrdinalIgnoreCase)) Log.Error(line);
             else if (line.Contains("[Warning]")) Log.Warn(line);
         }
@@ -413,14 +468,14 @@ public static unsafe class App
         if (Editing) Editor.Studio.Update();
         if (!draw) { Unseen(dt); return; }
         dt += undrawn;
-        World.Present(dt); // places the camera, so that labels and handles drawn next sit exactly on their objects
+        if (tool == null) World.Present(dt); // places the camera, so that labels and handles drawn next sit exactly on their objects
         Ui.Begin(Width, Height);
-        World.RunDraw();
+        if (!options.Bare) World.RunDraw();
         if (Editing) Editor.Studio.Frame(); else if (ShowStats) Hud.Stats();
         Ui.End();
         Ui.Flush();
-        World.Sync(); long ready = Stopwatch.GetTimestamp();
-        Native.ara_render(dt); spent = (ticks, Stopwatch.GetElapsedTime(began, ticked).TotalMilliseconds, Stopwatch.GetElapsedTime(ticked, ready).TotalMilliseconds, Stopwatch.GetElapsedTime(ready).TotalMilliseconds);
+        if (tool == null) World.Sync(); long ready = Stopwatch.GetTimestamp();
+        if (tool == null) Native.ara_render(dt); else Native.ara_render_ui(); spent = (ticks, Stopwatch.GetElapsedTime(began, ticked).TotalMilliseconds, Stopwatch.GetElapsedTime(ticked, ready).TotalMilliseconds, Stopwatch.GetElapsedTime(ready).TotalMilliseconds);
         // A capture must never miss something whose shader is still being made.
         while (Headless && Native.ara_pending() > 0) { while (Native.ara_pending() > 0) Thread.Sleep(1); World.Hold(0); }
         Input.EndFrame();
@@ -432,7 +487,7 @@ public static unsafe class App
     static int Live()
     {
         var clock = Stopwatch.StartNew();
-        double last = 0, report = 0, longest = 0;
+        double last = 0, report = 0, longest = 0, drawn = 0;
         int frames = 0, swept = 0;
         while (!quit)
         {
@@ -440,9 +495,15 @@ public static unsafe class App
             float dt = (float)Math.Clamp(now - last, 1e-4, .25);
             last = now;
             Poll(dt);
+            if (tool != null)
+            {
+                if (Input.Stirred) Wake();
+                if (watch.Elapsed.TotalSeconds > awake && now - drawn < 1) { last = now; Input.EndFrame(); Thread.Sleep(10); continue; }
+                drawn = now;
+            }
             if (!Editing && !Shipped && Input.Pressed(Key.F3)) ShowStats = !ShowStats;
             Step(dt, 6);
-            FrameTime = Maths.Lerp(FrameTime, dt, .05f); if (!Editing && Input.Focused && clock.Elapsed.TotalSeconds > 3 && !options.Quality.HasValue) Settings.Judge();
+            FrameTime = Maths.Lerp(FrameTime, dt, .05f); if (!Editing && tool == null && Input.Focused && clock.Elapsed.TotalSeconds > 3 && !options.Quality.HasValue) Settings.Judge();
             ++frames;
             if (options.Stats)
             {
@@ -483,27 +544,21 @@ public static unsafe class App
     static int Offline()
     {
         float dt = options.Film != null ? 1f / options.Fps : Time.Step;
-        if (options.Film != null) return Film(dt);
+        if (options.Film != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Film(dt); }
+        if (options.Model != null) return Exhibit.Save(options.Shot!) ? 0 : 1;
         if (options.Shots.Count == 0) options.Shots.Add(options.At);
         options.Shots.Sort();
-        int saved = 0;
+        int saved = 0; Sheet? sheet = null;
         for (int i = 0; i < options.Shots.Count && !quit; ++i)
         {
-            // Far from the wanted moment only a few frames are drawn: enough for things that build up, like snow tracks and probes.
-            for (int n = 0; Script < options.Shots[i] - 1e-4 && !quit; ++n)
-            {
-                bool skip = !Editing && Script > 1 && Script < options.Shots[i] - 2 && n % 12 != 0;
-                Net.Pace(dt); Poll(dt); Step(dt, 4, !skip);
-                if (options.Flaws && !skip && Flaws(out var spot) is > 0 and var some) { Log.Warn($"{some} undefined pixels at {Time.Now:0.00} s, the first at {spot.X:0}, {spot.Y:0}"); }
-                undrawn = skip ? undrawn + dt : 0;
-            }
+            Until(options.Shots[i]);
             // Temporal effects settle on the still moment before it is saved.
             int settle = 0;
             if (Script < .5) for (; settle < 24; ++settle) { Poll(0); World.Hold(dt); }
             var path = options.Shots.Count == 1 ? options.Shot! : Path.ChangeExtension(options.Shot!, null) + $"-{i + 1:00}" + Path.GetExtension(options.Shot!);
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-            if (Native.ara_capture(path) == 0) { Log.Error($"Cannot write {path}"); return 1; }
-            if (Flaws(out var where) is > 0 and var bad) Log.Warn($"{bad} undefined pixels in the picture, the first at {where.X:0}, {where.Y:0}");
+            if (Lens.Problem is { } lost) { Log.Error(lost); return 1; }
+            if (options.Sheet && options.Shots.Count > 1) { sheet ??= new(options.Shots.Count); sheet.Add(); ++saved; if (i == options.Shots.Count - 1) { if (!sheet.Save(options.Shot!)) return 1; Log.Info($"Saved {options.Shot}, row by row: {string.Join(", ", options.Shots.Select(t => $"{t:0.##}"))} s"); } continue; }
+            if (!Save(path)) return 1;
             if (options.Buffer != null) Native.ara_capture_buffer(options.Buffer, Path.ChangeExtension(path, null) + "-" + options.Buffer + ".png");
             Log.Info($"Saved {path} at {Time.Now:0.00} s");
             if (options.Stats) { var s = Stats; Log.Info($"{Adapter}: cpu {s.Cpu:0.00} ms, gpu {s.Gpu:0.00} ms, {s.Objects} objects, {s.Lights} lights, {s.Memory >> 20} MB"); }
@@ -518,8 +573,34 @@ public static unsafe class App
         return saved > 0 ? 0 : 1;
     }
 
+    /// <summary>Go on to a moment. Far from it only a few frames are drawn: enough for things that build up, like snow tracks and probes.</summary>
+    internal static void Until(double moment)
+    {
+        float dt = Time.Step;
+        for (int n = 0; Script < moment - 1e-4 && !quit; ++n)
+        {
+            bool skip = !Editing && Script > .5 && Script < moment - 1 && n % 10 != 0;
+            Net.Pace(dt); Poll(dt); Step(dt, 4, !skip);
+            if (options.Flaws && !skip && Flaws(out var spot) is > 0 and var some) { Log.Warn($"{some} undefined pixels at {Time.Now:0.00} s, the first at {spot.X:0}, {spot.Y:0}"); }
+            undrawn = skip ? undrawn + dt : 0;
+        }
+    }
+    /// <summary>Write the last frame to a file.</summary>
+    internal static bool Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        if (Native.ara_capture(path) == 0) { Log.Error($"Cannot write {path}"); return false; }
+        Seen(path);
+        if (Flaws(out var where) is > 0 and var bad) Log.Warn($"{bad} undefined pixels in the picture, the first at {where.X:0}, {where.Y:0}");
+        return true;
+    }
+
+    /// <summary>The Hub shows the newest picture of a game while an agent works on it.</summary>
+    internal static void Seen(string path) { if (!Shipped) try { File.Copy(path, Path.Combine(Root, ".ara", "seen"), true); } catch (IOException) { } }
+
     static int Film(float dt)
     {
+        if (Lens.Problem is { } lost) { Log.Error(lost); return 1; }
         var path = Path.GetFullPath(options.Film!);
         var sound = Path.ChangeExtension(path, ".wav");
         int frames = (int)MathF.Round(options.Seconds * options.Fps), rate = 48000;

@@ -17,6 +17,7 @@ namespace Ara;
     public int audio;
     public int validate;
     public byte* log;
+    public int tool;
 }
 
 [StructLayout(LayoutKind.Sequential)] internal unsafe struct AraPad
@@ -578,6 +579,7 @@ internal static unsafe partial class Native
     const string Library = "ara";
     [DllImport(Library)] public static extern int ara_init(AraInit* init);
     [DllImport(Library)] public static extern byte* ara_error();
+    [DllImport(Library)] public static extern float ara_density();
     [DllImport(Library)] public static extern void ara_shutdown();
     [DllImport(Library)] public static extern AraInput* ara_poll();
     [DllImport(Library)] public static extern void ara_icon(byte* rgba, int side);
@@ -591,6 +593,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern int ara_cook();
     [DllImport(Library)] public static extern int ara_capture([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
     [DllImport(Library)] public static extern int ara_capture_buffer([MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+    [DllImport(Library)] public static extern int ara_image_save([MarshalAs(UnmanagedType.LPUTF8Str)] string path, byte* rgba, int width, int height);
     [DllImport(Library)] public static extern int ara_flaws(int* x, int* y);
     [DllImport(Library)] public static extern byte* ara_pixels(int* width, int* height);
     [DllImport(Library)] public static extern void ara_window(int width, int height, int fullscreen, int vsync);
@@ -677,8 +680,9 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern int ara_image_small([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int side, byte* rgba, int* width, int* height);
     [DllImport(Library)] public static extern void ara_ui(AraQuad* quads, int count);
     [DllImport(Library)] public static extern void ara_canvas(uint texture, Vector4 clear, AraQuad* quads, int count);
+    [DllImport(Library)] public static extern void ara_message([MarshalAs(UnmanagedType.LPUTF8Str)] string title, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
     [DllImport(Library)] public static extern uint ara_font_load([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
-    [DllImport(Library)] public static extern int ara_glyph(uint font, float size, uint codepoint, AraGlyph* @out);
+    [DllImport(Library)] public static extern int ara_glyph(uint font, float size, uint codepoint, int phase, AraGlyph* @out);
     [DllImport(Library)] public static extern void ara_font_metrics(uint font, float size, float* ascent, float* descent, float* line);
     [DllImport(Library)] public static extern float ara_kerning(uint font, float size, uint left, uint right);
     [DllImport(Library)] public static extern int ara_model_parse([MarshalAs(UnmanagedType.LPUTF8Str)] string path, float scale, uint flags);
