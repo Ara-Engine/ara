@@ -339,9 +339,11 @@ public sealed unsafe class Mesh
     /// <summary>The triangles that wear a material, as numbers into what Read gives: to find a car's lamps, or the glass of a monitor to draw on.</summary>
     public uint[] TrianglesOf(Material material)
     {
-        int n = 0; Native.ara_mesh_parts(Id, &n, null); var list = new AraMeshPart[n]; fixed (AraMeshPart* p = list) Native.ara_mesh_parts(Id, &n, p);
-        var index = Read().indices; return [.. list.Where(p => p.material == material.Id).SelectMany(p => index[(int)p.first..(int)(p.first + p.count)])];
+        var index = Read().indices; return [.. Worn().Where(p => p.material == material.Id).SelectMany(p => index[(int)p.first..(int)(p.first + p.count)])];
     }
+    AraMeshPart[] Worn() { int n = 0; Native.ara_mesh_parts(Id, &n, null); var list = new AraMeshPart[n]; fixed (AraMeshPart* p = list) Native.ara_mesh_parts(Id, &n, p); return list; }
+    /// <summary>What it wears, a material for each part.</summary>
+    public IReadOnlyList<Material> Materials => [.. Worn().Select(p => Material.Of(p.material)).OfType<Material>().Distinct()];
     /// <summary>Copy the triangles back, for collision, fracture or editing.</summary>
     public (Vector3[] positions, Vector3[] normals, Vector2[] uvs, uint[] indices) Read()
     {

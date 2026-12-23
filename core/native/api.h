@@ -387,6 +387,12 @@ struct AraQuad {
 };
 ARA void ara_highlight(const uint64_t* objects,int count); // objects that a quad of kind 6 outlines, until the next call
 ARA void ara_keep_light(int on); // the picture as light from now on, for ara_capture_buffer("hdr")
+// ---- one picture taken apart, for the frame debugger. See frame.cpp
+ARA void ara_frame_take(int pictures);          // the next ara_render is, only timed, or with copies of what its passes wrote
+ARA const char* ara_frame_text();               // a line for each pass: number, the one it belongs to, list, 1 beside the others, ms, draws, dispatches, how many of them the card counts itself, triangles, pixels, name, shaders, what it wrote as number|name|width|height|format|kept
+ARA int ara_frame_value(int target,vec2 at,vec4* value); // what stands at a place from 0,0 to 1,1 in something that was written, as it is
+ARA int ara_frame_picture(int target,int wide,int high,vec4* out);
+ARA void ara_frame_drop();                      // gives the memory back
 ARA void ara_look(int what); // 0 the picture, or of all surfaces only: 1 colours, 2 normals, 3 roughness, 4 metal, 5 light
 ARA void ara_wireframe(int on);
 ARA void ara_grade(const uint32_t* cube,int side); // what becomes of each colour at the end, 10 bits each, red moves fastest. Null for as it is

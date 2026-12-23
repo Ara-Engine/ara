@@ -65,6 +65,7 @@ Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with
 | hear | `hear`: a picture of the sound, how loud each group is, what was played when and how far away |
 | find mistakes | `check`: things in the air, in the ground or twice in one place, surfaces that flicker, missing files, texts that are cut or lie on each other, with a picture of each |
 | know what the player saw | `--replay last`: every game keeps what the player did and plays it again to the tick. "It broke just now" is enough of a report |
+| find out why | `frame`: one picture pass by pass with times and pictures, or one pixel: what is there, which lamps reach it, and what each pass did to it |
 | find models and surfaces | `models`: 670 free models and 870 scanned surfaces by words, with their pictures, and people and animals that already move. `surface` grows a new one from a single photo |
 
 ![ara check shows each mistake it found](docs/pictures/check.jpg)
@@ -89,7 +90,7 @@ Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with
 
 ![The film panel of the editor](docs/pictures/editor.jpg)
 
-Everything built in code can be looked at, moved and changed, everything built here can be saved as a scene. There are panels for assets, a library of free models, materials, terrain and tile map painting, films with a timeline, movements as a graph, weather, the look of the picture, a profiler, a console and a list of what looks wrong. A scene can stand in another as often as you like, and each copy keeps only what differs. New C# code comes in while it stays open.
+Everything built in code can be looked at, moved and changed, everything built here can be saved as a scene. There are panels for assets, a library of free models, materials, terrain and tile map painting, films with a timeline, movements as a graph, weather, the look of the picture, a profiler, a frame debugger, a console and a list of what looks wrong. A scene can stand in another as often as you like, and each copy keeps only what differs. New C# code comes in while it stays open.
 
 ## How it is built
 
@@ -98,7 +99,7 @@ core/Ara/         the engine that games use, in C#: world, components, players, 
 core/native/      a thin C++ layer over the renderer, physics, sound and text. api.h is the whole border
 core/shaders/     surfaces, sky, rain, interface. core/stage.py and core/renderer.py patch the renderer
 core/models/      people and animals that move; core/sounds/, core/effects/, core/fonts/
-core/tests/       about 150 checks of what games rely on:  ./ara test core/tests
+core/tests/       more than 220 checks of what games rely on:  ./ara test core/tests
 core/cli/         the ara command and the tools for agents; core/hub/ is the Hub, itself made with Ara
 games/            the examples
 ```

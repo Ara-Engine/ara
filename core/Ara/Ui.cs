@@ -382,7 +382,7 @@ public static unsafe class Ui
             if (cut.Count > 500) cut.Clear(); if (!cut.TryGetValue(key, out var done)) cut[key] = done = [];
             if (!done.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(text, out var shorter))
             {
-                int n = text.Length; if (App.Headless && !App.Editing && !App.Tested && cuts.Count < 40 && cuts.Add(text.ToString())) Log.Warn($"\"{text}\" is {Measure(text, size, font, spacing):0} wide and is cut to {r.W:0}. Ui.Paragraph breaks it into lines");
+                int n = text.Length; if (App.Headless && !App.Editing && !App.Tested && Inspection.Over == null && cuts.Count < 40 && cuts.Add(text.ToString())) Log.Warn($"\"{text}\" is {Measure(text, size, font, spacing):0} wide and is cut to {r.W:0}. Ui.Paragraph breaks it into lines");
                 while (n > 0 && (n < text.Length && char.IsLowSurrogate(text[n]) || Measure(string.Concat(text[..n], "…"), size, font, spacing) > r.W)) --n;
                 if (done.Count > 200) done.Clear(); done[text.ToString()] = shorter = string.Concat(text[..n], "…");
             }

@@ -126,7 +126,7 @@ public static unsafe class Flat
         Put(new() { position = at, right = new(radius.X, 0), up = new(0, radius.Y), repeat = Vector2.One, color = color.Bytes, extra = sharp, lit = 0, glow = glow, flags = 1 | (crisp ? 16u : 0) | (add ? 32u : 0) }, (int)depth + order, 0);
 
     // ---- for every picture
-    static bool on, crisp; internal static FlatCamera Defaults => plain ??= new();
+    static bool on, crisp; internal static bool Active => on; internal static FlatCamera Defaults => plain ??= new();
     static FlatCamera? plain;
     internal static void Off() { if (!on) return; on = false; Native.ara_flat(null); }
     /// <summary>Draw the flat world around a point. Returns the point as it was rounded to pixels.</summary>

@@ -644,6 +644,9 @@ def clear_some(text):
 	struct CommandQueue // the friend that may look into a command list
 	{
 		static VkCommandBuffer buffer(GraphicsDevice_Vulkan& device, CommandList cmd) { return device.GetCommandList(cmd).GetCommandBuffer(); }
+		static VkDevice device(GraphicsDevice_Vulkan& device) { return device.device; }
+		static uint32_t number(GraphicsDevice_Vulkan& device, CommandList cmd, bool* compute) { auto& list = device.GetCommandList(cmd); *compute = list.queue == QUEUE_COMPUTE; return list.id; }
+		static bool can_watch(GraphicsDevice_Vulkan& device) { return device.features_1_2.hostQueryReset && device.features2.features.pipelineStatisticsQuery; }
 	};
 }
 namespace ara
@@ -660,6 +663,122 @@ namespace ara
 			rects[i] = { { { parts[i].left, parts[i].top }, { uint32_t(parts[i].right - parts[i].left), uint32_t(parts[i].bottom - parts[i].top) } }, 0, 1 };
 		if (count > 0)
 			vkCmdClearAttachments(wi::graphics::CommandQueue::buffer(device, cmd), 2, what, std::min(count, 16u), rects);
+	}
+}
+
+#endif // WICKEDENGINE_BUILD_VULKAN
+"""
+
+
+def watched(text):
+    """Tells the frame debugger what happens while it takes a picture apart, see watch.hpp and frame.cpp. Otherwise it costs a look at one flag."""
+    where = "wiGraphicsDevice_Vulkan"
+    text = replace(text, "#include \"wiGraphicsDevice_Vulkan.h\"\n", "#include \"wiGraphicsDevice_Vulkan.h\"\n#include \"watch.hpp\"\n", where)
+    def tell(start, call): # at the start of a function
+        nonlocal text
+        i = text.index("GraphicsDevice_Vulkan::"+start)
+        i = text.index("{\n", i)+2
+        text = text[:i]+f"\t\tif (ara::watching) ara::{call};\n"+text[i:]
+    tell("EventBegin(", "watch_begin(name, cmd)")
+    tell("EventEnd(", "watch_end(cmd)")
+    tell("Draw(uint32_t", "watch_work(ara::Work::Draw, vertexCount, false, cmd)")
+    tell("DrawIndexed(uint32_t", "watch_work(ara::Work::Draw, indexCount, false, cmd)")
+    tell("DrawInstanced(uint32_t", "watch_work(ara::Work::Draw, uint64_t(vertexCount) * instanceCount, false, cmd)")
+    tell("DrawIndexedInstanced(uint32_t", "watch_work(ara::Work::Draw, uint64_t(indexCount) * instanceCount, false, cmd)")
+    for name in ("DrawInstancedIndirect(", "DrawIndexedInstancedIndirect(", "DrawInstancedIndirectCount(", "DrawIndexedInstancedIndirectCount("): tell(name, "watch_work(ara::Work::Draw, 0, true, cmd)")
+    tell("Dispatch(uint32_t", "watch_work(ara::Work::Dispatch, 0, false, cmd)")
+    tell("DispatchIndirect(", "watch_work(ara::Work::Dispatch, 0, true, cmd)")
+    tell("DispatchMesh(uint32_t", "watch_work(ara::Work::Mesh, 0, false, cmd)")
+    for name in ("DispatchMeshIndirect(", "DispatchMeshIndirectCount("): tell(name, "watch_work(ara::Work::Mesh, 0, true, cmd)")
+    tell("DispatchRays(", "watch_work(ara::Work::Rays, 0, false, cmd)")
+    tell("BindUAV(", "watch_uav(resource, slot, subresource, cmd)")
+    tell("BindComputeShader(", "watch_shader(cs->internal_state.get(), cmd)")
+    tell("BindPipelineState(", "watch_shader((pso->desc.ps ? pso->desc.ps : pso->desc.vs ? pso->desc.vs : pso->desc.ms)->internal_state.get(), cmd)")
+    tell("Barrier(const GPUBarrier*", "watch_barriers(barriers, numBarriers, cmd)")
+    tell("RenderPassEnd(", "watch_pass_ends(cmd)")
+    tell("QueryBegin(", "watch_query(heap->desc.type != GpuQueryType::TIMESTAMP, cmd)")
+    tell("QueryEnd(", "watch_query(false, cmd)")
+    text = replace(text, "		commandlist.renderpass_info = {};\n	}\n	void GraphicsDevice_Vulkan::BindScissorRects(", "		commandlist.renderpass_info = {};\n		if (ara::watching) ara::watch_pass_ended(cmd);\n	}\n	void GraphicsDevice_Vulkan::BindScissorRects(", where)
+    text = replace(text, "		vkCmdBeginRendering(commandlist.GetCommandBuffer(), &info);\n\n		commandlist.renderpass_info = RenderPassInfo::from(images, image_count);\n", """		if (ara::watching) for (auto& a : color_attachments) a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+		if (ara::watching) depth_attachment.storeOp = stencil_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+		vkCmdBeginRendering(commandlist.GetCommandBuffer(), &info);
+
+		commandlist.renderpass_info = RenderPassInfo::from(images, image_count);
+		if (ara::watching) ara::watch_pass(images, image_count, ara::raw_pass(commandlist.GetCommandBuffer(), info), cmd);
+""", where)
+    text = replace(text, "	void GraphicsDevice_Vulkan::SetName(GPUResource* pResource, const char* name) const\n	{\n", "	void GraphicsDevice_Vulkan::SetName(GPUResource* pResource, const char* name) const\n	{\n		if (pResource != nullptr && pResource->IsTexture()) ara::watch_name(pResource->internal_state.get(), name);\n", where)
+    text = replace(text, "	void GraphicsDevice_Vulkan::SetName(Shader* shader, const char* name) const\n	{\n", "	void GraphicsDevice_Vulkan::SetName(Shader* shader, const char* name) const\n	{\n		if (shader != nullptr && shader->IsValid()) ara::watch_name(shader->internal_state.get(), name);\n", where)
+    text = replace(text, "namespace wi::graphics\n{\n", "namespace ara { bool raw_pass(VkCommandBuffer cmd, const VkRenderingInfo& info); }\nnamespace wi::graphics\n{\n", where)
+    return text[:text.rindex("#endif // WICKEDENGINE_BUILD_VULKAN")] + """namespace ara
+{
+	using namespace wi::graphics;
+	static VkQueryPool stamped, counted;
+	struct Pass
+	{
+		VkRenderingInfo info;
+		VkRenderingAttachmentInfo colour[8], depth, stencil;
+	};
+	static std::mutex pass_lock;
+	static std::unordered_map<VkCommandBuffer, Pass> passes;
+	static GraphicsDevice_Vulkan& card() { return *static_cast<GraphicsDevice_Vulkan*>(wi::graphics::GetDevice()); }
+
+	// Remembers a render pass, so that it can be interrupted for a copy and go on
+	bool raw_pass(VkCommandBuffer cmd, const VkRenderingInfo& info)
+	{
+		if (info.flags != 0 || info.colorAttachmentCount > 8) return false;
+		std::scoped_lock hold(pass_lock);
+		auto& p = passes[cmd];
+		p.info = info;
+		for (uint32_t i = 0; i < info.colorAttachmentCount; ++i)
+		{
+			p.colour[i] = info.pColorAttachments[i];
+			p.colour[i].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+			if (p.colour[i].resolveMode != VK_RESOLVE_MODE_NONE) return false;
+		}
+		p.info.pColorAttachments = info.colorAttachmentCount ? p.colour : nullptr;
+		if (info.pDepthAttachment) { p.depth = *info.pDepthAttachment; p.depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; p.info.pDepthAttachment = &p.depth; }
+		if (info.pStencilAttachment) { p.stencil = *info.pStencilAttachment; p.stencil.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; p.info.pStencilAttachment = &p.stencil; }
+		return info.pNext == nullptr;
+	}
+	void raw_pause(CommandList cmd) { vkCmdEndRendering(CommandQueue::buffer(card(), cmd)); }
+	void raw_resume(CommandList cmd)
+	{
+		const auto buffer = CommandQueue::buffer(card(), cmd);
+		std::scoped_lock hold(pass_lock);
+		vkCmdBeginRendering(buffer, &passes[buffer].info);
+	}
+	bool raw_prepare()
+	{
+		const auto device = CommandQueue::device(card());
+		if (!CommandQueue::can_watch(card())) return false;
+		if (stamped == VK_NULL_HANDLE)
+		{
+			VkQueryPoolCreateInfo info = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+			info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+			info.queryCount = most_stamps;
+			if (vkCreateQueryPool(device, &info, nullptr, &stamped) != VK_SUCCESS) return false;
+			info.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS;
+			info.queryCount = most_counts;
+			info.pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_CLIPPING_INVOCATIONS_BIT | VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT;
+			if (vkCreateQueryPool(device, &info, nullptr, &counted) != VK_SUCCESS) return false;
+		}
+		vkResetQueryPool(device, stamped, 0, most_stamps);
+		vkResetQueryPool(device, counted, 0, most_counts);
+		passes.clear();
+		return true;
+	}
+	uint32_t raw_list(CommandList cmd, bool* compute) { return CommandQueue::number(card(), cmd, compute); }
+	void raw_stamp(CommandList cmd, uint32_t index) { vkCmdWriteTimestamp2(CommandQueue::buffer(card(), cmd), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, stamped, index); }
+	void raw_count(CommandList cmd, uint32_t index, bool begin)
+	{
+		const auto buffer = CommandQueue::buffer(card(), cmd);
+		if (begin) vkCmdBeginQuery(buffer, counted, index, 0); else vkCmdEndQuery(buffer, counted, index);
+	}
+	void raw_results(uint32_t stamps, uint64_t* times, uint32_t counts, uint64_t* triangles_and_pixels)
+	{
+		const auto device = CommandQueue::device(card());
+		if (stamps) vkGetQueryPoolResults(device, stamped, 0, stamps, stamps * sizeof(uint64_t), times, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
+		if (counts) vkGetQueryPoolResults(device, counted, 0, counts, counts * 2 * sizeof(uint64_t), triangles_and_pixels, 2 * sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
 	}
 }
 
@@ -1473,6 +1592,13 @@ def one_queue(text):
 """, "wiGraphicsDevice_Vulkan")
 
 
+def shade_in_order(text):
+    """The last step of the ray traced contact shade wrote into a picture that the card was told is only read."""
+    where = "wiRenderer.cpp"
+    i = text.index("void Postprocess_RTAO("); j = text.index("\n}\n", i); part = text[i:j]
+    part = replace(part, "GPUBarrier::Image(&res.scratch[1], res.scratch[1].desc.layout, ResourceState::UNORDERED_ACCESS),\n				};", "GPUBarrier::Image(&res.scratch[1], res.scratch[1].desc.layout, ResourceState::UNORDERED_ACCESS),\n					GPUBarrier::Image(&res.denoised, res.denoised.desc.layout, ResourceState::UNORDERED_ACCESS),\n				};", where)
+    part = replace(part, "GPUBarrier::Image(&output, ResourceState::UNORDERED_ACCESS, output.desc.layout),", "GPUBarrier::Image(&output, ResourceState::UNORDERED_ACCESS, output.desc.layout),\n				GPUBarrier::Image(&res.denoised, ResourceState::UNORDERED_ACCESS, res.denoised.desc.layout),", where)
+    return text[:i]+part+text[j:]
 def depth_read_directly(text):
     """The depth that is drawn into is read as well, see once.cpp. It is not laid out for drawing then."""
     return replace(text, "					info.imageLayout = internal_state->defaultLayout;\n", "					info.imageLayout = internal_state->defaultLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : internal_state->defaultLayout;\n", "wiGraphicsDevice_Vulkan")
@@ -1823,9 +1949,9 @@ def rest_of_the_picture(text):
 
 
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
-           "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue),
+           "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue, watched),
            "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, surroundings, kept_light, dense_views, each_pixel_once),
-           "wiRenderer.cpp": each(fine_colour, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, thin_things, dense_models, rest_of_the_picture),
+           "wiRenderer.cpp": each(fine_colour, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, thin_things, dense_models, rest_of_the_picture),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, trees_in_turn, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
 
 

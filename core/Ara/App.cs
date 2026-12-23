@@ -83,7 +83,7 @@ public static unsafe class App
 
     internal sealed class Options
     {
-        public bool Check, Flaws, Saves, Remote, Bare, Sketch; public string? Mod, Replay, Shot, Film, Hear, Scene, Model, Grow, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
+        public bool Frame; public int? Pass; public Vector2? Pixel; public bool Check, Flaws, Saves, Remote, Bare, Sketch; public string? Mod, Replay, Shot, Film, Hear, Scene, Model, Grow, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
         public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync, Rays; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
@@ -156,7 +156,7 @@ public static unsafe class App
     internal static readonly string[] Alone = ["picture", "colours", "normals", "roughness", "metal", "light"];
 
     /// <summary>What the command line takes besides words for the game. Those have no dashes in front, or come after a lone "--".</summary>
-    const string Known = "--shot --film --hear --check --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --mod --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
+    const string Known = "--shot --film --hear --frame --pass --pixel --check --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --mod --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
     static bool Parse(string[] args)
     {
         if (Array.IndexOf(args, "--") is >= 0 and var end) { Arguments.AddRange(args[(end + 1)..]); args = args[..end]; }
@@ -173,6 +173,9 @@ public static unsafe class App
                     case "--flaws": o.Flaws = true; break;
                     case "--bare": o.Bare = true; break;
                     case "--shot": o.Shot = Value(); Headless = true; break;
+                    case "--frame": o.Frame = Headless = true; if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Shot = Value(); break;
+                    case "--pass": o.Pass = (int)Number(); break;
+                    case "--pixel": var xy = Value().Split(','); o.Pixel = new(float.Parse(xy[0], CultureInfo.InvariantCulture), float.Parse(xy[1], CultureInfo.InvariantCulture)); break;
                     case "--at":
                         foreach (var t in Value().Split(','))
                             if (t.Split("..") is { Length: 2 } ends) { float from = float.Parse(ends[0], CultureInfo.InvariantCulture), to = float.Parse(ends[1], CultureInfo.InvariantCulture); for (int k = 0; k < 9; ++k) o.Shots.Add(from + (to - from) * k / 8); o.Sheet = true; }
@@ -581,6 +584,7 @@ public static unsafe class App
     {
         float dt = options.Film != null ? 1f / options.Fps : Time.Step;
         if (options.Check) return Inspection.Run(options.Shot, options.Shots.Count > 0 ? options.Shots.Min() : 3);
+        if (options.Frame) { var at = options.Shots.Count > 0 ? options.Shots.Min() : options.At; Until(Math.Max(0, at - (Dissection.Before + 1) * dt)); if (Script < .5) for (int i = 0; i < 24; ++i) { Poll(0); World.Hold(dt); } return Dissection.Run(options.Shot, options.Pass, options.Pixel, () => { Poll(dt); Step(dt, 2); }) ? 0 : 1; }
         if (options.Hear != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Hearing.Run(options.Hear, options.Seconds); }
         if (options.Film != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Film(dt); }
         if (options.Model != null && !options.Model.StartsWith('@')) return (World.All<Swatch>().FirstOrDefault() is { } s ? s.Save(options.Shot!) : Exhibit.Save(options.Shot!)) ? 0 : 1;

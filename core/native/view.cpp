@@ -827,6 +827,7 @@ ARA void ara_render(float dt) {
         wi::renderer::SetSkyBeat(flashing || view->retake>0 ? -1 : ++beat&0xffff);
     }
     if (view->retake>0 && --view->retake==0) for (size_t i=0;i<scene->probes.GetCount();++i) scene->probes[i].SetDirty();
+    take_apart_now();
     {
         auto cmd=device->BeginCommandList();
         upload_textures(cmd);
@@ -894,6 +895,7 @@ ARA void ara_render(float dt) {
         if (lines) draw_highlight(cmd);
         bool through=false;
         if (!flat) for (int i=0;i<seats();++i) {sit(i);through=draw_behind(cmd);}
+        device->EventBegin("To the window",cmd);
         GetDevice()->RenderPassBegin(&final_image,cmd);
         if (flat) finish_flat(cmd);
         else {
@@ -906,7 +908,10 @@ ARA void ara_render(float dt) {
             sit(0);
         }
         device->RenderPassEnd(cmd);
+        device->EventEnd(cmd);
+        device->EventBegin("Interface",cmd);
         if (!veiled) draw_ui(cmd,flat || seats()>1?nullptr:view->GetGUIBlurredBackground(),lines?&highlight_mask:nullptr);
+        device->EventEnd(cmd);
         wi::profiler::EndRange(range);
     }
     if (window && !veiled) {
@@ -916,6 +921,7 @@ ARA void ara_render(float dt) {
     }
     wi::profiler::EndFrame(cmd);
     device->SubmitCommandLists();
+    taken_apart();
     wi::renderer::UpdateGPUSuballocator();
     wi::resourcemanager::UpdateStreamingResources(dt);
     clear_ui();

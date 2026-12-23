@@ -16,6 +16,9 @@ static class Program
           ara hear [GAME] OUT.wav           what it sounds like: the sound, a picture of it, what was played when, and how loud    --at 0   --seconds 10
           ara check [GAME] [OUT.png]        look for what is wrong: things twice in one place, flickering, in the air, under the ground, without a body, missing files,
                                             texts that are cut or lie on each other. OUT.png shows each one    --at 3   --do METHOD   --scene FILE
+          ara frame [GAME] [OUT.png]        take one picture apart: every pass of the renderer with its time, triangles, how often it drew over a pixel and what it wrote.
+                                            OUT.png shows what each one wrote    --at 3   --pass 77 one of them in full   --pixel 960,540 what that pixel shows, which lamps
+                                            reach it, and what every pass did to it: why something is dark, flickers or is slow
           ara test [GAME] [FILTER]          run its [Test] methods, with a filter such as Door,Lamp only those
           ara pack [GAME]                   make a folder and a zip that run on any PC    --for linux|windows   --to FOLDER
           ara guide [TOPIC]                 how to make games with it: the idea and a list of topics, or all about one, such as ara guide sea
@@ -74,7 +77,7 @@ static class Program
         {
             if (Engine.Root == "" && args[0] is not ("engine" or "setup")) return HandOver(Book.Installs.FirstOrDefault()?.Tool ?? throw new Stop("There is no engine on this computer yet. Run: ara setup"), args);
             // A game that belongs to another engine is that engine's work.
-            if (args[0] is "edit" or "run" or "build" or "shot" or "film" or "hear" or "check" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return HandOver(other, args);
+            if (args[0] is "edit" or "run" or "build" or "shot" or "film" or "hear" or "check" or "frame" or "test" or "pack" && Game.Elsewhere(rest) is { } other) return HandOver(other, args);
             switch (args[0])
             {
                 case "new": Game.New(rest); break;
@@ -86,6 +89,7 @@ static class Program
                 case "film": return Picture(rest, "--film", ".mp4", ".webm");
                 case "hear": return Picture(rest, "--hear", ".wav");
                 case "check": var seen = rest.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (seen != null) rest.Remove(seen); return Game.Take(rest).Play(["--check", .. seen != null ? [Path.GetFullPath(seen)] : Array.Empty<string>(), .. rest]);
+                case "frame": var sheet = rest.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (sheet != null) rest.Remove(sheet); return Game.Take(rest).Play(["--frame", .. sheet != null ? [Path.GetFullPath(sheet)] : Array.Empty<string>(), .. rest]);
                 case "pack": Pack.Run(rest); break;
                 case "find": var wall = rest.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (wall != null) rest.Remove(wall); var found = Models.Find(rest); if (wall != null) Models.Wall(found, Path.GetFullPath(wall)); break;
                 case "get": Models.Get(rest); break;

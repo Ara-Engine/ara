@@ -22,6 +22,10 @@ void draw_gases(const wi::RenderPath3D& path,const wi::graphics::Texture& light,
 
 int smoke_shadows();            // for the frame: where the list is that araSmokeShadow.hlsli reads, and 0 without one
 
+// The frame debugger, in frame.cpp
+void take_apart_now();
+void taken_apart();
+
 // For both
 constexpr int most_solids=64;
 void into_cells(AraBlocker& solid,vec3 origin,float cell);

@@ -429,6 +429,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 **class Mesh** — Triangles on the graphics card. Use the generators, a MeshBuilder, or a Model's meshes.
 - `string Source` How to make it again, for scene files: "box 1 2 1" or "Models/tree.glb#2".
 - `Material MainMaterial` The material this mesh was made with, null when it uses the default one.
+- `IReadOnlyList<Material> Materials` What it wears, a material for each part.
 - `Bounds Bounds; int Parts; static Mesh Cube`
 - `Mesh With(params (Material, Material)[] swaps)` The same triangles with some materials exchanged for others, such as the paint of a single car. The geometry is shared.
 - `Mesh Bendable()` A copy whose surface can bend with Reshape, for dents, waves and soft things. It shares triangles, texture coordinates and levels of detail with this one.
