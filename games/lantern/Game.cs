@@ -4,5 +4,5 @@ return App.Run(args, "Lantern", Lantern.Make);
 static class Lantern
 {
     /// <summary>Builds the whole game into the empty world. Tests call it too.</summary>
-    public static void Make() { Level.Make(); Keeper.Make(Level.Begin); World.Spawn<Story>().Ready(); World.Spawn<Gloom>(new(249.5f, 52, 0)); }
+    public static void Make() { Level.Make(); var k = Keeper.Make(Level.Begin); Flat.Camera(k.Node, setup: c => { c.Offset = new(0, 2.3f); c.Vignette = .45f; c.Bounce = .8f; }); World.Spawn<Story>().Ready(); World.Spawn<Gloom>(new(249.5f, 52, 0)); }
 }

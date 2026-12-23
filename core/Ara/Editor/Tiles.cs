@@ -12,7 +12,7 @@ static class Plane
     /// <summary>Moving about: middle or right button drags, the wheel comes closer to the pointer, and the arrows and WASD with the right button held.</summary>
     public static void Fly(bool hovered)
     {
-        if (!was) { was = true; if (World.Find<FlatCamera>() is { } c) { at = new(c.Position.X, c.Position.Y); height = c.Height * 1.25f; } Stage.Yaw = Stage.Pitch = 0; fresh = true; }
+        if (!was) { was = true; if (World.Find<FlatCamera>() is { } c) { at = new(c.Position.X, c.Position.Y); height = c.Height * 1.25f; } else if (Tilemap.Span is { } s) at = Vector2.Min((s.low + s.high) / 2, s.low + new Vector2(.8f, .45f) * height); Stage.Yaw = Stage.Pitch = 0; fresh = true; }
         bool Held(Key k) => Input.Down(k) && (grabbed || Input.Pressed(k) && hovered && !Skin.Asking); grabbed = Held(Key.Mouse3) || Held(Key.Mouse2); float pixel = height / MathF.Max(1, Stage.View.H * Studio.Zoom);
         if (grabbed) { at += new Vector2(-Input.MouseDelta.X, Input.MouseDelta.Y) * pixel; if (Input.MouseDelta != default) goal = null; Ui.Cursor(5); at += new Vector2(Input.Axis(Key.A, Key.D), Input.Axis(Key.S, Key.W)) * height * App.FrameStep; }
         if (hovered && Input.Wheel.Y != 0 && !Input.Down(Key.LeftCtrl) && !Input.Down(Key.LeftShift)) { var p = Pointer; float next = Math.Clamp(height * MathF.Pow(.87f, Input.Wheel.Y), 1.5f, 400); at = p + (at - p) * (next / height); height = next; goal = null; }

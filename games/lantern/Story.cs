@@ -19,7 +19,7 @@ sealed class Story : Component
     public override void Start()
     {
         Now = this; Input.Bind("Jump", Pad.A, Key.Space, Key.W, Key.Up); air = Wood; var k = Keeper.Now;
-        View = Flat.Camera(k.Node, setup: c => { c.Offset = new(0, 2.3f); c.Vignette = .45f; c.Bounce = .8f; }); mist = Flat.Mist("#7f9fd0", .3f); flies = Flat.Motes(Air.Fireflies, .7f); Flat.Motes(Air.Dust, .22f);
+        View = World.Find<FlatCamera>()!; mist = Flat.Mist("#7f9fd0", .3f); flies = Flat.Motes(Air.Fireflies, .7f); Flat.Motes(Air.Dust, .22f);
         moon = Flat.Lamp(default, "#8fb0ff", 20, .45f, l => { l.Kind = Shine.Everywhere; l.Aim = -58; l.Halo = 0; });
         void Far(int area, string sheet, float distance, float y, float drift = 0, Color? haze = null, Color? tint = null) { var p = Flat.Backdrop(sheet, distance, y, drift, s => { if (tint is { } t) s.Tint = t; }); p.Rest = null; if (haze is { } h) p.Haze = h; far.Add((p, p.Get<Sprite>()!, area)); }
         Far(0, "stars.png", 1, 0); Far(0, "mountains.png", .92f, -1); Far(0, "clouds.png", .95f, 5, .12f); Far(0, "woodfar.png", .8f, -2); Far(0, "woodmid.png", .6f, -2.6f); Far(0, "woodnear.png", .35f, -3.4f);
