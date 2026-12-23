@@ -397,7 +397,7 @@ static unsafe class Stage
         }
         else if (Studio.Dropped)
         {
-            var hit = Under(); Studio.Carried = null; if (c.What is Library.Offer offer) { Library.Take(offer, hit.at); return; }
+            var hit = Under(); Studio.Carried = null; if (c.What is Library.Offer offer) { Library.Take(offer, hit.at, hit.node); return; }
             var m = c.What as Material ?? (c.What is string p && Files.Kind(p) == Kind.Material ? Material.Load(p) : null);
             if (m == null && c.What is string image && Files.Kind(image) == Kind.Texture) m = new Material { Map = Texture.Load(image), Name = Path.GetFileNameWithoutExtension(image) };
             if (m != null && hit.node?.Get<MeshView>() is { } view) History.Set($"material of {hit.node.Name}", Property.Of(typeof(MeshView)).First(q => q.Name == "Material"), [History.Find(view)], m);

@@ -45,7 +45,8 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 cd MyGame
 ../ara edit                       # F5 plays, Esc comes back
 ../ara shot . out.png --at 2      # a picture without a window: this is how an AI looks at its work
-../ara find old chair chairs.png  # 670 free models, people and animals, with pictures
+../ara find old chair chairs.png  # 670 free models, people and animals, and 870 surfaces, with pictures
+../ara surface photo.jpg OldWall  # a surface without seams from one photo, with its relief
 ../ara pack                       # a folder and a zip that run on a PC with nothing installed
 ```
 
@@ -64,7 +65,7 @@ Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with
 | hear | `hear`: a picture of the sound, how loud each group is, what was played when and how far away |
 | find mistakes | `check`: things in the air, in the ground or twice in one place, surfaces that flicker, missing files, texts that are cut or lie on each other, with a picture of each |
 | know what the player saw | `--replay last`: every game keeps what the player did and plays it again to the tick. "It broke just now" is enough of a report |
-| find models | `models`: 670 free ones by words, with their pictures, and people and animals that already move |
+| find models and surfaces | `models`: 670 free models and 870 scanned surfaces by words, with their pictures, and people and animals that already move. `surface` grows a new one from a single photo |
 
 ![ara check shows each mistake it found](docs/pictures/check.jpg)
 

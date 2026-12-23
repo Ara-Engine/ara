@@ -49,6 +49,13 @@ static class Pack
         Shell.Copy(Path.Combine(Engine.Root, "licenses"), In("licenses"));
         foreach (var name in new[] { "LICENSE.txt", "ThirdPartyNotices.txt" }) if (Path.Combine(Dotnet.Home, name) is var text && File.Exists(text)) File.Copy(text, In("licenses", "dotnet-" + name), true);
         if (Directory.Exists(Path.Combine(game.Folder, "Assets"))) Shell.Copy(Path.Combine(game.Folder, "Assets"), Path.Combine(to, "Assets"));
+        foreach (var scan in Directory.Exists(Path.Combine(to, "Assets")) ? Directory.GetFiles(Path.Combine(to, "Assets"), "*.scan", SearchOption.AllDirectories) : [])
+            foreach (var map in Directory.GetFiles(Path.GetDirectoryName(scan)!, Path.GetFileNameWithoutExtension(scan) + "_*")) // the scan holds what its photos hold in a third of the space
+            {
+                var name = Path.GetFileNameWithoutExtension(map); bool part = name[(Path.GetFileNameWithoutExtension(scan).Length + 1)..] is "color" or "albedo" or "diff" or "height" or "disp" or "normal" or "nor" or "rough" or "roughness" or "ao" or "occlusion";
+                if (part && File.GetLastWriteTimeUtc(map) <= File.GetLastWriteTimeUtc(scan) && !names.Contains(name.ToLowerInvariant())) File.Delete(map);
+            }
+        foreach (var half in Directory.Exists(Path.Combine(to, "Assets")) ? Directory.GetFiles(Path.Combine(to, "Assets"), "*.scan.part", SearchOption.AllDirectories) : []) File.Delete(half);
         if (File.Exists(icon)) Bring(icon, to);
 
         var archive = to + ".zip"; File.Delete(archive);

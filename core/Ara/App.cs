@@ -83,7 +83,7 @@ public static unsafe class App
 
     internal sealed class Options
     {
-        public bool Check, Flaws, Saves, Remote, Bare, Sketch; public string? Mod, Replay, Shot, Film, Hear, Scene, Model, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
+        public bool Check, Flaws, Saves, Remote, Bare, Sketch; public string? Mod, Replay, Shot, Film, Hear, Scene, Model, Grow, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
         public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync, Rays; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
@@ -119,7 +119,7 @@ public static unsafe class App
             if (options.Replay != null && !Recording.Open(options.Replay, options)) return 2;
             if (!Open()) return 1;
             if (options.Test) return RunTests();
-            if (options.Cook != null) return Shaders.Cook(options.Cook);
+            if (options.Cook != null) { Scan.Ready(); return Shaders.Cook(options.Cook); }
             Begin();
             int result = options.Remote ? Remote.Run() : Headless ? Offline() : Live();
             Overrides.Close(); if (Failures > 0 && Headless && !Shipped) Log.Error($"This is the game with {(Failures == 1 ? "an error" : $"{Failures} errors")} in it, see above"); return Failures > 0 && Headless ? 1 : result;
@@ -190,7 +190,7 @@ public static unsafe class App
                     case "--input": o.Input = Value(); break;
                     case "--scene": o.Scene = Value(); break;
                     case "--do": o.Do.AddRange(System.Text.RegularExpressions.Regex.Split(Value(), @",(?![^(]*\))")); break;
-                    case "--model": o.Model = Value(); break;
+                    case "--model": o.Model = Value(); break; case "--grow": o.Grow = Value(); break;
                     case "--set": o.Overrides.AddRange(Value().Split(',')); break;
                     case "--test": o.Test = Headless = true; if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Filter = Value(); break;
                     case "--check": o.Check = Headless = true; if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Shot = Value(); break;
@@ -319,7 +319,7 @@ public static unsafe class App
         if (options.Hear != null) Hearing.Listen(); main = Environment.CurrentManagedThreadId; starting = true; Loading();
         if (options.Edit) { Editing = true; World.Playing = false; if (options.Resume != null) Editor.Studio.Resume(options.Resume); else Editor.Studio.Open(options.Scene); }
         else if (options.Scene != null) World.Load(options.Scene);
-        else if (options.Model != null) Exhibit.Set(options.Model);
+        else if (options.Model != null) { if (options.Grow != null) Exhibit.Grow(options.Grow); Exhibit.Set(options.Model); }
         else using (new Timed("your code")) start!();
         foreach (var name in options.Do) Do(name);
         Overrides.Take(options.Overrides);
@@ -583,7 +583,7 @@ public static unsafe class App
         if (options.Check) return Inspection.Run(options.Shot, options.Shots.Count > 0 ? options.Shots.Min() : 3);
         if (options.Hear != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Hearing.Run(options.Hear, options.Seconds); }
         if (options.Film != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Film(dt); }
-        if (options.Model != null && !options.Model.StartsWith('@')) return Exhibit.Save(options.Shot!) ? 0 : 1;
+        if (options.Model != null && !options.Model.StartsWith('@')) return (World.All<Swatch>().FirstOrDefault() is { } s ? s.Save(options.Shot!) : Exhibit.Save(options.Shot!)) ? 0 : 1;
         if (options.Shots.Count == 0) options.Shots.Add(options.At);
         options.Shots.Sort((a, b) => a < 0 == b < 0 ? a.CompareTo(b) : a < 0 ? 1 : -1); // those before the end come last
         int saved = 0; Contacts? sheet = null;

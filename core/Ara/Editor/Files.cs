@@ -135,10 +135,13 @@ static class Files
         if (!a.RightClicked) return;
         picked = path; Studio.Select(); Studio.Asset = path;
         Skin.Menu([new("Open", "folder-open", Do: () => Open(path)), new("Place in the scene", "plus", Enabled: kind is Editor.Kind.Model or Editor.Kind.Scene, Do: () => { if (Instance(path) is { } n) { n.Position += Stage.Center(); World.Settle(n); History.Made($"add {n.Name}", [n]); } }),
+            .. kind == Editor.Kind.Texture && !path.EndsWith(".hdr") && !path.EndsWith(".dds") ? (Skin.Item[])[new("Grow a surface from it…", "layers", Do: () => Library.Grow(path))] : [],
             Skin.Item.Break, .. (Path.GetDirectoryName(path)?.Replace('\\', '/') ?? "") is var home && home != folder ? (Skin.Item[])[new("Open its folder", "folder-open", Do: () => { folder = home; search = ""; only = Editor.Kind.Other; })] : [], new("Copy the path", "copy", Do: () => Native.ara_clipboard_set(path)), new("Rename…", "text-cursor-input", Do: () => Skin.AskText("Rename the file", Path.GetFileName(path), "Rename", to => Move(path, (Path.GetDirectoryName(path) is { Length: > 0 } d ? d + "/" : "") + to))), new("Show in the file manager", "external-link", Do: () => Outside(Path.GetDirectoryName(Assets.Full(path))!)),
             Skin.Item.Break, new("Delete…", "trash-2", Danger: true, Do: () => Skin.Ask("Delete " + Path.GetFileName(path) + "?", "It moves to .ara/trash inside the game's folder, so you can still get it back.", "Delete", () => Trash(path), true))]);
     }
     static void Move(string from, string to) { if (to == "" || File.Exists(Assets.Full(to))) { Skin.Say("That name is taken", "triangle-alert", Skin.Warm); return; } File.Move(Assets.Full(from), Assets.Full(to)); Refresh(); Log.Warn($"{from} is now {to}. Scenes and code that use the old name need the new one."); }
+    /// <summary>Open the folder of a file and show the file in the inspector.</summary>
+    public static void Show(string path) { folder = Path.GetDirectoryName(path)?.Replace('\\', '/') ?? ""; search = ""; only = Editor.Kind.Other; picked = path; Studio.Select(); Studio.Asset = path; }
     static void Trash(string path) { var to = Path.Combine(App.Root, ".ara", "trash", DateTime.Now.ToString("yyyyMMdd-HHmmss"), Path.GetFileName(path)); Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Move(Assets.Full(path), to); Refresh(); Studio.Asset = null; Skin.Say("Deleted " + Path.GetFileName(path), "trash-2", Skin.Dim); }
     static void Open(string path)
     {

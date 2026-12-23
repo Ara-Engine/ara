@@ -11,9 +11,9 @@ public static class Foley
 
     static readonly (string word, Stuff stuff)[] words =
     [
-        ("mossrock", Stuff.Stone), ("snow", Stuff.Snow), ("ice", Stuff.Glass), ("glass", Stuff.Glass), ("sand", Stuff.Sand), ("beach", Stuff.Sand), ("gravel", Stuff.Gravel), ("pebbles", Stuff.Gravel), ("grass", Stuff.Grass), ("turf", Stuff.Grass), ("leaves", Stuff.Grass), ("litter", Stuff.Grass),
+        ("mossrock", Stuff.Stone), ("sandstone", Stuff.Stone), ("brick", Stuff.Stone), ("cobble", Stuff.Stone), ("pavement", Stuff.Stone), ("concrete", Stuff.Stone), ("asphalt", Stuff.Stone), ("snow", Stuff.Snow), ("ice", Stuff.Glass), ("glass", Stuff.Glass), ("sand", Stuff.Sand), ("beach", Stuff.Sand), ("gravel", Stuff.Gravel), ("pebbles", Stuff.Gravel), ("grass", Stuff.Grass), ("turf", Stuff.Grass), ("leaves", Stuff.Grass), ("litter", Stuff.Grass),
         ("soil", Stuff.Dirt), ("dirt", Stuff.Dirt), ("mud", Stuff.Dirt), ("clay", Stuff.Dirt), ("ground", Stuff.Dirt), ("wood", Stuff.Wood), ("plank", Stuff.Wood), ("board", Stuff.Wood), ("timber", Stuff.Wood), ("bark", Stuff.Wood), ("pine", Stuff.Wood),
-        ("metal", Stuff.Metal), ("steel", Stuff.Metal), ("iron", Stuff.Metal), ("panels", Stuff.Metal), ("paint", Stuff.Metal), ("fabric", Stuff.Soft), ("cloth", Stuff.Soft), ("skin", Stuff.Soft), ("carpet", Stuff.Soft), ("water", Stuff.Water), ("stream", Stuff.Water)
+        ("metal", Stuff.Metal), ("steel", Stuff.Metal), ("iron", Stuff.Metal), ("panels", Stuff.Metal), ("paint", Stuff.Metal), ("fabric", Stuff.Soft), ("cloth", Stuff.Soft), ("leather", Stuff.Soft), ("denim", Stuff.Soft), ("skin", Stuff.Soft), ("carpet", Stuff.Soft), ("water", Stuff.Water), ("stream", Stuff.Water)
     ];
     static Stuff Named(string? name) { if (name != null) foreach (var (word, stuff) in words) if (name.Contains(word, StringComparison.OrdinalIgnoreCase)) return stuff; return Stuff.Auto; }
     /// <summary>What a material is made of: its own Stuff, or a guess from its surface, scan and name.</summary>

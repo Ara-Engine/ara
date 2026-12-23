@@ -21,9 +21,13 @@ static class Program
           ara guide [TOPIC]                 how to make games with it: the idea and a list of topics, or all about one, such as ara guide sea
           ara api WORDS                     exact names of types and methods, such as ara api Vehicle or ara api spawn particles
           ara find [WORDS] [OUT.png]        search free models: props, plants, rocks, furniture, people of every trade, animals. With OUT.png also what they look like
-          ara get [GAME] MODEL...           add some of them to a game    --detail 1k|2k|4k   (textures, 1k unless told otherwise)
+                                            ara find surface WORDS searches 870 scanned surfaces: brick, planks, moss, asphalt, leather, denim
+          ara get [GAME] NAME...            add some of them to a game    --detail 1k|2k|4k   (textures: 1k for models and 2k for surfaces unless told otherwise)
+          ara surface [GAME] PHOTO NAME [OUT.png]   grow a surface without seams or repeats from one photo of it, with its relief and gloss
+                                            --metres 2 (what the photo shows across)   --size 2048   --seed 1   --relief .02 (metres deep)   --rough .8   --even .8 (evens out its light)
           ara sounds [WORDS]                the sounds that come with the engine and what they are, such as ara sounds sword
-          ara show [GAME] MODEL [OUT.png]   a model from four sides, its size, parts, materials and movements. MODEL is a file or an engine figure such as knight
+          ara show [GAME] MODEL [OUT.png]   a model from four sides, its size, parts, materials and movements. MODEL is a file or an engine figure such as knight,
+                                            or a surface: Surfaces/NAME, or one of the engine's such as cobbles
           ara games                         list the examples
           ara mcp                           the engine as tools for an AI agent: claude mcp add ara -- ara mcp
           ara engine [get [VERSION|FILE]]   the engines on this computer, and more of them
@@ -85,7 +89,8 @@ static class Program
                 case "pack": Pack.Run(rest); break;
                 case "find": var wall = rest.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (wall != null) rest.Remove(wall); var found = Models.Find(rest); if (wall != null) Models.Wall(found, Path.GetFullPath(wall)); break;
                 case "get": Models.Get(rest); break;
-                case "show": return Shown(rest);
+                case "show": return Shown(rest, Models.Show);
+                case "surface": return Shown(rest, Models.Grow);
                 case "guide": Console.WriteLine(Manual.Guide(string.Join(' ', rest), Engine.Core)); break;
                 case "api": Console.WriteLine(rest.Count > 0 ? Manual.Api(string.Join(' ', rest), Engine.Core).TrimEnd() : "Give a type or some words: ara api Vehicle, ara api spawn particles"); break;
                 case "sounds": Console.WriteLine(Manual.Sounds(string.Join(' ', rest), Path.Combine(Engine.Built, "assets", "sounds"))); break;
@@ -109,10 +114,10 @@ static class Program
         var lines = Help.Split('\n').ToList(); int first = lines.FindIndex(l => l.StartsWith($"  ara {command} ")); if (first < 0) return Help;
         int end = lines.FindIndex(first + 1, l => l.StartsWith("  ara ") || l.Trim() == ""); return string.Join('\n', lines[first..end].Select(l => l[2..])) + "\n\nAll commands and options: ara help";
     }
-    static int Shown(List<string> args)
+    static int Shown(List<string> args, Func<List<string>, string, (int, string)> make)
     {
-        var file = args.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (file != null) args.Remove(file); file = Path.GetFullPath(file ?? Path.Combine(Path.GetTempPath(), "ara-model.png"));
-        var (code, text) = Models.Show(args, file); Console.WriteLine(Mcp.Clean(text)); if (code == 0) Console.WriteLine($"Picture: {file}");
+        var photo = make == Models.Grow ? args.Find(File.Exists) : null; var file = args.FindLast(a => (a.EndsWith(".png") || a.EndsWith(".jpg")) && a != photo); if (file != null) args.Remove(file); file = Path.GetFullPath(file ?? Path.Combine(Path.GetTempPath(), "ara-model.png"));
+        var (code, text) = make(args, file); Console.WriteLine(Mcp.Clean(text)); if (code == 0) Console.WriteLine($"Picture: {file}");
         return code;
     }
     /// <summary>shot and film take the output file by its ending, wherever it stands.</summary>
