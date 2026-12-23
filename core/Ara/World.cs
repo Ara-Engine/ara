@@ -216,6 +216,13 @@ public static partial class World
         StartPending();
         ApplyTouched();
     }
+    /// <summary>Let the world live for a few ticks without anybody's hand on it, then hold it there. For the editor.</summary>
+    internal static void Glance(int ticks)
+    {
+        bool muted = Input.Muted; Playing = Input.Muted = true;
+        try { for (int i = 0; i < ticks; ++i) { RunTick(); RunFrame(Time.Step, 1); } } finally { Playing = false; Input.Muted = muted; }
+        RestoreMovers(); timers.Clear(); foreach (var s in sequences.ToArray()) s.Stop(); sequences.Clear(); tweens.Clear();
+    }
     internal static void RunDraw() { Seats.Lines(); if (Film.Showing) draw.Run(static c => { if (c is Cinema or PauseMenu or Video) c.Draw(); }); else draw.Run(static c => c.Draw()); }
 
     static ulong[] ids = new ulong[1024];

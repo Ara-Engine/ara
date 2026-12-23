@@ -10,7 +10,9 @@ public sealed class Skies : Component
     Weather air = null!;
     Swarm motes = null!;
     readonly Vector3[] places = new Vector3[500];
-    public void Use(Factory factory) => f = factory;
+    protected override bool InEditor => true;
+    /// <summary>The factory whose hour and storm the sky shows.</summary>
+    public void Use(Factory factory) { f = factory; if (App.Editing) Frame(); }
     /// <summary>Where the dust blows: around what the camera looks at.</summary>
     public Vector3 Around;
     public float Storm, Night;

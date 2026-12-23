@@ -27,6 +27,7 @@ sealed class Carrier : Component
 {
     public static Carrier? Now { get; private set; }
     public Health Life { get; private set; } = null!; bool gone;
+    protected override bool InEditor => true;
     public override void Start()
     {
         Now = this; Node.Add<MeshView>(v => v.Mesh = Yard.Halcyon); Node.Add<Body>(b => { b.Kind = BodyKind.Static; b.Fit = Fit.Exact; }); Life = Node.Add<Health>(h => { h.Max = 5000; h.Team = 1; }); Life.Died += _ => End(); float worst = 1;

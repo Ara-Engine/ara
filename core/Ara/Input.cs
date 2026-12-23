@@ -191,7 +191,7 @@ public static unsafe class Input
         Array.Copy(down, frameOld, Count);
         for (int i = 0; i < 4; ++i) pads[i].frameOld = Buttons(pads[i]);
     }
-    internal static void Reset() { Array.Clear(tickTaps); Array.Clear(frameTaps); padUsed = firstPads = false; Scripted.Load(null); }
+    internal static void Reset(bool script = true) { Array.Clear(tickTaps); Array.Clear(frameTaps); padUsed = firstPads = false; if (script) Scripted.Load(null); }
     /// <summary>Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Mouse=4:0@1-2" looks around,
     /// "Click=Play@1" clicks the button with that name, "Click=960:540@1" a place in interface units, Double= does it twice, "At=960:540@1-1.5" glides the pointer there, "Wheel=-1@2" scrolls, "Type=hello@3" types. "2:LX=1@0-3" and "2:PadA@1" are the second gamepad, which is there from then on.</summary>
     public static void Script(string script) => Scripted.Load(script);
@@ -217,7 +217,7 @@ static class Scripted
         foreach (var part in (script ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             var at = part.Split('@');
-            if (at.Length != 2) throw new FormatException($"'{part}' needs a time, such as W@0-3");
+            if (at.Length != 2) throw new FormatException($"'{part}' needs a time, such as W@0-3{(part.Contains(' ') ? ". Commas go between several: W@0-3, E@2" : "")}");
             var span = at[1].Split('-');
             float from = float.Parse(span[0]), to = span.Length > 1 ? float.Parse(span[1]) : from + .05f;
             var named = at[0].Split('=', 2); int pad = -1; if (named[0] is [>= '1' and <= '4', ':', _, ..]) { pad = named[0][0] - '1'; named[0] = named[0][2..]; }

@@ -35,13 +35,15 @@ public sealed class Player : Component
     static readonly Material okay = Ghost("#7dffb0"), not = Ghost("#ff4a38"), red = Ghost("#ff5040");
     static Material Ghost(Color c) => new(c.Fade(.42f), .8f) { Blend = Blend.Alpha, Glow = c, GlowPower = .5f, NoShadow = true };
 
+    protected override bool InEditor => true;
+
     public override void Start()
     {
         works = Get<Works>()!;
         Input.Bind("Rotate", Pad.Y, Key.R); Input.Bind("Undo", Pad.Back, Key.Z); Input.Bind("Demolish", Key.X);
         Input.Bind("Fast forward", Pad.RightStick, Key.F); Input.Bind("Next tool", Pad.RightShoulder); Input.Bind("Previous tool", Pad.LeftShoulder);
         Input.Bind("Next recipe", Pad.Right, Key.Tab); Input.Bind("Tips", Pad.Left, Key.H); Input.Bind("Launch", Pad.Up, Key.L); Input.Bind("Copy building", Pad.Down, Key.C);
-        var node = World.Spawn("Eye");
+        var node = World.Spawn("Eye", new(-29, 53, -31), Maths.Angles(new Vector3(47, 20, 0)));
         eye = node.Add<Camera>(c => { c.Fov = 38; c.Priority = 2; c.Far = 1800; });
         Map = node.Add<MapCamera>(m => { m.Nearest = 14; m.Farthest = 120; m.Tilt = new(36, 58); m.Limit = new(128, 128); });
         Swarm Ghosts(Mesh mesh) { var s = World.Spawn("Ghost belts").Add<Swarm>(s => { s.Mesh = mesh; s.Material = okay; s.Shadows = false; }); World.Ready(s); return s; }

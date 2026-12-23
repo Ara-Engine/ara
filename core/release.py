@@ -7,8 +7,9 @@
 
 The version stands in core/version.txt. Both engine libraries must have been built: python3 core/build.py, and core/build.py --windows.
 An engine is a folder laid out like this repository, without what only its makers need. ara (ara.exe) lies at its top.
+The one for the system at hand is unpacked and has to pass every test in core/tests.
 """
-import hashlib, os, shutil, struct, subprocess, sys, zipfile
+import hashlib, os, shutil, struct, subprocess, sys, tempfile, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -18,7 +19,7 @@ OUT = ROOT / "out/release" / VERSION
 COMPILER = {"windows": "dxcompiler.dll", "linux": "libdxcompiler.so"}  # only where games are made
 LIBRARIES = ["ara.dll", "SDL2.dll", "libara.so", "libSDL2-2.0.so.0"]    # both in every engine: "ara pack" makes games for both systems
 # Folders and files of the repository that an engine takes along
-TAKES = ("core/Ara/", "core/Game.props", "core/Directory.Build.props", "core/version.txt", "core/GUIDE.md", "core/API.md", "core/shaders/araSurface.hlsli", "core/shaders/surfaces/", "core/tests/Sound.cs", "core/tools/figures", "core/tools/cast.py", "core/tools/forge.py", "core/tools/moves.py",
+TAKES = ("core/Ara/", "core/Game.props", "core/Directory.Build.props", "core/version.txt", "core/GUIDE.md", "core/API.md", "core/languages/", "core/shaders/araSurface.hlsli", "core/shaders/surfaces/", "core/tests/Sound.cs", "core/tools/figures", "core/tools/cast.py", "core/tools/forge.py", "core/tools/moves.py",
          "games/", "docs/pictures/", "licenses/", "LICENSE", "README.md")
 PACKED = {".png", ".jpg", ".jpeg", ".ogg", ".mp3", ".webp", ".mp4", ".zip"}  # these do not get smaller
 
@@ -91,6 +92,21 @@ def hub(system):
     return pack(OUT / f"ara-hub-{VERSION}-{system}.zip", [(f, f"{folder.name}/{f.relative_to(folder)}") for f in folder.rglob("*") if f.is_file()])
 
 
+def prove(engine_file):
+    """The engine as somebody gets it passes every test: a file missing from TAKES shows here."""
+    with tempfile.TemporaryDirectory(dir=ROOT / "out") as place:
+        with zipfile.ZipFile(engine_file) as z:
+            z.extractall(place)
+        top = next(Path(place).iterdir())
+        shutil.copytree(ROOT / "core/tests", top / "core/tests", dirs_exist_ok=True, ignore=shutil.ignore_patterns(".ara"))
+        tool = top / ("ara.exe" if sys.platform == "win32" else "ara")
+        tool.chmod(0o755)
+        said = subprocess.run([str(tool), "test", str(top / "core/tests")], cwd=place, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=os.environ | {"PATH": f"{Path(dotnet()).parent}{os.pathsep}{os.environ['PATH']}"})
+        if said.returncode:
+            sys.exit(f"{engine_file.name} does not pass the tests:\n" + "\n".join(l for l in said.stdout.splitlines() if not l.startswith("  ok "))[-4000:])
+        print(f"{engine_file.name}: {said.stdout.splitlines()[-1]}")
+
+
 def setup(hub_file, engine_file):
     """The installer carries both archives behind its own program: see core/setup/Program.cs."""
     program = publish("core/setup", "windows", ROOT / "out/core/publish/setup")
@@ -118,6 +134,9 @@ def main():
         engines = dict(zip(systems, pool.map(engine, systems, tools)))
     for s in systems:
         made += [hubs[s], engines[s]]
+    here = {"win32": "windows", "linux": "linux"}.get(sys.platform)
+    if here in systems:
+        prove(engines[here])
     if "windows" in systems:
         made.append(setup(hubs["windows"], engines["windows"]))
     lines = []

@@ -73,26 +73,42 @@ static class Studio
     static string Where(Node n) => (n.Parent is { } p ? Where(p) + "/" : "") + Beside(n.Parent).ToList().IndexOf(n);
     static Node? At(string where) { Node? n = null; foreach (var part in where.Split('/')) if ((n = Beside(n).ElementAtOrDefault(int.Parse(part))) == null) break; return n; }
     static void Choose() { var again = State.Chosen; if (again.Length == 0) return; State.Chosen = []; Select([.. again.Select(At).OfType<Node>()]); }
+    static bool explained;
     static void FromCode()
     {
-        code = true; World.Clear(); World.ScenePath = null; Selected.Clear(); History.Clear(); World.Weather = Weather.Clear; World.Picture = Picture.For(Quality.Auto);
-        try { App.StartGame(); } catch (Exception e) { Log.Error(e); }
-        World.StartPending();
-        var c = World.All<Camera>().OrderByDescending(c => c.Priority).FirstOrDefault(); Recall("code", c?.Node);
+        void Build()
+        {
+            code = true; World.Clear(); World.ScenePath = null; Selected.Clear(); History.Clear(); World.Weather = Weather.Clear; World.Picture = Picture.For(Quality.Auto);
+            try { App.StartGame(); } catch (Exception e) { Log.Error(e); }
+            World.StartPending();
+        }
+        (Vector3, Quaternion)? Eye() => World.All<Camera>().OrderByDescending(c => c.Priority).FirstOrDefault() is { } c && c.Node.Position != default ? (c.Node.Position, c.Node.Rotation) : null;
+        Build(); var eye = Eye();
+        // Many games make their world only when their first component starts.
+        if (!Plane.On && (World.Find<Light>() == null || !World.All<MeshView>().Any()))
+        {
+            World.Glance(20); Quiet(); eye = Eye();
+            if (!explained && (explained = World.All<MeshView>().Any() || World.Find<Light>() != null)) Skin.Say("The game builds its world when it starts. This is how it looks then", "braces", Skin.Accent, 5);
+        }
+        // Others only place their camera then. The first time, look through it to begin where the player does.
+        else if (!Plane.On && !State.Views.ContainsKey("code")) { World.Glance(20); Quiet(); eye = Eye() ?? eye; Build(); }
+        Recall("code", eye);
     }
+    /// <summary>What a game leaves behind besides its world: music, talk, an open menu, lines.</summary>
+    static void Quiet() { Net.Reset(); Audio.Fresh(); Dialogue.Fresh(); Sketch.Fresh(); Seats.Fresh(); Ui.Close(); Ui.Theme = Skin.Theme; Input.Reset(script: false); App.MouseLook = false; World.ResetClock(); Rng.Game = new(1); }
     static void OpenNow(string path)
     {
         Remember(); if (!World.Load(path)) return;
-        code = false; Selected.Clear(); Asset = null; History.Clear(); State.Scene = path; World.StartPending(); Recall(path, World.Find<Camera>()?.Node); Keep();
+        code = false; Selected.Clear(); Asset = null; History.Clear(); State.Scene = path; World.StartPending(); Recall(path, World.Find<Camera>()?.Node is { } n ? (n.Position, n.Rotation) : null); Keep();
     }
     static string ViewKey => code ? "code" : World.ScenePath ?? "";
     static void Remember() { if (ViewKey != "") State.Views[ViewKey] = [Stage.At.X, Stage.At.Y, Stage.At.Z, Stage.Yaw, Stage.Pitch, Stage.Away, Stage.Speed, Stage.Flat]; }
     /// <summary>Back to where this scene was last looked at, or to its camera or road.</summary>
-    static void Recall(string key, Node? camera)
+    static void Recall(string key, (Vector3 at, Quaternion turn)? camera)
     {
         Stage.Flat = 0;
         if (State.Views.TryGetValue(key, out var v) && v.Length >= 7) (Stage.At, Stage.Yaw, Stage.Pitch, Stage.Away, Stage.Speed, Stage.Flat) = (new(v[0], v[1], v[2]), v[3], v[4], v[5], v[6], v.Length > 7 ? v[7] : 0);
-        else if (camera != null) { var a = camera.Rotation.ToAngles(); (Stage.At, Stage.Yaw, Stage.Pitch) = (camera.Position, a.Y, a.X); }
+        else if (camera is { } c) { var a = c.turn.ToAngles(); (Stage.At, Stage.Yaw, Stage.Pitch) = (c.at, a.Y, a.X); }
         // A race track has nothing in its middle, so look along the road where it comes nearest.
         else if (World.Find<Road>()?.Get<Spline>() is { Line.Count: > 4 } road && Enumerable.Range(0, road.Line.Count - 4).MinBy(i => road.Line[i].LengthSquared()) is var i && road.Line[i].Length() > 60)
         {
@@ -126,7 +142,7 @@ static class Studio
     static void NewScene() => Leave(() =>
     {
         StopNow(); code = false; World.Clear(); World.ScenePath = null; Selected.Clear(); History.Clear(); World.Weather = Weather.Clear; World.Picture = Picture.For(Quality.High);
-        World.Sun(140, 42); var ground = World.Show(Mesh.Box(60, .2f, 60), Surfaces.Grid(), new(0, -.1f, 0), null, BodyKind.Static); ground.Name = "Floor"; var eye = World.Camera(new(0, 3, -9), new(0, 1, 0)); World.StartPending(); Recall("", eye.Node);
+        World.Sun(140, 42); var ground = World.Show(Mesh.Box(60, .2f, 60), Surfaces.Grid(), new(0, -.1f, 0), null, BodyKind.Static); ground.Name = "Floor"; var eye = World.Camera(new(0, 3, -9), new(0, 1, 0)); World.StartPending(); Recall("", (eye.Node.Position, eye.Node.Rotation));
     });
     public static void MakePrefab(Node n) => Skin.AskText("Save as a reusable scene", n.Name, "Save", name =>
     {
@@ -175,7 +191,7 @@ static class Studio
     static void StopNow()
     {
         if (!World.Playing) return;
-        World.Playing = false; Net.Reset(); GameFocused = false; App.Paused = false; App.MouseLook = false; Input.Reset(); var path = code ? null : State.Scene;
+        World.Playing = false; Quiet(); GameFocused = false; App.Paused = false; var path = code ? null : State.Scene;
         if (kept == null) FromCode();
         else { World.Clear(); World.ResetClock(); World.Return(kept, true); World.ScenePath = path; World.StartPending(); }
         kept = null; Selected.AddRange(chosen.Select(World.ById).OfType<Node>()); Recall(ViewKey, null); App.Capture();

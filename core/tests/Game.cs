@@ -599,6 +599,25 @@ static class EditorTests
 {
     static string Tree() => string.Join(" ", World.roots.Where(n => !n.Helper).Select(Text));
     static string Text(Node n) => $"{n.Name}@{n.Position.X:0.#},{n.Position.Y:0.#},{n.Position.Z:0.#}" + (n.Children.Any() ? $"({string.Join(" ", n.Children.Select(Text))})" : "");
+    sealed class Builds : Component
+    {
+        public int Ticks, Frames; public Node? Made;
+        public override void Start() { World.Sun(); Made = World.Show(Mesh.Box(1, 1, 1), new Material("#888888"), new(0, 2, 0)); }
+        public override void Tick() { Ticks++; Made!.Position += Vector3.UnitX * .1f; }
+        public override void Frame() => Frames++;
+    }
+    /// <summary>The editor shows a game that makes everything in its Start: it runs for a moment and then nothing of it goes on.</summary>
+    [Test] static void AGlanceBuildsTheWorldAndHoldsIt()
+    {
+        var b = World.Spawn("Game").Add<Builds>();
+        try
+        {
+            World.Playing = false; World.StartPending(); Check.That(b.Made == null, "It started without a glance");
+            World.Glance(10); Check.That(b.Made != null && b.Ticks == 10, $"{b.Ticks} ticks"); float x = b.Made!.Position.X; Check.That(MathF.Abs(x - 1) < 1e-3f, $"It stands at {x}, where the last tick put it");
+            int frames = b.Frames; World.RunFrame(Time.Step, 1); Check.That(b.Frames == frames && b.Made.Position.X == x, "It went on by itself");
+        }
+        finally { World.Playing = true; }
+    }
     [Test] static void UndoTakesEveryEditBack()
     {
         Ara.Editor.History.Clear();

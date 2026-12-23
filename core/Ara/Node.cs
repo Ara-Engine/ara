@@ -336,7 +336,7 @@ internal sealed class Roster
     public void Run(Action<Component> action)
     {
         for (int i = 0, n = items.Count; i < n; ++i)
-            if (items[i] is { running: true, started: true } c)
+            if (items[i] is { running: true, started: true } c && (World.Playing || c.InEditor))
                 try { Seats.Act(c.node!.seat); using (new App.Timed(c)) action(c); } catch (Exception e) { World.Failed(c, e); }
         Seats.Act(0);
         if (holes > 16 && holes * 4 > items.Count) { items.RemoveAll(c => c == null); holes = 0; }
