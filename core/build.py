@@ -46,7 +46,7 @@ def upstream(repo):
     if (repo/"WickedEngine").is_dir():
         return
     repo.mkdir(parents=True, exist_ok=True)
-    for command in (["init", "-q"], ["remote", "add", "origin", "https://github.com/turanszkij/WickedEngine.git"], ["config", "core.autocrlf", "false"],
+    for command in (["init", "-q"], ["remote", "add", "origin", "https://github.com/turanszkij/WickedEngine.git"], ["config", "core.autocrlf", "false"], ["config", "core.eol", "lf"],
                     ["sparse-checkout", "set", "WickedEngine"], ["fetch", "--depth=1", "--filter=blob:none", "origin", WICKED], ["checkout", "--detach", WICKED]):
         sp.run(["git", "-C", str(repo), *command], check=True)
 

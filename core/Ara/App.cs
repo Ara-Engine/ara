@@ -390,6 +390,15 @@ public static unsafe class App
         }
     }
     static readonly Dictionary<string, double> times = []; static double inner; static bool watched;
+    static (int Ticks, double All, double Longest) weight;
+    /// <summary>What the ticks of the next while cost, for "ara check": from here until Weighed.</summary>
+    internal static void Weigh() { times.Clear(); inner = 0; watched = true; weight = default; }
+    /// <summary>Milliseconds of one tick on average, of the longest, and what took most of it.</summary>
+    internal static (double Tick, double Longest, List<(string Name, double Ms)> Parts) Weighed()
+    {
+        watched = false; double n = Math.Max(1, weight.Ticks);
+        return (weight.All / n, weight.Longest, [.. times.Select(t => (t.Key, t.Value * 1000 / n)).Where(t => t.Item2 >= .02).OrderByDescending(t => t.Item2)]);
+    }
     static string Slowest(int count, double least) => string.Join(", ", times.Where(t => t.Value >= least).OrderByDescending(t => t.Value).Take(count).Select(t => $"{t.Key} {t.Value * 1000:0.0}"));
     static readonly Stopwatch curtain = new(), started = Stopwatch.StartNew(); static string told = ""; internal static bool starting; static int main;
     /// <summary>What the game does when it starts.</summary>
@@ -485,6 +494,7 @@ public static unsafe class App
         }
         if (ticks == 0 && Net.On && (!Moving || Time.Scale == 0)) Net.Tick(); // the others go on
         Net.Speak(); Time.Frame++; long ticked = Stopwatch.GetTimestamp();
+        if (watched && ticks > 0) { double took = Stopwatch.GetElapsedTime(began, ticked).TotalMilliseconds; weight = (weight.Ticks + ticks, weight.All + took, Math.Max(weight.Longest, took / ticks)); }
         World.RunFrame(Moving ? dt * Time.Scale : World.Playing ? 0 : dt, Moving ? Maths.Clamp01(accumulator / Time.Step) : 1);
         if (Editing) Editor.Studio.Update();
         if (!draw) { Unseen(dt); return; }
