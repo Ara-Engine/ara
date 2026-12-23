@@ -89,15 +89,15 @@ public static class Flora
             b.Part(bark); b.Wind = 0; b.Tint = Color.White; var pick = new Rng((ulong)seed * 13 + 1);
             var foot = new List<Vector3> { points[0].at, new(0, height * .012f, 0), new(0, height * .035f, 0) }; for (int i = 1; i <= steps; ++i) if (points[i].at.Y > height * .05f && weight[i] > 0) foot.Add(points[i].at); int First(int i) => Math.Clamp(steps - (foot.Count - 1 - i), 1, steps);
             int top = 0; for (int i = 0; i <= steps; ++i) if (weight[i] > 0) top = i; float Trunky(int i) => Thick(Math.Min(top, First(i))) * (i == 0 ? 1.75f : i == 1 ? 1.4f : i == 2 ? 1.12f : i == foot.Count - 1 ? .7f : 1);
-            b.Tube(foot, Trunky, Math.Max(4, 14 - lod * 3), false);
+            b.Tube(foot, Trunky, Math.Max(4, 14 - lod * 3), false); var gloom = leaves == null ? Color.White : new Color(1, 1, 1) * .5f; // wood inside the crown lies in its shade
             foreach (var limb in limbs)
             {
                 float heavy = weight[limb[1]]; if (heavy < lod switch { 0 => 0, 1 => .5f, 2 => 2.5f, _ => 6 }) continue; float start = MathF.Min(Thick(limb[1]) * 1.15f, Thick(limb[0]) * .9f);
-                b.Wind = .03f + .12f / (1 + heavy); b.Tube([.. limb.Select(i => points[i].at)], i => i == 0 ? start : Thick(limb[i]) * (i == limb.Length - 1 ? .75f : 1), Math.Max(3, (heavy > 3 ? 8 : 5) - lod * 2), false);
+                b.Tint = gloom; b.Wind = .03f + .12f / (1 + heavy); b.Tube([.. limb.Select(i => points[i].at)], i => i == 0 ? start : Thick(limb[i]) * (i == limb.Length - 1 ? .75f : 1), Math.Max(3, (heavy > 3 ? 8 : 5) - lod * 2), false);
             }
             if (lod == 0 || leaves == null && lod == 1) // the twigs one sees through the gaps
             {
-                b.Wind = .16f;
+                b.Wind = .16f; b.Tint = gloom;
                 for (int m = 0; m < masses.Count; ++m) for (int k = 0; k < (leaves == null ? 11 : 4); ++k)
                 {
                     // They leave the outer part of a limb forwards and to the side, and split once
@@ -107,7 +107,7 @@ public static class Flora
                     if (leaves == null) for (int z = 0; z < 2; ++z) { var off = (way + pick.Direction * .9f + Vector3.UnitY * .2f).Unit(); var start = Vector3.Lerp(on, fork, .45f + z * .5f); b.Tube([start, start + off * reach * .45f], j => thin * (j == 0 ? .2f : .06f), 3, false); }
                 }
             }
-            if (leaves == null) continue; b.Part(leaves);
+            if (leaves == null) continue; b.Part(leaves); b.Tint = Color.White;
             int skip = lod switch { 0 => 1, 1 => 2, 2 => 4, _ => 9 }, count = 0; float larger = lod switch { 0 => 1, 1 => 1.36f, 2 => 1.9f, _ => 2.7f };
             for (int m = 0; m < masses.Count; ++m)
             {

@@ -6,18 +6,22 @@
 
 struct Picture { float4 color : SV_Target0, normal : SV_Target1, surface : SV_Target2; };
 
-Picture main(PixelInput input)
+// Runs for each of the eight samples of a pixel: a whole twig fits into one, and seen only once it would be there or not, a lump instead of leaves
+static const float2 places[8] = { float2(1, -3), float2(-1, 3), float2(5, 1), float2(-3, -5), float2(-5, 5), float2(-7, -1), float2(3, 7), float2(7, -7) };
+static const float sharper = -4;
+
+Picture main(PixelInput input, uint which : SV_SampleIndex)
 {
 	ShaderMaterial material = GetMaterial();
-	float4 uvsets = input.GetUVSets();
+	float4 uvsets = input.GetUVSets(); uvsets += (ddx_coarse(uvsets) * places[which].x + ddy_coarse(uvsets) * places[which].y) / 16;
 	half4 color = input.color, surface = half4(1, material.GetRoughness(), material.GetMetalness(), material.GetReflectance());
-	[branch] if (material.textures[BASECOLORMAP].IsValid()) color *= material.textures[BASECOLORMAP].Sample(sampler_objectshader, uvsets);
-	[branch] if (material.textures[SURFACEMAP].IsValid()) surface *= material.textures[SURFACEMAP].Sample(sampler_objectshader, uvsets);
+	[branch] if (material.textures[BASECOLORMAP].IsValid()) color *= material.textures[BASECOLORMAP].SampleBias(sampler_objectshader, uvsets, sharper);
+	[branch] if (material.textures[SURFACEMAP].IsValid()) surface *= material.textures[SURFACEMAP].SampleBias(sampler_objectshader, uvsets, sharper);
 	float3 N = normalize(input.nor);
 	[branch] if (material.textures[NORMALMAP].IsValid() && material.GetNormalMapStrength() > 0)
 	{
 		float3 bitangent = cross(input.tan.xyz, input.nor) * (input.tan.w < 0 ? -1 : 1);
-		float3 bump = float3(material.textures[NORMALMAP].Sample(sampler_objectshader, uvsets).rg, 1) * 2 - 1;
+		float3 bump = float3(material.textures[NORMALMAP].SampleBias(sampler_objectshader, uvsets, sharper).rg, 1) * 2 - 1;
 		N = normalize(lerp(N, mul(bump, float3x3(input.tan.xyz, bitangent, input.nor)), material.GetNormalMapStrength()));
 	}
 	float4 corner = mul(GetCamera().inverse_view_projection, float4(input.pos.xy / 256.0 * float2(2, -2) + float2(-1, 1), input.pos.z, 1));
@@ -30,6 +34,7 @@ Picture main(PixelInput input)
 	Picture o;
 	o.color = float4(saturate(color.rgb), 1);
 	o.normal = float4(N * 0.5 + 0.5, 1);
-	o.surface = float4(surface.r, surface.g, saturate(material.GetSSS().g), surface.a); // blue is how much light shines through
+	const float inside = dot(saturate(input.color.rgb), 1.0 / 3), leafy = saturate(material.GetSSS().g * 4); // leaves carry how deep in the crown they are as their shade
+	o.surface = float4(surface.r * lerp(1, inside * inside, leafy), surface.g, saturate(material.GetSSS().g), surface.a); // blue is how much light shines through
 	return o;
 }

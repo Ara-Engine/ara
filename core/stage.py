@@ -1031,13 +1031,13 @@ def picture_corner(text):
 def picture_light(text):
     """Flat pictures of far objects: they turn with the object, and leaves let light through as they do up close."""
     a, b = text.index("	half4 baseColor = "), text.index("	float3 V = input.GetViewVector();")
-    text = text[:a]+"""	half4 baseColor = impostorTex.Sample(sampler_linear_clamp, uv_col);
+    text = text[:a]+"""	half4 baseColor = impostorTex.SampleBias(sampler_linear_clamp, uv_col, -1);
 	half share = 1 / max(0.02, baseColor.a);
 	baseColor.rgb *= share * unpack_rgba(input.instanceColor).rgb * 2;
-	half3 N = normalize(impostorTex.Sample(sampler_linear_clamp, uv_nor).rgb * share * 2 - 1);
+	half3 N = normalize(impostorTex.SampleBias(sampler_linear_clamp, uv_nor, -1).rgb * share * 2 - 1);
 	float ara_s, ara_c; sincos(input.turn, ara_s, ara_c);
 	N = half3(N.x * ara_c + N.z * ara_s, N.y, -N.x * ara_s + N.z * ara_c);
-	half4 surfaceparams = impostorTex.Sample(sampler_linear_clamp, uv_sur) * share;
+	half4 surfaceparams = impostorTex.SampleBias(sampler_linear_clamp, uv_sur, -1) * share;
 	half occlusion = surfaceparams.r, roughness = surfaceparams.g, metalness = 0, reflectance = surfaceparams.a;
 
 """+text[b:]
@@ -1049,7 +1049,8 @@ def picture_light(text):
     text = replace(text, "	half4 color = 0;\n", """	float2 ara_at = float2(input.uv.x * 2 - 1, 1 - input.uv.y * 2);
 	float3 ara_front = normalize(float3(V.x, 0, V.z) + 1e-5), ara_side = float3(ara_front.z, 0, -ara_front.x);
 	float ara_lit = dot(normalize(ara_side * ara_at.x + float3(0, ara_at.y, 0) + ara_front * sqrt(saturate(1 - dot(ara_at, ara_at)) + 0.02)), GetSunDirection());
-	lighting.direct.diffuse *= lerp(1, lerp(0.1, 0.66, smoothstep(-0.3, 0.8, ara_lit)), saturate(surfaceparams.b * 2));
+	const float ara_own = dot(N, GetSunDirection()); // every mass of leaves shades itself and what lies behind it
+	lighting.direct.diffuse *= lerp(1, lerp(0.26, 0.7, smoothstep(-0.3, 0.8, ara_lit)) * lerp(0.12, 1.1, smoothstep(-0.3, 0.95, ara_own)), saturate(surfaceparams.b * 2));
 
 	half4 color = 0;
 """, "impostorPS")
@@ -1059,7 +1060,7 @@ def picture_light(text):
 def picture_hole(text):
     # Small ones cover part of a pixel. Showing them in that share of the frames adds up to a soft edge.
     # Near ones have more texels than pixels, and there an edge should be no wider than one pixel.
-    text = replace(text, "	coverage = AlphaToCoverage(", "	alpha = lerp(alpha, saturate((alpha - 0.45) / max(fwidth(alpha), 0.004) + 0.5), saturate(1.5 - impostorTex.CalculateLevelOfDetail(sampler_linear_clamp, input.uv)));\n	coverage = AlphaToCoverage(", "impostorPS_prepass")
+    text = replace(text, "	coverage = AlphaToCoverage(", "	alpha = lerp(alpha, saturate((alpha - 0.45) / max(fwidth(alpha), 0.004) + 0.5), saturate(-impostorTex.CalculateLevelOfDetailUnclamped(sampler_linear_clamp, input.uv)));\n	coverage = AlphaToCoverage(", "impostorPS_prepass")
     return text.replace("AlphaToCoverage(alpha, 0.75,", "AlphaToCoverage(alpha, 0.33,")
 
 
