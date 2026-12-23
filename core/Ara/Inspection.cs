@@ -161,7 +161,7 @@ static unsafe class Inspection
     static void Stiff()
     {
         foreach (var g in World.All<ModelView>().Where(v => v.Enabled && v.Model is { Human: true } && v.Node.ActiveInWorld && !v.Node.Components.Any(c => c is Animator or Ragdoll)).GroupBy(v => v.Model!.Source).Take(6))
-            Say(false, $"{Name(g.First().Node)}{(g.Count() > 1 ? $" and {Some(g.Count() - 1, "other")}" : "")} at {At(g.First().Node.Position)} {(g.Count() > 1 ? "stand" : "stands")} with straight arms, the way it was modelled. node.Add<Animator>().Play(\"idle\") makes it stand like a person", g.First().Node.Position, 1.5f, node: g.First().Node);
+            Say(false, $"{Name(g.First().Node)}{(g.Count() > 1 ? $" and {Some(g.Count() - 1, "other")}" : "")} at {At(g.First().Node.Position)} {(g.Count() > 1 ? "stand" : "stands")} with straight arms, the way it was modelled. node.Add<Animator>() makes it stand like a person", g.First().Node.Position, 1.5f, node: g.First().Node);
     }
 
     // ---- things in the air

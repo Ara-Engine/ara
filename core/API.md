@@ -195,6 +195,8 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `virtual void Leave(Contact contact)` A contact ended.
 - `virtual void Apply()` A property changed. Runs once per frame at most, and right after Start.
 - `void Remove()` Take this component off its node.
+- `T Add<T>()` Attach another component to the same node: World.Model("engine/models/man.glb", at).Add<Animator>().
+- `T Add<T>(Action<T> setup)` Attach another component to the same node and set it up before it starts.
 - `void Hear<T>(Action<T, int> act)` Do something whenever a message of this type arrives, with the number of the player who sent it. See Net.Send.
 - `void After(float seconds, Action action)` Run something later. Cancelled when the component goes away.
 - `void Every(float seconds, Func<bool> action)` Run something repeatedly until it returns false.
@@ -1769,7 +1771,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Gain; float Far`
 
 **component Animator** — Plays the animations of a ModelView with soft changes between them, and points hands, feet or the head at things in the world. Play and Blend are for a figure with a few movements, Moves for one with many, and Gait does all of it for whoever walks around.
-- `string Clip` Plays this when it starts.
+- `string Clip` Plays this when it starts. A person who is not told anything stands idle.
 - `bool RootMotion` Animations played with Play and Overlay move the figure over the ground, instead of code. In Moves, each state decides for itself.
 - `Moves Moves` States and what leads from one to another. Play and Overlay still work on top.
 - `string Current` Name of the animation or state that has the most influence now.

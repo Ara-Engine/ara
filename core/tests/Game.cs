@@ -632,6 +632,11 @@ static class EditorTests
         }
         finally { World.Playing = true; }
     }
+    [Test] static void SomebodyWithNothingToDoStandsIdle()
+    {
+        var man = World.Model("engine/models/man.glb"); man.Add<Animator>(); var hand = man.Part("Bip01 L Hand")!; App.Simulate(.3f, draw: true);
+        float wide = MathF.Abs(hand.World.Translation.X); Check.That(wide < .55f, $"The arms hang down, but a hand is {wide:0.00} m to the side");
+    }
     [Test] static void FiguresStandInTheEditorAsTheyBegin()
     {
         World.Clear(); var knight = World.Model("engine/models/knight.glb"); knight.Node.Add<Animator>(a => a.Clip = "idle"); knight.Strap(Arms.Shield(Color.White)); var hand = knight.Part("Bip01 L Hand")!;

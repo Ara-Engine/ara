@@ -285,6 +285,10 @@ public abstract class Component
     [Hide] public Quaternion Rotation { get => Node.Rotation; set => Node.Rotation = value; }
     public T? Get<T>() where T : class => Node.Get<T>();
     public T Need<T>() where T : Component, new() => Node.Need<T>();
+    /// <summary>Attach another component to the same node: World.Model("engine/models/man.glb", at).Add&lt;Animator&gt;().</summary>
+    public T Add<T>() where T : Component, new() => Node.Add<T>();
+    /// <summary>Attach another component to the same node and set it up before it starts.</summary>
+    public T Add<T>(Action<T> setup) where T : Component, new() => Node.Add(setup);
     /// <summary>In a network game: its node belongs to you.</summary>
     [Hide] public bool Mine => Node.Mine;
     /// <summary>Do something whenever a message of this type arrives, with the number of the player who sent it. See Net.Send.</summary>

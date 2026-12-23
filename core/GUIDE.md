@@ -257,7 +257,7 @@ That runs, jumps, scrolls and is lit. The 2D world is the plane where Z is 0, X 
 
 ## Moving figures
 
-`Animator` and `Gait` are enough for whoever only walks about. The feet find stairs and slopes, stand still while they stand, and step around when the figure turns on the spot; the body leans into a turn. When a figure does more than that, say what it does and what leads from one to the other:
+An `Animator` alone makes a person stand idle: `World.Model("engine/models/man.glb", at).Add<Animator>()`. With `Gait` it is enough for whoever only walks about. The feet find stairs and slopes, stand still while they stand, and step around when the figure turns on the spot; the body leans into a turn. When a figure does more than that, say what it does and what leads from one to the other:
 
 ```csharp
 var moves = new Moves();

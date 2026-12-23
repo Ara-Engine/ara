@@ -11,7 +11,7 @@ public sealed unsafe class Animator : Component
     Playing main, over; Medley? mix; int[] mixed = []; float value;
     readonly Dictionary<int, (Vector3 target, Vector3 pole, Quaternion turn, bool exact, float weight)> reach = [];
     readonly Dictionary<int, (Vector3 target, float weight, float limit)> looks = [];
-    /// <summary>Plays this when it starts.</summary>
+    /// <summary>Plays this when it starts. A person who is not told anything stands idle.</summary>
     public string Clip { get; set; } = "";
     public float Speed { get; set; } = 1;
     /// <summary>Animations played with Play and Overlay move the figure over the ground, instead of code. In Moves, each state decides for itself.</summary>
@@ -139,10 +139,13 @@ public sealed unsafe class Animator : Component
     internal void Show() { if (Model == null || Root == 0) return; shown = App.Clock; posed = default; var f = new Frames(stackalloc AraClipState[16]); foreach (var (clip, time, weight, bones, path) in Shown) f.Add(clip, time, weight, bones, path: path); Shown.Clear(); fixed (AraClipState* s = f.List) Native.ara_instance_pose(Root, s, f.Count, 0); }
     protected internal override bool InEditor => true;
     double shown = -1; (ulong, string) posed; bool lived; // it has played, and stays as it was
-    /// <summary>While editing it stands as its animation begins, or idle if it walks by itself.</summary>
+    (Model? of, int clip) rest;
+    /// <summary>What it does while nobody tells it anything: stand like a person, not like a model with its arms out.</summary>
+    int Rest(Model model) { if (rest.of == model) return rest.clip; if (model.Human && !Has("idle")) model.Borrow(); rest = (model, model.Human ? model.ClipIndex("idle") : -1); return rest.clip; }
+    /// <summary>While editing it stands as its animation begins, or idle.</summary>
     void Stand(Model model)
     {
-        var name = Clip != "" ? Clip : Get<Gait>()?.Idle ?? ""; if (name == "" || posed == (Root, name) || App.Clock - shown < .25) return; posed = (Root, name); if (!Has(name)) model.Borrow(); if (!Has(name)) return;
+        var name = Clip != "" ? Clip : Get<Gait>()?.Idle ?? (model.Human ? "idle" : ""); if (name == "" || posed == (Root, name) || App.Clock - shown < .25) return; posed = (Root, name); if (!Has(name)) model.Borrow(); if (!Has(name)) return;
         var f = new Frames(stackalloc AraClipState[16]); f.Add(model.ClipIndex(name), 0, 1); fixed (AraClipState* s = f.List) Native.ara_instance_pose(Root, s, f.Count, 0);
     }
     public override void Frame()
@@ -154,7 +157,8 @@ public sealed unsafe class Animator : Component
         {
             if (main.on) f.Add(main.clip, Wrap(Math.Max(0, main.time - back * main.speed), model.Clips[main.clip].Seconds, main.loop), 1, path: Path(main));
             else if (mix != null) mix.Fill(ref f, 1, null, false, false, RootMotion, back);
-            else player?.Fill(ref f, back, 0, 1);
+            else if (player != null) player.Fill(ref f, back, 0, 1);
+            else if (Rest(model) is >= 0 and var rest) f.Add(rest, Wrap(Time.Now * Speed + Root * .37, model.Clips[rest].Seconds, true), 1);
             player?.Fill(ref f, back, 1, 99);
             if (over.on) f.Add(over.clip, Wrap(Math.Max(0, over.time - back * over.speed), model.Clips[over.clip].Seconds, false), 1, over.bones, over.additive, path: Path(over));
         }
