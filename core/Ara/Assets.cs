@@ -292,7 +292,12 @@ public sealed unsafe class Material
     public static Material White { get => field ??= new(Color.White); private set; }
     /// <summary>Glows with the colour, unaffected by light.</summary>
     public static Material Light(Color color, float power = 4) => new(Color.Black) { Glow = color, GlowPower = power };
-    public static Material Glass(Color? tint = null) => new((tint ?? "#e8f4f2").Fade(.18f), .03f) { Blend = Blend.Alpha, Reflectance = .08f, NoShadow = true };
+    /// <summary>Clear glass: it mirrors what is around it, more so at a flat angle, and hardly catches light itself. A darker tint lets less through.</summary>
+    public static Material Glass(Color? tint = null)
+    {
+        var c = tint ?? "#e8f4f2"; float light = MathF.Max(c.R, MathF.Max(c.G, c.B)); // premultiplied, so that its reflections stay at full strength however clear it is
+        return new(new(c.R * .08f, c.G * .08f, c.B * .08f, 1.04f - .95f * light), .03f) { Blend = Blend.Premultiplied, Reflectance = .045f, NoShadow = true };
+    }
 }
 
 /// <summary>Triangles on the graphics card. Use the generators, a MeshBuilder, or a Model's meshes.</summary>

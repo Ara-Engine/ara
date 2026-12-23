@@ -63,6 +63,7 @@ public sealed unsafe class Springs : Component
     protected override void Toggled(bool now) { if (!now) Rest(); }
     public override void Stop() => Rest();
     void Rest() { if (on && view?.Root == root && root != 0) Native.ara_instance_springs(root, null, 0, null, 0); on = false; }
+    bool lee; double ask; // out of the wind, and when to look again
     public override void Frame()
     {
         view ??= Get<ModelView>(); if (view is not { Root: not 0, Model: { } model }) return;
@@ -70,7 +71,8 @@ public sealed unsafe class Springs : Component
         float size = MathF.Max(1, model.Bounds.Size.Y), far = MathF.Sqrt(Camera.Away(Node.Position)) / size * 1.8f; bool near = far < Distance * (on ? 1.1f : 1); // no switching to and fro at the edge
         if (!near) { Rest(); return; }
         if (!on) { Hang(model); on = true; }
-        var w = World.Weather; gust = w.Wind == default || Wind <= 0 ? 0 : Wind * (1 + w.Gusts * .6f * Noise.At(new Vector3((float)Time.Now * .9f, Node.Position.X * .1f, Node.Position.Z * .1f)));
+        var w = World.Weather; if (Time.Now >= ask) { ask = Time.Now + .8 + MathF.Abs(Node.Position.X * 7 % 1) * .4f; lee = w.Lee(Node.Position + Vector3.UnitY * size * .6f); }
+        gust = lee || w.Wind == default || Wind <= 0 ? 0 : Wind * (1 + w.Gusts * .6f * Noise.At(new Vector3((float)Time.Now * .9f, Node.Position.X * .1f, Node.Position.Z * .1f)));
         Native.ara_instance_sway(root, Time.Delta, w.Wind * gust);
     }
     void Hang(Model model)

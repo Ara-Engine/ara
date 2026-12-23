@@ -9,8 +9,8 @@ A game engine for people and AI agents to build big games with. You write C#, pr
 | ![Breach](docs/pictures/breach.jpg) | ![Void](docs/pictures/void.jpg) |
 | ![Coast](docs/pictures/coast.jpg) | ![Splash](docs/pictures/splash.jpg) |
 | ![Ember](docs/pictures/ember.jpg) | ![Burrow](docs/pictures/burrow.jpg) |
-| ![Bastion](docs/pictures/bastion.jpg) | ![Works](docs/pictures/works.jpg) |
-| ![Lantern](docs/pictures/lantern.jpg) | ![Start](docs/pictures/start.jpg) |
+| ![Museum](docs/pictures/museum.jpg) | ![Works](docs/pictures/works.jpg) |
+| ![Bastion](docs/pictures/bastion.jpg) | ![Lantern](docs/pictures/lantern.jpg) |
 
 These are pictures of the examples in [`games/`](games). Each is a complete small game, a test of the engine, and a template to start from:
 
@@ -25,6 +25,7 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 | `bastion` | Tower defence seen from above: a castle, three kinds of towers, a hundred and more attackers on the road at once |
 | `ember` | Sword and shield against enemies with minds of their own, a companion, a ruined abbey at dusk, and a last fight in two halves |
 | `burrow` | First person, under ground: dig anywhere for coal, ore and five embers, set lamps, keep warm, and mind the worm |
+| `museum` | First person horror. Five clocks to wind in a museum at night, and a suit of armour that walks whenever nobody looks at it |
 | `works` | A factory on a red planet: belts that carry every single item, smelters, assemblers, power, dust storms, undo, saving, and a rocket at the end. An AI agent that had never seen the engine built it in 25 minutes |
 | `lantern` | 2D. A platformer in a dark wood with pixel art, soft light and shadows, water, enemies and a last fight |
 
@@ -38,7 +39,7 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 
 ```sh
 ./ara setup                       # once: gets .NET if it is missing and builds the native part. ARA_JOBS=8 uses eight cores for it
-./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, works, ember, burrow, lantern, blank
+./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, works, ember, burrow, museum, lantern, blank
 cd MyGame
 ../ara edit                       # F5 plays, Esc comes back
 ../ara shot . out.png --at 2      # a picture without a window: this is how an AI looks at its work
@@ -122,6 +123,7 @@ Milliseconds of the graphics card for one picture at 1920×1080, December 2026, 
 | `ember` | a fight in the court, 6 s | 59.4 | 38.5 | 25.2 | 14.8 ¹ |
 | `burrow` | in the snow, 9 s | 48.8 | 32.2 | 19.6 | 9.5 ¹ |
 | `burrow` | in a cave by lamplight, 8 s | 47.2 | 29.8 | 18.7 | 10.6 ¹ |
+| `museum` | in the hall by flashlight, 5 s | 51.5 | 34.5 | 22.9 | – |
 | `works` | a factory at noon, 3 s | 31.7 | 21.6 | 12.2 | 7.0 ¹ |
 
 ¹ With another engine at work on the same card.

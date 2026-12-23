@@ -23,7 +23,7 @@ public static class Foley
         if (m.Stuff != Stuff.Auto) return m.Stuff;
         var s = m.Surface is "Ground" or "Scanned" or "Rock" && m.Scans is [var scan, ..] ? Named(scan) : Named(m.Surface);
         if (s == Stuff.Auto) s = Named(m.Name);
-        return s != Stuff.Auto ? s : m.Metalness > .5f ? Stuff.Metal : m.Blend == Blend.Alpha ? Stuff.Glass : Stuff.Stone;
+        return s != Stuff.Auto ? s : m.Metalness > .5f ? Stuff.Metal : m.Blend is Blend.Alpha or Blend.Premultiplied ? Stuff.Glass : Stuff.Stone;
     }
     /// <summary>What is at this place on a thing. The place matters for landscapes, which are many things at once.</summary>
     public static Stuff Of(Node? n, Vector3 at)

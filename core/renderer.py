@@ -530,6 +530,30 @@ def lasting_maps(text):
 		if (std::memcmp(&it->second.at, &at, sizeof(at)) != 0) it->second = { at, frame };
 		return it->second.moved == 0 || frame > it->second.moved + 60;
 	}
+	struct Shape { wi::vector<float> was; uint64_t number = 3; };
+	static wi::unordered_map<wi::ecs::Entity, Shape> shapes; // of figures and cloth near a lamp, as they were when they last moved
+	// A number that changes whenever these do by more than a tenth of a millimetre. 0 while they move. What swings never comes to rest completely
+	static uint64_t steady(wi::ecs::Entity what, const float* now, size_t count)
+	{
+		Shape& kept = shapes[what];
+		if (kept.was.size() == count)
+		{
+			float most = 0;
+			for (size_t i = 0; i < count; ++i) most = std::max(most, std::abs(kept.was[i] - now[i]));
+			if (most < 0.0001f) return kept.number;
+		}
+		kept.was.resize(count); std::memcpy(kept.was.data(), now, count * sizeof(float)); ++kept.number;
+		return 0;
+	}
+	// The same for the bones of a figure or the points of a cloth. 0 too if nothing tells
+	static uint64_t shape(const wi::scene::Scene& scene, wi::ecs::Entity id, const wi::scene::MeshComponent& mesh)
+	{
+		const auto* soft = scene.softbodies.GetComponent(id);
+		const auto* rig = soft == nullptr && mesh.IsSkinned() ? scene.armatures.GetComponent(mesh.armatureID) : nullptr;
+		const auto* bones = soft != nullptr ? &soft->boneData : rig != nullptr ? &rig->boneData : nullptr;
+		if (bones == nullptr || bones->empty() || !mesh.morph_targets.empty()) return 0;
+		return steady(soft != nullptr ? id : mesh.armatureID, (const float*)bones->data(), bones->size() * sizeof((*bones)[0]) / sizeof(float));
+	}
 }
 namespace wi::renderer
 {
@@ -698,18 +722,37 @@ inline void CreateDirLightShadowCams(const LightComponent& light, CameraComponen
 	static wi::vector<uint64_t> known; // of each object: 0 not looked at yet, 1 throws no shadow, 2 moves, else a number that changes when it does
 	known.clear();
 	known.resize(vis.scene->aabb_objects.size());
+	static wi::unordered_map<wi::ecs::Entity, uint64_t> asked; // the parts of a figure share its bones
+	asked.clear();
+	if (ara::shapes.size() > 2 * vis.scene->objects.GetCount() + 64)
+		ara::shapes.clear();
+	auto figure = [&](wi::ecs::Entity id, const MeshComponent& mesh) -> uint64_t {
+		const wi::ecs::Entity key = mesh.IsSkinned() && !vis.scene->softbodies.Contains(id) ? mesh.armatureID : id;
+		auto it = asked.find(key);
+		return it != asked.end() ? it->second : (asked[key] = ara::shape(*vis.scene, id, mesh));
+	};
 	auto look = [&](size_t i) -> uint64_t {
 		const ObjectComponent& object = vis.scene->objects[i];
 		if (!(vis.scene->aabb_objects[i].layerMask & vis.layerMask) || !object.IsRenderable() || !object.IsCastingShadow() || object.mesh_index >= vis.scene->meshes.GetCount()
 			|| wi::math::DistanceSquared(EYE, object.center) > sqr(object.draw_distance + object.radius))
 			return 1;
 		const MeshComponent& mesh = vis.scene->meshes[object.mesh_index];
-		if (mesh.streamoutBuffer.IsValid() || std::memcmp(&vis.scene->matrix_objects[i], &vis.scene->matrix_objects_prev[i], sizeof(XMFLOAT4X4)) != 0)
+		const XMFLOAT4X4& at = vis.scene->matrix_objects[i];
+		uint64_t sum = vis.scene->objects.GetEntity(i);
+		if (mesh.streamoutBuffer.IsValid())
+		{
+			const uint64_t bent = figure(object.meshID, mesh), place = bent ? ara::steady(sum, &at._11, 16) : 0;
+			if (place == 0)
+				return 2;
+			sum = ara::mix(ara::mix(sum, bent), place);
+		}
+		else if (std::memcmp(&at, &vis.scene->matrix_objects_prev[i], sizeof(at)) != 0)
 			return 2;
+		else
+			sum = ara::mix(sum, &at, sizeof(at));
 		for (const auto& subset : mesh.subsets)
 			if (subset.materialIndex < vis.scene->materials.GetCount() && vis.scene->materials[subset.materialIndex].IsUsingWind())
 				return 2;
-		uint64_t sum = ara::mix(vis.scene->objects.GetEntity(i), &vis.scene->matrix_objects[i], sizeof(XMFLOAT4X4));
 		sum = ara::mix(ara::mix(sum, object.mesh_index), (uint64_t)mesh.generalBuffer.internal_state.get());
 		return sum < 3 ? 3 : sum;
 	};

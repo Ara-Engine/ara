@@ -97,6 +97,12 @@ public sealed class Weather
     /// <summary>Stars and glowing gas, no air. The sun is World.Sun; see World.Planet too.</summary>
     public static Weather Space => new() { Sky = Sky.Colors, Horizon = "#0b1119", Zenith = "#10151f", Ambient = "#04060a", SkyPower = 1, Stars = 0, Haze = 0, Wind = default, Gusts = 0, Sounds = 0, CloudShadows = false, Dome = Surfaces.Space() };
 
+    /// <summary>Whether the wind stays out of a place: a roof above it, and walls towards the wind and away from it. Capes and cloth ask, so that nothing blows in a room.</summary>
+    public bool Lee(Vector3 at)
+    {
+        if (Wind.Flat().LengthSquared() < .01f) return true; var way = Wind.Flat().Unit(); const uint mask = 1u << Layers.World | 1u << Layers.Doors;
+        return Physics.Ray(at, Vector3.UnitY, out _, 14, mask) && Physics.Ray(at, -way, out _, 22, mask) && Physics.Ray(at, way, out _, 22, mask);
+    }
     /// <summary>What it looks like with the eye below a lake: the light fades by the metre into the colour of the water.</summary>
     bool below;
     internal Weather Under(Lake lake)

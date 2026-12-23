@@ -4,7 +4,7 @@
 // It comes from a map of the ground around the camera with one value for every cubic metre, see Skylight.cs. There is none where nobody dug.
 static half ara_open = 1;
 static bool ara_mapped = false; // there is such a map
-static half ara_sees = 1; // how much of the sky the reflection at a place really shows. The probes of the bounced light know, see araProbes.hlsli
+static half3 ara_sees = 1; // how much of the sky the reflection at a place really shows. The probes of the bounced light know, see araProbes.hlsli
 inline half AraOpen(float3 p, float3 n, bool seen = false)
 {
 	int id = int(GetWeather().rain_scale + 0.5) - 1; // see araDry.hlsli

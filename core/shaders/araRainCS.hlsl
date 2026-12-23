@@ -28,7 +28,7 @@ inline bool Sheltered(float3 P)
 	float3 at = mul(GetFrame().rain_blocker_matrix, float4(P + float3(0, 0.08, 0), 1)).xyz, uv = clipspace_to_uv(at);
 	if (!is_saturated(uv)) return false;
 	uv.xy = mad(uv.xy, GetFrame().rain_blocker_mad.xy, GetFrame().rain_blocker_mad.zw);
-	return bindless_textures[descriptor_index(GetFrame().texture_shadowatlas_index)].SampleLevel(sampler_point_clamp, uv.xy, 0).r > at.z;
+	return any(bindless_textures[descriptor_index(GetFrame().texture_shadowatlas_index)].GatherRed(sampler_point_clamp, uv.xy) > at.z); // four of its coarse squares, or it would rain along the walls of a room
 }
 
 // Light that a drop sends to the camera: strongest from lamps behind it. The second half of the tile list holds the lamps for things in
@@ -96,6 +96,7 @@ void main(uint3 id : SV_DispatchThreadID)
 	{
 		const float cell = cells[k], a = from[k], b = min(to[k], reach);
 		if (a >= b) break;
+		[branch] if (Sheltered(eye + D * a) && Sheltered(eye + D * b) && Sheltered(eye + D * (a + b) * 0.5)) continue; // all of it under a roof
 		// Walk through the squares the ray crosses, seen along the fall.
 		float2 p = dir * (a * across / cell);
 		float2 square = floor(p), step_to = float2(dir.x < 0 ? -1 : 1, dir.y < 0 ? -1 : 1), grow = 1 / max(1e-4, abs(dir));

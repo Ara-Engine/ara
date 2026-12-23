@@ -432,11 +432,11 @@ inline void AraCallVertex(uint id, inout AraVertex v) { ara_own::Vertex(v); }
 
 // ---- weather
 #include "araOpen.hlsli"
-inline float AraShelter(float3 P)
+inline float AraShelter(float3 P, float3 N)
 {
 	// The renderer keeps a depth map from above while it rains, to stop drops under roofs.
 	if (GetFrame().texture_shadowatlas_index < 0 || !any(GetFrame().rain_blocker_mad)) return 0;
-	float3 at = mul(GetFrame().rain_blocker_matrix, float4(P + float3(0, 0.15, 0), 1)).xyz;
+	float3 at = mul(GetFrame().rain_blocker_matrix, float4(P + float3(N.x * 0.4, 0.15, N.z * 0.4), 1)).xyz; // a wall belongs to the side it faces
 	float3 uv = clipspace_to_uv(at);
 	if (any(uv.xy < 0.0) || any(uv.xy > 1.0)) return 0;
 	uv.xy = mad(uv.xy, GetFrame().rain_blocker_mad.xy, GetFrame().rain_blocker_mad.zw);
@@ -444,7 +444,7 @@ inline float AraShelter(float3 P)
 	float2 texel; map.GetDimensions(texel.x, texel.y); texel = 1.4 / texel;
 	float open = 0;
 	for (int i = 0; i < 4; ++i) open += map.SampleCmpLevelZero(sampler_cmp_depth, uv.xy + texel * float2(i & 1 ? 1 : -1, i & 2 ? 1 : -1), at.z).r;
-	return 1 - open * 0.25;
+	return saturate(2 - open * 0.5); // dry up to the edge of the roof, and a little beyond
 }
 
 inline float2 AraRipples(float2 p, float amount)
@@ -515,7 +515,7 @@ inline void AraWeather(inout AraSurface s, float4x4 m, float amount)
 	float wet = sky.y * amount, pools = sky.z * amount, snow = sky.w * amount;
 	[branch] if (wet + pools + snow <= 0.001) return;
 	float open = saturate(1 - s.shelter);
-	[branch] if (!s.secondary) open *= 1 - AraShelter(s.position) * 0.85;
+	[branch] if (!s.secondary) open *= 1 - AraShelter(s.position, s.up);
 	open *= smoothstep(0.3, 0.65, AraOpen(s.position, s.up)); // neither falls into caves and dug rooms
 	float flat_ground = smoothstep(0.93, 0.995, s.up.y);
 	float faces_up = saturate(s.up.y * 0.7 + 0.5);

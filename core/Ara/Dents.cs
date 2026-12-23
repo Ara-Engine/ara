@@ -178,8 +178,10 @@ public sealed unsafe class Cloth : Component
     {
         if (id == 0) return;
         if (Node.Matrix != last) { last = Node.Matrix; foreach (var (i, at) in pins) Native.ara_cloth_pin(id, i, Vector3.Transform(at, last)); }
-        if (Wind > 0) { var w = World.Weather.Wind * Wind; float gust = 1 + World.Weather.Gusts * .6f * Noise.At(new Vector3((float)Time.Now * .9f, Position.X * .1f, Position.Z * .1f)); Native.ara_cloth_wind(id, w * gust); }
+        if (Time.Now >= ask) { ask = Time.Now + 1; lee = World.Weather.Lee(Position); }
+        if (Wind > 0) { var w = lee ? default : World.Weather.Wind * Wind; float gust = 1 + World.Weather.Gusts * .6f * Noise.At(new Vector3((float)Time.Now * .9f, Position.X * .1f, Position.Z * .1f)); Native.ara_cloth_wind(id, w * gust); }
     }
+    bool lee; double ask; // out of the wind, and when to look again
     void Look(bool on) { var o = new AraObject { color = Vector4.One, emissive = Vector4.One, flags = 16 | (on ? 0u : 1) }; Native.ara_object_set(view, &o); }
     protected override void Toggled(bool on) { if (view != 0) Look(on); }
     /// <summary>While editing nothing moves it, so it is made again where its node went.</summary>

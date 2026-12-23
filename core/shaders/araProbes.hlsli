@@ -160,10 +160,10 @@ inline float3 ara_irradiance(float3 N)
 }
 
 // A house without this would mirror the open sky in its floors and walls. The probes tell how much light really comes from there, for a place ddgi_sample_irradiance was asked about
-inline half ara_sees_sky(half3 R, half3 sky)
+// Each colour on its own: a room lit by a lamp at night has light enough, but none of the blue outside.
+inline half3 ara_sees_sky(half3 R, half3 sky)
 {
-	const float3 grey = float3(0.299, 0.587, 0.114);
-	return lerp(saturate(dot(ara_irradiance(R), grey) / max(0.00001, dot(sky, grey))), 1, ara_beyond);
+	return (half3)lerp(saturate(ara_irradiance(R) / max(0.00001, sky)), 1, ara_beyond);
 }
 
 // The light that arrives at a surface from everywhere, divided by PI, and the direction most of it comes from

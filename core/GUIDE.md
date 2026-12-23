@@ -3,7 +3,7 @@
 Everything you need to make a game. `ara guide` prints the beginning and the list of topics, `ara guide sea` one of them, so nobody has to read it all at once. [API.md](API.md) lists every type and method: `ara api Vehicle` searches it.
 
 ```sh
-ara new MyGame                  # or: --from blank | start | bastion | works | coast | wilds | breach | void | splash | ember | burrow
+ara new MyGame                  # or: --from blank | start | bastion | works | coast | wilds | breach | void | splash | ember | burrow | museum
 cd MyGame
 ara edit                        # the editor. F5 plays, Esc comes back
 ara run                         # only the game
@@ -128,7 +128,7 @@ shop.Switch(false, "office"); shop.Where(player.Position);                   // 
 - A light of your own needs about 5.5 × its distance to the floor squared as `Power` to light that floor: 22 at 2 m, 50 at 3 m, 550 at 10 m. A lamp with `Shadows` stays in its room.
 - Daylight comes in through windows and doors and from wall to wall by itself. Walls let nothing through from .1 m on.
 
-**A flashlight.** `player.Node.Add<Flashlight>()` puts one in the hand of whoever plays: a bright middle with a soft ring, shadows, a little behind the view, on and off with F. `Flicker` lets it fail, `Power` 45 suits a house and 150 a wood at night. Rain stays outside of whatever has a roof, so a storm can rage around a dark house.
+**A flashlight.** `player.Node.Add<Flashlight>()` puts one in the hand of whoever plays: a bright middle with a soft ring, shadows, a little behind the view, on and off with F. `Flicker` lets it fail, `Power` 45 suits a house and 150 a wood at night. Rain stays outside of whatever has a roof, so a storm can rage around a dark house, and no wind moves capes and curtains in a closed room. `games/museum` is a whole night with it.
 
 **Signs.** `MeshBuilder.Letters("ANTIQUES", height: .5f, depth: .06f)` makes solid letters in any language, read from +Z. `Extrude(outline, depth, holes)` cuts a plate with holes in it.
 
@@ -703,4 +703,4 @@ The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` w
 - In shaders `line` is a reserved word, and `?:` on vectors is written `select(condition, a, b)`.
 - A class of yours with the name of an engine class wins inside your game. That is handy when you mean it, and puzzling when a `Tower` or a `Match` of yours and one of the engine's meet later: rename yours.
 - Something looks wrong? `--buffer colours` (or `normals`, `roughness`, `metal`, `light`) saves the same picture once more with only that, which tells whether a material or the light is to blame. `ao`, `gi`, `shadow`, `reflections`, `velocity`, `depth` and `hdr` are parts of the renderer. The eye menu of the editor has the first five. `--flaws` reports pixels that are not a number, and `--validate` prints what Vulkan's checking layer complains about (for changes to the renderer or a shader).
-- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `works` is a factory of integers with its picture beside it, thousands of moving things, undo and saving; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network; `burrow` is about digging, with caves, light, warmth and a worm in the dark; `lantern` is 2D, with lamps, a boss and art made by its own scripts; `ember` has sword fights, a companion, enemies with minds and a boss in two halves. Copy from them freely.
+- The examples in `games/` are short and complete. `bastion` is seen from above, with a map camera, building with the pointer and waves of attackers; `works` is a factory of integers with its picture beside it, thousands of moving things, undo and saving; `wilds` has land, villages, animals, riding, gliding and swimming; `breach` has guards, guns and buildings that fall; `coast` has cars, a road and rivals; `void` has ships, a fleet battle and planets; `splash` has rounds, robots that think and players over the network; `burrow` is about digging, with caves, light, warmth and a worm in the dark; `museum` is a house at night, with rooms, doors, a flashlight, clocks to wind and something that moves only unseen; `lantern` is 2D, with lamps, a boss and art made by its own scripts; `ember` has sword fights, a companion, enemies with minds and a boss in two halves. Copy from them freely.

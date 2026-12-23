@@ -414,11 +414,11 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `Material With(int slot, Scan scan)` Give the surface function a scan to read. Null keeps what is there.
 - `Material With(int slot, float x, float y = 0, float z = 0, float w = 0)` The same with plain numbers: With(0, .3f, 2).
 - `static Material Light(Color color, float power = 4)` Glows with the colour, unaffected by light.
+- `static Material Glass(Color? tint = null)` Clear glass: it mirrors what is around it, more so at a flat angle, and hardly catches light itself. A darker tint lets less through.
 - `void Save(string path)`
 - `Material Copy()`
 - `Material With(int param, Vector4 value)`
 - `Material With(int param, Color value)`
-- `static Material Glass(Color? tint = null)`
 
 **class Mesh** — Triangles on the graphics card. Use the generators, a MeshBuilder, or a Model's meshes.
 - `string Source` How to make it again, for scene files: "box 1 2 1" or "Models/tree.glb#2".
@@ -566,6 +566,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Weather Space` Stars and glowing gas, no air. The sun is World.Sun; see World.Planet too.
 - `Sky Sky; Texture Panorama; float Stars; float FogStart; float FogBase; Vector3 Wind; float Gusts; float CloudBase; float CloudDepth; float CloudDensity; float CloudSpeed; bool CloudShadows; Color RainColor; float Puddles; bool Ocean; float SeaLevel; float WaveChop; Color WaterColor; static Weather Clear; static Weather Overcast; static Weather Storm; static Weather Drizzle; static Weather Winter; static Weather Mist`
 - `static Weather Mix(Weather a, Weather b, float t)` Halfway between two kinds of weather. Switches such as the sky type change at the middle.
+- `bool Lee(Vector3 at)` Whether the wind stays out of a place: a roof above it, and walls towards the wind and away from it. Capes and cloth ask, so that nothing blows in a room.
 - `Weather Copy()`
 
 **enum Quality** `Auto Low Medium High Ultra`

@@ -84,4 +84,10 @@ static class HouseTests
         Check.That(light.Lamp.Power == 50 && Off() < 1, $"It shines ahead, but {light.Lamp.Power} and {Off():0.0} degrees off"); eyes.Yaw += 60; App.Simulate(.05f, true); Check.That(Off() is > 5 and < 60, $"The hand comes after the eyes, but is {Off():0.0} degrees off"); App.Simulate(1, true); Check.That(Off() < 1, $"and gets there: {Off():0.0}");
         bool told = true; light.Switched += on => told = on; Input.Script("F@.1"); App.Simulate(.4f, true); Check.That(!light.On && !told && light.Lamp.Power == 0, "F switches it off"); var lamp = light.Lamp.Node; who.Destroy(); App.Simulate(.1f); Check.That(!lamp.Alive, "and it goes with its owner");
     }
+
+    [Test] static void NoWindBlowsInAClosedRoom()
+    {
+        World.Clear(); World.Ground(60); World.Weather = new() { Wind = new(9, 0, 4) }; World.Building(default, b => { b.Room("a", 0, 0, 5, 4); b.Window("a", Side.South); b.Door("a", Side.North); }); App.Simulate(.1f, true);
+        Check.That(World.Weather.Lee(new(2.5f, 1, 2)), "Inside it is still"); Check.That(!World.Weather.Lee(new(2.5f, 1, -3)) && !World.Weather.Lee(new(2.5f, 5, 2)), "Beside the house and above it the wind blows");
+    }
 }
