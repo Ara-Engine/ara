@@ -2,7 +2,7 @@
 """Build the native runtime into out/core/engine. Games never run this, only engine changes do.
 
   core/build.py            compile what changed, link, stage shaders, regenerate the C# bindings
-  core/build.py --setup    also build the pinned renderer first (about ten minutes, once)
+  core/build.py --setup    also build the pinned renderer first (about ten minutes, once; ARA_JOBS=8 compiles eight files at a time instead of two)
   core/build.py --windows  on Linux: make the Windows library too, for ara pack --for windows
 """
 import argparse
@@ -26,6 +26,7 @@ out = root/"out/core"
 engine = out/"engine"
 WICKED = "42f03d3b89adf2afe6087555b8d96e6399a24dd2"
 WINDOWS = os.name == "nt"
+JOBS = int(os.environ.get("ARA_JOBS", 2))  # files compiled at once, each with up to 1.5 GB
 if WINDOWS and not sys.flags.utf8_mode:
     raise SystemExit(sp.call([sys.executable, "-X", "utf8", *sys.argv]))
 LLVM = root/".tools/llvm/usr/lib/llvm-21/bin"
@@ -120,7 +121,7 @@ class Linux:
         sp.run(["cmake", "-S", self.sdk.parent, "-B", self.wicked, "-G", "Ninja", *OPTIONS, f"-DCMAKE_C_COMPILER={self.compiler('clang')}", f"-DCMAKE_CXX_COMPILER={self.compiler('clang++')}",
                 f"-DSDL2_DIR={self.deps}/lib/x86_64-linux-gnu/cmake/SDL2", f"-DCMAKE_C_FLAGS={flags}", f"-DCMAKE_CXX_FLAGS={flags}", "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -static-libgcc -static-libstdc++ -Wl,--allow-shlib-undefined",
                 "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG", "-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG", "-DWICKED_PIC=ON"], env=env, check=True)
-        sp.run(["cmake", "--build", self.wicked, "--target", "WickedEngine_ext_shaders", "-j2"], env=env, check=True)
+        sp.run(["cmake", "--build", self.wicked, "--target", "WickedEngine_ext_shaders", f"-j{JOBS}"], env=env, check=True)
 
     def compile(self, source, target, dep, base):
         first = [self.compiler("clang"), "-O2", "-DNDEBUG", *self.old, *self.usual] if source.suffix == ".c" else [
@@ -148,9 +149,10 @@ class Windows:
     system = root/"out/windows-sdk"      # laid out like the installed ones: "VC/Tools/MSVC/VERSION" and "Windows Kits/10"
 
     def __init__(self):
+        if WINDOWS:
+            os.environ.update(developer_shell())  # not only for the child: Windows looks for a program on the path of the one that starts it
         self.env = dict(os.environ)
         if WINDOWS:
-            self.env.update(developer_shell())
             self.cl, self.linker, self.extra = "cl", "link", []
         else:
             self.cl, self.linker = str(LLVM/"clang-cl"), str(LLVM/"lld-link")
@@ -198,7 +200,7 @@ class Windows:
                          f"-DCMAKE_LINKER={self.linker}", f"-DCMAKE_AR={lib}", f"-DCMAKE_RC_COMPILER={rc}", "-DCMAKE_MT=true",
                          "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY", f"-DCMAKE_C_FLAGS={flags}", f"-DCMAKE_CXX_FLAGS={flags}"]
         sp.run(["cmake", "-S", self.sdk.parent, "-B", self.wicked, "-G", "Ninja", *OPTIONS, *toolchain, "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"], env=env, check=True)
-        sp.run(["cmake", "--build", self.wicked, "--target", "WickedEngine_ext_shaders", "-j2"], env=env, check=True)
+        sp.run(["cmake", "--build", self.wicked, "--target", "WickedEngine_ext_shaders", f"-j{JOBS}"], env=env, check=True)
 
     def compile(self, source, target, dep, base):
         first = [self.cl, "/nologo", "/O2", "/DNDEBUG", "/D_CRT_SECURE_NO_WARNINGS", "/MT", *self.extra] if source.suffix == ".c" else [
@@ -291,7 +293,7 @@ def compile_all(kit):
             command_file(job[2]).write_text(" ".join(job[1]))
         return job[0], r, time.time()-started
     failed = False
-    with ThreadPoolExecutor(2) as pool:
+    with ThreadPoolExecutor(JOBS) as pool:
         for source, r, seconds in pool.map(run, jobs):
             print(f"  {source.name:<16}{seconds:5.1f} s", flush=True)
             text = r.stderr+(r.stdout if "warning" in r.stdout or "error" in r.stdout else "")

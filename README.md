@@ -33,7 +33,7 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 **With the command line**, from this repository:
 
 ```sh
-./ara setup                       # once: gets .NET if it is missing and builds the native part
+./ara setup                       # once: gets .NET if it is missing and builds the native part. ARA_JOBS=8 uses eight cores for it
 ./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, ember, lantern, blank
 cd MyGame
 ../ara edit                       # F5 plays, Esc comes back
