@@ -124,7 +124,75 @@ What follows a fixed way, such as a train, a patrol or a wave of attackers, need
 
 ## Sound
 
-`Sound.Play("Sounds/door", at)` finds the file, picks one of several versions, and mutes it with distance. `SoundSource` stays on a node. Steps, knocks, breaking, rain, wind, thunder and engines play by themselves, chosen by what things are made of (`Material.Stuff`). Give a walking figure or animal `Steps`: it is heard, and leaves prints in snow, sand and bare earth (`Prints = false` for none). `Audio.Room` sets the echo. Put music on `Bus.Music` so the player's volume setting reaches it.
+```csharp
+Sound.Play("Sounds/door", at);                                      // finds the file, picks one of several versions, fades with distance
+radio.Effects = Effects.Radio;                                      // one SoundSource through a tin loudspeaker
+Audio.Effects(Bus.Voices, new() { Echo = .4f, EchoTime = .3f });     // a whole group
+static readonly Mix Dream = new() { World = new() { LowPass = 1500, Reverb = .4f }, [Bus.Music] = new() { Pitch = -3 } };
+Dream.Blend(1, seconds: 2);                                         // everything sounds like that from now on. Blend(0) ends it
+```
+
+`SoundSource` stays on a node. Steps, knocks, breaking, rain, wind, thunder and engines play by themselves, chosen by what things are made of (`Material.Stuff`). Give a walking figure or animal `Steps`: it is heard, and leaves prints in snow, sand and bare earth (`Prints = false` for none).
+
+Much happens without a word. Walls muffle what is behind them, and rays look for walls and roofs around the listener, so a cave rings and a field does not (`Audio.Room(size, wet)` decides it by hand, `Audio.Walls = false` lets everything through). Under water it gets dull, `PauseMenu` holds the game's sounds where they are, `Hud.Wounds` brings the heartbeat. Music makes room for voices and explosions; `Audio.Duck` adds pairs of your own. What stays loud for long is turned down, nothing ever clips, and the player chooses the range in the settings. There is room for 128 voices; with more, the quietest give way, and `Priority` counts for 6 dB a step. `Sound.Copies` limits one sound.
+
+`Effects` has `LowPass HighPass Bass Middle Treble Squeeze Drive Pitch Echo Reverb Gain`. Put music on `Bus.Music` and speech on `Bus.Voices`, so the player's volumes reach them.
+
+**Music that follows the game.** Sections are stacks of layers, all at the same speed:
+
+```csharp
+static readonly Song song = new(100) { ["calm"] = ["Music/pads.ogg", "Music/harp.ogg"], ["fight"] = ["Music/pads.ogg", "Music/drums.ogg", "Music/brass.ogg"] };
+song.Play("calm"); song.Intensity = danger;                          // brings the layers in one after another
+song.Go("fight");                                                    // on the next bar. Cue.Beat is sooner, Cue.End waits for the section
+song.Sting("Music/found.ogg"); song.Beats += n => lamp.Pulse();
+```
+
+**Places.** An `AmbienceZone` is a box or a ball with a loop that fades into the next zone at its edge. `StraySounds` on the same node scatters drips, creaks or birds around the listener.
+
+Nobody has to trust their ears: `Audio.Level(Bus.Music)` gives peak, loudness in LUFS and how much is being turned down, and in a test `Hear` in `core/tests/Sound.cs` shows how to measure tones and echoes.
+
+## People who talk
+
+A conversation is a text file that a writer can edit. `Assets/dialogue/runa.txt`:
+
+```
+Runa = Old Runa, #ffc873
+
+== start
+Runa (happy): So you are the one with the wing. | Good to see you again.
+* Who are you?
+  Runa: The one who keeps the lamps.
+  -> start
++ [Coins >= 3] A lantern, please. -> sold
++ Farewell.
+
+== sold
+> Coins -= 3
+> Lantern = true
+Runa: Mind the wind.
+```
+
+A `*` choice is gone once it was taken, a `+` stays. `[…]` is a condition and `>` does something. After ` | ` stands what is said the next time.
+
+```csharp
+node.Add<Speaker>(s => { s.Called = "Runa"; s.Script = "dialogue/runa.txt"; });
+runa.Talk(player);                       // Coins and Lantern are fields of what you hand over. Names nobody has are remembered in Dialogue.Memory
+runa.Say("Over here!");                  // without a conversation
+Subtitles.Show("", "[thunder]", at: place);
+```
+
+Letters type themselves, the lips move, the mood shows in the face, the camera comes close, and arrows, numbers, mouse and gamepad choose. Without a recording a voice of syllables speaks; end a line with `@voices/runa_01.ogg` to give it one (`voices/ar/runa_01.ogg` is taken in Arabic), or use `Say(text, recording)`. Mistakes in a file are reported with their line when it opens. `Portrait` shows a picture in place of the 3D face, `Dialogue.Interface = false` leaves the drawing to you. Who speaks out of sight gets an arrow beside the subtitle, and players choose its size. `games/wilds` has a whole one: walk up to old Runar.
+
+## Films
+
+```csharp
+Film.Show("films/intro.mp4", () => title.Show(true));                                        // over the whole window. The game waits, a key pressed twice skips
+World.Spawn<Film>(new(0, 2, 5), f => { f.File = "films/news.mp4"; f.Loop = true; });           // on a panel in the world, heard from there
+tv.Node.Add<Film>(f => { f.File = "films/news.mp4"; f.On = FilmOn.Model; f.Surface = "Screen"; }); // on a material of a model
+poster.GlowMap = film.Image;                                                                  // anywhere else, also Ui.Image
+```
+
+MP4 with H.264 pictures (8 bit, 4:2:0, not interlaced) and AAC sound; `ffmpeg -i in.mov -c:v libx264 -pix_fmt yuv420p -c:a aac out.mp4` makes one of anything. The processor decodes it on a thread of its own, so every graphics card shows it: a 1080p picture takes about 8 ms there, and 4K is too much for smaller machines. Subtitles lie beside it: `intro.srt`, `intro.ar.srt`. `Time` jumps, `Speed` changes the pace, `Playing` stops it, `Ended` tells. Patents on H.264 still run in some countries; the licence is free for small numbers of copies, so look at it before you sell a great many.
 
 ## Interface
 
@@ -143,6 +211,26 @@ public override void Draw()
 Controls work with mouse, keyboard and gamepad: `Button Toggle Slider Choice Field Number Scroll`. `Ui.Theme` restyles all of them. `Hud` has a compass, crosshair, damage arcs, key prompts and marks in the world. Add a `PauseMenu` component to a node and Escape opens a menu with working picture, sound and control settings. A `Screen` component is the same `Ui` on a display inside the world.
 
 `Save.Write("progress", myObject)` and `Save.Read<Progress>("progress")` keep any plain object.
+
+## Languages
+
+Write `T("Start")` where the game says something, and put a file per language into `Assets/languages`:
+
+```
+# ar.txt
+Start = ابدأ
+Hello, {0} = مرحبًا يا {0}
+{0} coin | {0} coins = لا نقود | قطعة واحدة | قطعتان | {0} قطع | {0} قطعة | {0} قطعة
+```
+
+```csharp
+Ui.Text(T("Hello, {0}", name), 80, 80, 40);
+Ui.Text(T("{0} coin | {0} coins", purse), 80, 130, 28);          // every language has its own forms, Arabic six, Japanese one
+```
+
+Buttons, choices and other controls look their labels up by themselves. The first start takes the language of the computer, the settings offer all that have a file, and the engine's own menus speak twenty. A text without a translation shows as it is and is named in the log; `texts ar` in the console adds all that are missing to the file, for a translator to fill in. Save a file while the game runs and the change shows.
+
+Letters come out right without your help: joined Arabic and Persian, marks, right to left with numbers and Latin names inside, line breaks in Chinese, Japanese and Thai. In a language that runs from the right the whole interface turns around, so lay out with `CutLeft` and `CutRight` and never think about it. What must stay, such as a map or a picture, goes into `using (Ui.AsIs(area))`. The large fonts for Arabic, Greek, Cyrillic, Chinese, Japanese and Korean are packed only when a language of the game needs them.
 
 ## Your own surfaces
 
@@ -164,6 +252,14 @@ Is part of the pattern slow and the same for every frame, like a sky or a planet
 Fine bumps should fade out with distance or they sparkle. `Bumps(metres, slope)` says how much of a pattern of that size is still worth drawing, and turns the rest into roughness.
 
 The files in `core/shaders/surfaces` are the examples to copy from, and `core/shaders/araSurface.hlsli` lists what is available.
+
+## Places that look different
+
+```csharp
+World.Spawn<LookZone>(cellar, z => { z.Size = new(12, 4, 9); z.Exposure = 1.6f; z.Warmth = -.3f; z.Fog = .03f; z.Blend = 3; });
+```
+
+As the camera comes in over `Blend` metres, the picture turns into that of the zone, and back as it leaves. Only what you set changes: exposure, contrast, saturation, warmth, tints, a grading image, bloom, fog, ambient light and more. `Round` makes it a ball, and where zones overlap the higher `Priority` wins. In the editor it is under World.
 
 ## Picture and speed
 
@@ -203,6 +299,24 @@ record struct Shove(Vector3 At, Vector3 Way);
 
 `games/splash` is a whole game made like this, with a menu that hosts, lists and joins.
 
+## The internet
+
+```csharp
+public override async void Start()
+{
+    var best = await Web.Json<Score[]>("https://example.com/scores", this);
+    if (best != null) Show(best);                                                     // null: it failed, and the log says why
+    face.Map = await Web.Texture("https://example.com/runa.png", this);                 // a copy stays here, for next time and for no connection
+    var sent = await Web.Post("https://example.com/scores", new Score("Runa", 7), this);
+    if (!sent.Ok) Say(sent.Error);                                                    // "example.com does not answer"
+}
+record Score(string PlayerName, int Points);                                          // playerName and player_name in the JSON both fit
+```
+
+Nothing holds up the game and nothing throws. With `this` at the end, whatever is still on its way ends with the component. `Web.Sound`, `Web.Text` and `Web.Download` (into a file, with progress) work alike, and `Web.Send(new(url) { Method = "PUT", Body = …, Headers = [("Authorization", token)], Timeout = 5 })` takes everything else.
+
+`await` comes back to the main thread whatever you wait for, `Task.Delay` and .NET's own classes included, and an exception after it lands in the log. A key inside a game is no secret: anybody can read it out of the files.
+
 ## Checking your work
 
 Look at the game after every visual change. No window or display is needed.
@@ -216,8 +330,19 @@ ara shot . a.png --at 4 --input "At=960:540@1-3,Mouse1@3"            # point at 
 ara shot . a.png --set Weather.Rain=1 --set Picture.Exposure=1.3    # try a setting
 ara shot . a.png --quality low --size 1280x720
 ara film . a.mp4 --seconds 10                                       # with sound
-ara test .                                                          # runs the [Test] methods
+ara test .                                                          # runs the [Test] methods. ara test . Door,Lamp only those
 ```
+
+**The console.** The key left of 1 opens it in every game: the log with its levels and a search, and commands with completion and history. One attribute adds your own, on static members or on those of a component:
+
+```csharp
+[Command("Gives coins")] static void Give(int coins, string to = "me") { … }        // give 50
+[Command("Nothing hurts you", Cheat = true)] static bool God;                       // god    or    god off
+```
+
+`help` lists all, with `stats`, `speed .2`, `set weather.rain 1`, `fly` for a free camera, `go Harbour` and `restart` from the engine. In a shipped game players switch the console on in the settings; `Terminal.Allowed = false` takes it away, `Terminal.Cheats = false` turns cheats off and puts back what they changed, and `Terminal.Cheated` tells whether a record counts. `--command "give 50; god"` runs them at the start of a picture or a test.
+
+**Sketches** show what the code thinks, from anywhere: `Sketch.Arrow(from, to)`, `Line Path Ring Ball Box Solid`, `Sketch.Text(at, "hungry")`, for some `seconds` or as long as they are drawn again. `Sketch.Watch("speed", speed)` writes a value into the corner with its curve. Shipped games leave them out; pictures show them with `--sketch`.
 
 Words after the options reach the game as `App.Arguments`: let `level=3` or `hour=19` start where you want to look. Pictures, films and tests begin without saved progress and settings and leave the player's own alone; `--saves` uses those.
 
