@@ -732,6 +732,8 @@ public static unsafe class Ui
         return false;
     }
     public static bool Editing => editing != 0;
+    /// <summary>True while text is typed into a field that lies in here.</summary>
+    internal static bool TypingIn(Rect r) => editing != 0 && r.Contains(typed.Center); static Rect typed;
     /// <summary>Stop typing without keeping it.</summary>
     internal static void Drop() { editing = 0; commit = cancel = false; }
     static void StopEditing() { if (editing != 0) commit = true; }
@@ -744,7 +746,7 @@ public static unsafe class Ui
         var t = Theme; var id = Id(label);
         var a = Press(id, r);
         if (a.Hover) Cursor(1);
-        bool on = editing == id; if (on) unseen = 0;
+        bool on = editing == id; if (on) { unseen = 0; typed = r; }
         if (!on && (a.Pressed || a.Clicked)) { Edit(id, value); on = true; }
         if (frame) { Box(r, on ? t.Fill.Fade(.6f) : Color.Mix(t.Fill, t.Hover, a.Warm), t.Radius); if (on) Outline(r, t.Accent, 1.5f, t.Radius); }
         var inner = r.Shrink(t.Pad * .5f, 0);

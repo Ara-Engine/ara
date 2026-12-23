@@ -146,7 +146,7 @@ def main():
         print(f"{f}  {f.stat().st_size / 1e6:.0f} MB")
     (OUT / "SHA256SUMS").write_text("\n".join(sorted(lines, key=lambda l: l[66:])) + "\n")
     if draft:
-        print(run("gh", "release", "create", f"v{VERSION}", "--draft", "--repo", "Ara-Engine/ara", "--title", f"Ara {VERSION}", "--generate-notes", *made, OUT / "SHA256SUMS"))
+        print(run("gh", "release", "create", f"v{VERSION}", "--draft", "--repo", "Ara-Engine/ara", "--title", f"Ara {VERSION}", "--notes-file", ROOT / "docs/release.md", *made, OUT / "SHA256SUMS"))
 
 
 if __name__ == "__main__":

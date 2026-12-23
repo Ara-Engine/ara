@@ -61,7 +61,7 @@ static class Studio
     // ---- scenes
     public static void Open(string? scene)
     {
-        State = Save.Read<StudioState>("editor"); Ui.Theme = Skin.Theme;
+        State = Save.Read<StudioState>("editor");
         var first = scene ?? (Assets.Exists(State.Scene) && State.Scene != "" ? State.Scene : Files.All(Kind.Scene).OrderBy(f => f.Contains("main") ? 0 : 1).FirstOrDefault());
         if (first != null) OpenNow(first); else FromCode();
         Watch(); if (State.Wires) Native.ara_wireframe(1);
@@ -95,7 +95,7 @@ static class Studio
         Recall("code", eye);
     }
     /// <summary>What a game leaves behind besides its world: music, talk, an open menu, lines.</summary>
-    static void Quiet() { Net.Reset(); Audio.Fresh(); Dialogue.Fresh(); Sketch.Fresh(); Seats.Fresh(); Ui.Close(); Ui.Theme = Skin.Theme; Input.Reset(script: false); App.MouseLook = false; World.ResetClock(); Rng.Game = new(1); }
+    static void Quiet() { Net.Reset(); Audio.Fresh(); Dialogue.Fresh(); Sketch.Fresh(); Seats.Fresh(); Ui.Close(); Ui.Theme = new(); Input.Reset(script: false); App.MouseLook = false; World.ResetClock(); Rng.Game = new(1); }
     static void OpenNow(string path)
     {
         Remember(); if (!World.Load(path)) return;

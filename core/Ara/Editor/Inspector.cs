@@ -106,12 +106,12 @@ static partial class Inspector
         var n = s[^1]; if (!Header(at, "Transform", "Transform", "axis-3d", out _)) return;
         if (angles.id != n.Id || angles.turn != n.LocalRotation) { var a = n.Angles; angles = (n.Id, n.LocalRotation, new(MathF.Round(a.X, 3) + 0f, MathF.Round(a.Y, 3) + 0f, MathF.Round(a.Z, 3) + 0f)); }
         var was = World.UsualPlace(n);
-        void Row(string name, Vector3 now, Vector3 plain, float speed, Action<Node, Vector3, int> put)
+        void Row(string name, Vector3 now, Vector3 plain, float speed, Func<Node, Vector3> get, Action<Node, Vector3, int> put)
         {
             var r = at.Take(Pitch); if (!Seen(r)) return;
             var (label, field) = Split(r); bool other = now != plain;
             Ui.Text(name, label, 13, other ? was != null ? Skin.Blue : Skin.Text : Skin.Dim);
-            var v = now; int changed = Three(field, name, ref v, speed);
+            var v = now; int changed = Three(field, name, ref v, speed, s.Count > 1 ? i => s.Any(x => MathF.Abs(get(x)[i] - get(n)[i]) > 1e-3f) : null);
             if (Reset(label, other)) { v = plain; changed = 3; }
             if (changed < 0) return;
             var before = s.Select(History.Place.Of).ToArray();
@@ -120,18 +120,18 @@ static partial class Inspector
             History.Moved(name.ToLowerInvariant(), before, "transform " + name);
         }
         static Vector3 Pick(Vector3 old, Vector3 now, int axis) => axis switch { 0 => old with { X = now.X }, 1 => old with { Y = now.Y }, 2 => old with { Z = now.Z }, _ => now };
-        Row("Position", n.LocalPosition, was?.at ?? default, .02f, (x, v, i) => x.LocalPosition = Pick(x.LocalPosition, v, i));
-        Row("Rotation", angles.angles, was is { } old ? new(MathF.Round(old.angles.X, 3) + 0f, MathF.Round(old.angles.Y, 3) + 0f, MathF.Round(old.angles.Z, 3) + 0f) : default, .4f, (x, v, i) => { if (x == n) { x.LocalRotation = Maths.Angles(v); angles = (n.Id, x.LocalRotation, v); } else x.Angles = Pick(x.Angles, v, i); });
-        Row("Scale", n.LocalScale, was?.scale ?? Vector3.One, .01f, (x, v, i) => x.LocalScale = Input.Down(Key.LeftShift) && i < 3 ? new(i == 0 ? v.X : i == 1 ? v.Y : v.Z) : Pick(x.LocalScale, v, i));
+        Row("Position", n.LocalPosition, was?.at ?? default, .02f, x => x.LocalPosition, (x, v, i) => x.LocalPosition = Pick(x.LocalPosition, v, i));
+        Row("Rotation", angles.angles, was is { } old ? new(MathF.Round(old.angles.X, 3) + 0f, MathF.Round(old.angles.Y, 3) + 0f, MathF.Round(old.angles.Z, 3) + 0f) : default, .4f, x => x.Angles, (x, v, i) => { if (x == n) { x.LocalRotation = Maths.Angles(v); angles = (n.Id, x.LocalRotation, v); } else x.Angles = Pick(x.Angles, v, i); });
+        Row("Scale", n.LocalScale, was?.scale ?? Vector3.One, .01f, x => x.LocalScale, (x, v, i) => x.LocalScale = Input.Down(Key.LeftShift) && i < 3 ? new(i == 0 ? v.X : i == 1 ? v.Y : v.Z) : Pick(x.LocalScale, v, i));
     }
     static (Rect label, Rect field) Split(Rect r) { r = r.Shrink(12, 2); float w = MathF.Min(170, r.W * .42f); return (new(r.X, r.Y, w - 8, r.H), new(r.X + w, r.Y, r.W - w, r.H)); }
     /// <summary>A small arrow back to the usual value, when the mouse is on the label of something changed.</summary>
     static bool Reset(Rect label, bool changed) => changed && Ui.Over(label) && Skin.Tool(new(label.Right - 18, label.Y + 2, 20, 20), "rotate-ccw", "Back to the usual value", size: 12);
     /// <summary>Which of the numbers changed, -1 for none.</summary>
-    static int Three(Rect r, string name, ref Vector3 v, float speed)
+    static int Three(Rect r, string name, ref Vector3 v, float speed, Func<int, bool>? mixed = null)
     {
         using var g = Ui.Group(name); float w = (r.W - 8) / 3; int hit = -1;
-        for (int i = 0; i < 3; ++i) { float x = i == 0 ? v.X : i == 1 ? v.Y : v.Z; if (Ui.Number(new(r.X + i * (w + 4), r.Y, w, r.H), "xyz"[i].ToString(), ref x, speed, mark: i == 0 ? Skin.X : i == 1 ? Skin.Y : Skin.Z)) { hit = i; if (i == 0) v.X = x; else if (i == 1) v.Y = x; else v.Z = x; } }
+        for (int i = 0; i < 3; ++i) { float x = i == 0 ? v.X : i == 1 ? v.Y : v.Z; if (Ui.Number(new(r.X + i * (w + 4), r.Y, w, r.H), "xyz"[i].ToString(), ref x, speed, mark: i == 0 ? Skin.X : i == 1 ? Skin.Y : Skin.Z)) { hit = i; if (i == 0) v.X = x; else if (i == 1) v.Y = x; else v.Z = x; } else if (mixed?.Invoke(i) == true) Mixed(new(r.X + i * (w + 4), r.Y, w, r.H), "–", i == 0 ? Skin.X : i == 1 ? Skin.Y : Skin.Z); }
         return hit;
     }
 
@@ -140,15 +140,15 @@ static partial class Inspector
     static void Component(Ref at, List<Node> s, Node n, Component c)
     {
         var type = c.GetType(); using var g = Ui.Group(type.Name + n.components.IndexOf(c));
-        bool show = Header(at, type.Name, Skin.Words(type.Name), Tree.IconOf(c), out var tools, Docs.Of(type), !c.Enabled);
+        var same = Same(s, c); bool show = Header(at, type.Name, Skin.Words(type.Name) + (same.Count < s.Count ? $"  ({same.Count} of {s.Count})" : ""), Tree.IconOf(c), out var tools, Docs.Of(type), !c.Enabled);
         var more = tools.CutRight(34).Middle(24, 24);
         if (Skin.Tool(more, "ellipsis-vertical", "More")) More(n, c, new(more.X - 140, more.Bottom + 2));
-        var same = Same(s, c); bool on = c.Enabled;
+        bool on = c.Enabled;
         if (Skin.Tool(tools.CutRight(26).Middle(24, 24), on ? "circle-check" : "circle", on ? "Running. Click to switch off" : "Switched off", color: on ? Skin.Green.Fade(.8f) : Skin.Faint, size: 14)) History.Set(on ? "switch off" : "switch on", Property.Of(type).First(p => p.Name == "Enabled"), [.. same.Select(History.Find)], !on);
         if (!show) return;
         at.Take(2);
-        Properties(at, c, Property.Of(type).Where(p => p.Name != "Enabled"), (p, v) => History.Set(Skin.Words(p.Name).ToLowerInvariant() + " of " + n.Name, p, [.. same.Select(History.Find)], v), like: World.Usual(c));
-        Extra(at, c);
+        Properties(at, c, Property.Of(type).Where(p => p.Name != "Enabled"), (p, v) => History.Set(Skin.Words(p.Name).ToLowerInvariant() + " of " + n.Name, p, [.. same.Select(History.Find)], v), like: World.Usual(c), all: same);
+        if (s.Count == 1) Extra(at, c);
     }
     static List<Component> Same(List<Node> s, Component c)
     {
@@ -194,8 +194,8 @@ static partial class Inspector
     static readonly Dictionary<Type, object?> plain = [];
     static readonly Dictionary<string, string> icons = new() { ["Sky"] = "sun", ["Fog and haze"] = "cloud-fog", ["Wind"] = "wind", ["Clouds"] = "cloud", ["Rain and snow"] = "cloud-rain", ["Sea"] = "waves", ["Resolution"] = "scaling", ["Light"] = "lightbulb", ["Exposure and colour"] = "contrast", ["Grading"] = "palette", ["Lens"] = "aperture", ["Detail"] = "mountain" };
     static object? Plain(Type t) { if (!plain.TryGetValue(t, out var o)) { try { o = Activator.CreateInstance(t); } catch (MissingMethodException) { o = null; } plain[t] = o; } return o; }
-    /// <summary>One row for each property. set is called with the new value. like is the same part in a copy of the scene that nobody touched.</summary>
-    public static void Properties(Ref at, object owner, IEnumerable<Property> list, Action<Property, object?> set, bool sections = false, float indent = 0, Component? like = null)
+    /// <summary>One row for each property. set is called with the new value. like is the same part in a copy of the scene that nobody touched, all are the owners that get the value too.</summary>
+    public static void Properties(Ref at, object owner, IEnumerable<Property> list, Action<Property, object?> set, bool sections = false, float indent = 0, Component? like = null, IReadOnlyList<object>? all = null)
     {
         var usual = like ?? Plain(owner.GetType()); bool show = true; var copy = like != null ? World.CopyOf(((Component)owner).Node) : null;
         foreach (var p in list)
@@ -205,9 +205,17 @@ static partial class Inspector
             if (sections && !show && filter == "") continue;
             var now = p.Get(owner); var was = usual != null ? p.Get(usual) : null; if (copy != null) was = World.Twin(was, now, copy);
             bool other = usual != null && !Alike(now, was); differs = other && copy != null;
+            var row = new Rect(at.Area.X, at.Area.Y, at.Area.W, Pitch);
             if (Value(at, p.Name, Skin.Words(p.Name), p.Tip, p.Type, now, p.Range, indent, other, out var next, out bool reset)) set(p, next);
             else if (reset) set(p, was);
+            else if (all is { Count: > 1 } && Seen(row) && all.Any(o => p.Get(o) is var its && (its is IList a && now is IList b ? a.Count != b.Count : !Equals(its, now)))) Mixed(Split(row).field);
         }
+    }
+    /// <summary>The selected things differ here. With the mouse on it, or while typing, the field shows the value of the last one, and a change goes to all.</summary>
+    static void Mixed(Rect f, string text = "mixed", Color? mark = null)
+    {
+        if (Ui.Over(f) || Ui.TypingIn(f)) return;
+        Ui.Box(f, Skin.Raised, 6); Frame(f, false); if (mark is { } m) Ui.Box(new Rect(f.X, f.Y, 3, f.H), m, new Vector4(6, 0, 0, 6)); Ui.Text(text, f.Shrink(7, 0), 12.5f, Skin.Faint);
     }
     static bool differs; // from the scene it is a copy of, which shows in blue
     static bool Alike(object? a, object? b) => a is IList x && b is IList y ? x.Count == y.Count && x.Count == 0 : Equals(a, b);
