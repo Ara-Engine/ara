@@ -3,7 +3,7 @@ namespace Ara;
 
 /// <summary>
 /// --set on the command line: a value of the weather, of the picture, or of every component of a kind, those that come later included.
-/// Weather.Rain=1, Picture.Exposure=1.4, Robot.Speed=4, or only the ones of nodes with a name: Boss.Health.Max=900.
+/// Weather.Rain=1, Picture.Exposure=1.4, Robot.Speed=4, or only the ones of nodes with a name: Boss.Health.Max=900. Exposure=1.4 alone does for the picture and the weather.
 /// </summary>
 static class Overrides
 {
@@ -20,6 +20,7 @@ static class Overrides
         foreach (var text in texts)
         {
             var parts = text.Split('=', 2); var names = parts[0].Split('.');
+            if (names is [var alone] && new object[] { World.Picture, World.Weather }.FirstOrDefault(o => Property.Of(o.GetType()).Any(p => p.Name.Equals(alone, StringComparison.OrdinalIgnoreCase))) is { } owner) names = [owner.GetType().Name, alone];
             if (parts.Length < 2 || names.Length < 2) { Log.Error($"--set {text}: write Weather.Rain=1, Picture.Exposure=1.4, or a component and its value: Robot.Speed=4"); continue; }
             var one = new One(text, string.Join('.', names[..^2]), names[^2], names[^1], parts[1]);
             if (one.Kind.ToLowerInvariant() is "weather" or "picture" && one.Node == "") { Set(one, one.Kind.Equals("weather", StringComparison.OrdinalIgnoreCase) ? World.Weather : World.Picture); continue; }
@@ -45,7 +46,7 @@ static class Overrides
     {
         var known = Property.Of(target.GetType()); var p = known.FirstOrDefault(p => p.Name.Equals(one.Field, StringComparison.OrdinalIgnoreCase));
         if (p == null) { one.Bad = true; Log.Error($"--set {one.Text}: {one.Kind} has no {one.Field}. It has {string.Join(", ", known.Select(k => k.Name))}"); return; }
-        Try(one, p.Type, v => p.Set(target, v));
+        Try(one, p.Type, v => { if (target is Picture picture && v is Quality q) picture.Apply(q); else p.Set(target, v); }); // the quality decides about all the others
     }
     static void Try(One one, Type type, Action<object> set)
     {

@@ -281,7 +281,7 @@ def probe_edge(text):
     """Beyond the probes there is the light of the sky, as everywhere without them. Within them reflections show only as much of the sky as really arrives."""
     where, ask = "rtreflectionCS", "ddgi_sample_irradiance(surface.P, surface.N, surface.dominant_lightdir, surface.dominant_lightcolor);"
     mirror = "			lighting.indirect.specular += max(0, EnvironmentReflection_Global(surface));\n"
-    text = replace(text, mirror, "			half3 ara_bounce = 0;\n			[branch] if (GetScene().ddgi.probe_buffer >= 0)\n			{\n				ara_seen = surface.V;\n				ara_bounce = "+ask+"\n				ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R));\n			}\n"+mirror, where)
+    text = replace(text, mirror, "			half3 ara_bounce = 0;\n			[branch] if (GetScene().ddgi.probe_buffer >= 0)\n			{\n				ara_seen = surface.V;\n				ara_bounce = "+ask+"\n				ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R)); ara_dim = half4(min(ara_irradiance(surface.R), 60000), 1 - ara_beyond);\n			}\n"+mirror, where)
     return replace(text, "lighting.indirect.diffuse = "+ask, "lighting.indirect.diffuse = ara_bounce + lighting.indirect.diffuse * ara_beyond;", where)
 
 
@@ -699,9 +699,23 @@ def mirrored_once(text):
 inline half3 AraMirrored(half3 probe) { return lerp(probe, ara_traced.rgb, ara_traced.a); }
 #ifdef CLEARCOAT
 #define ARA_UNDER(probe) (probe)
+#define ARA_COVERED false
 #else
 #define ARA_UNDER(probe) AraMirrored(probe)
+#define ARA_COVERED true
 #endif // CLEARCOAT
+#include "araRoom.hlsli"
+// covered: what the screen or rays found lies over it, so there may be nothing left to see
+inline half3 AraAround(float3 P, uint2 pixel, half3 R, half roughness, half3 sky, bool covered)
+{
+#ifndef ENVMAPRENDERING
+	[branch] if (covered && ara_traced.a > 0.99) return sky;
+	const half4 near = AraRoom(P, R, roughness, pixel);
+	return near.a < 0 ? sky : lerp(lerp(sky, ara_dim.rgb, ara_dim.a), near.rgb, near.a);
+#else
+	return sky;
+#endif // ENVMAPRENDERING
+}
 inline half3 EnvironmentReflection_Global(in Surface surface)
 """, "lightingHF")
     for way, coat in (("surface.R", "surface.clearcoat.R"), ("R_parallaxCorrected", "R_parallaxCorrected")):
@@ -711,12 +725,20 @@ inline half3 EnvironmentReflection_Global(in Surface surface)
 
 
 def traced_first(where, light, uv):
-    """The traced reflections are read before the lighting instead of being laid over it."""
+    """The traced reflections are read before the lighting instead of being laid over it. Rough surfaces have no use for them, see setReflectionRoughnessCutoff in view.cpp:
+    they fade out before that, or a wall whose roughness varies around the limit would be spotted."""
     read = f"		half4 ssr = bindless_textures_half4[descriptor_index(camera.texture_ssr_index)].SampleLevel(sampler_linear_clamp, {uv}, 0);\n"
     merge = "	[branch]\n	if (camera.texture_ssr_index >= 0)\n	{\n" + read + "		lighting.indirect.specular = lerp(lighting.indirect.specular, ssr.rgb * surface.F, ssr.a);\n	}\n"
     guard = "#if !defined(CARTOON) && !defined(WATER) && !defined(ENVMAPRENDERING) && !defined(TRANSPARENT)\n"
     def patch(text):
-        return replace(replace(text, merge, "", where), light, guard + "	[branch] if (camera.texture_ssr_index >= 0) ara_traced = bindless_textures_half4[descriptor_index(camera.texture_ssr_index)].SampleLevel(sampler_linear_clamp, " + uv + ", 0);\n#endif\n" + light, where)
+        return replace(replace(text, merge, "", where), light, guard + "	[branch] if (camera.texture_ssr_index >= 0) ara_traced = bindless_textures_half4[descriptor_index(camera.texture_ssr_index)].SampleLevel(sampler_linear_clamp, " + uv + """, 0);
+#ifdef CLEARCOAT
+	ara_traced.a *= saturate((0.6 - surface.clearcoat.roughness) * 8);
+#else
+	ara_traced.a *= saturate((0.6 - surface.roughness) * 8);
+#endif // CLEARCOAT
+#endif
+""" + light, where)
     return patch
 
 
@@ -767,7 +789,40 @@ def open_sky(text):
     text = replace(text, "surface.P, L, texture_transmittancelut);\n	}\n\n	lighting.direct.diffuse = mad(light_color, ", "surface.P, L, texture_transmittancelut);\n	}\n	light_color *= ara_sun;\n\n	lighting.direct.diffuse = mad(light_color, ", "lightingHF")
     text = replace(text, "#endif // NO_FLAT_AMBIENT\n\n	return ambient;\n", "#endif // NO_FLAT_AMBIENT\n\n	return ambient * ara_open;\n", "lightingHF")
     a, b = text.index("inline half3 EnvironmentReflection_Global("), text.index("half4 EnvironmentReflection_Local(")
-    return text[:a]+replace(text[a:b], "MIP).rgb", "MIP).rgb * (ara_open * ara_sees)", "lightingHF", text[a:b].count("MIP).rgb"))+text[b:]
+    own = text[a:b]
+    # The sky takes no notice of what stands around a place. Rays do, see araRoom.hlsli.
+    for way, rough, covered in (("surface.R", "surface.roughness", "ARA_COVERED"), ("surface.clearcoat.R", "surface.clearcoat.roughness", "true")):
+        look = f"cubemap.SampleLevel(sampler_linear_clamp, {way}, MIP).rgb"
+        own = replace(own, f"({look})", f"(AraAround(surface.P, surface.pixel, {way}, {rough}, {look} * (ara_open * ara_sees), {covered}))", "lightingHF")
+    own = replace(own, "MIP).rgb * surface.sheen", "MIP).rgb * (ara_open * ara_sees) * surface.sheen", "lightingHF")
+    return text[:a]+own+text[b:]
+
+
+def room(text):
+    """The reflections' rays, sent from the camera in every direction to fill the cube map of araRoom.hlsli. One texel of every 4x2 has its turn at a time."""
+    where = "araRoomCS"
+    text = replace(text, """RWTexture2D<float4> output_rayIndirectSpecular : register(u0);
+RWTexture2D<float4> output_rayDirectionPDF : register(u1);
+RWTexture2D<float> output_rayLengths : register(u2);
+""", "RWTexture2DArray<float4> output : register(u0);\n", where)
+    a, b = text.index("[numthreads(8, 4, 1)]"), text.index("	RayPayload payload;\n")
+    text = text[:a]+"""[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+	const uint part = uint(postprocess.params0.w);
+	const uint2 DTid = id.xy * uint2(4, 2) + uint2(part & 3, part >> 2);
+
+	RayDesc ray;
+	ray.TMin = 0.05;
+	ray.TMax = 5000;
+	ray.Origin = postprocess.params0.xyz;
+	ray.Direction = normalize(uv_to_cubemap((DTid + 0.5) * postprocess.resolution_rcp, id.z));
+
+"""+text[b:]
+    a, b = text.index("	const float minraycone = 0.05;\n"), text.index("	float4 additive_dist = ")
+    text = text[:a]+"	RayCone raycone = RayCone::from_spread_angle(2 * postprocess.resolution_rcp.y);\n\n"+text[b:]
+    a, b = text.index("	output_rayIndirectSpecular[DTid.xy] = "), text.rindex("}")
+    return text[:a]+"	output[uint3(DTid, id.z)] = float4(min(payload.data.xyz, 60000), payload.data.w < ray.TMax ? 1 / max(0.05, payload.data.w) : 0);\n"+text[b:]
 
 
 def open_place(where, line, place="surface.P, surface.N"):
@@ -787,7 +842,7 @@ def open_probes(text):
 def open_bounce(text):
     ask = "ddgi_sample_irradiance(surface.P, surface.N, surface.dominant_lightdir, surface.dominant_lightcolor)"
     # The probes come before the reflections, which want to know how much of the sky they may show.
-    text = replace(text, "#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "	half3 ara_bounce = 0;\n	[branch] if (GetScene().ddgi.probe_buffer >= 0)\n	{\n		ara_bounce = "+ask+";\n		ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R));\n	}\n#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "shadingHF")
+    text = replace(text, "#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "	half3 ara_bounce = 0;\n	[branch] if (GetScene().ddgi.probe_buffer >= 0)\n	{\n		ara_bounce = "+ask+";\n		ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R)); ara_dim = half4(min(ara_irradiance(surface.R), 60000), 1 - ara_beyond);\n	}\n#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "shadingHF")
     text = replace(text, "		half3 irradiance = "+ask+";\n", "		half3 irradiance = ara_bounce * lerp(0.6, 1, ara_open);\n", "shadingHF")
     # Where no sky is to be seen metal would have nothing to mirror. It shows the light that the walls throw back.
     text = replace(text, "		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "		lighting.indirect.specular += irradiance * GetGIBoost() * (1 - ara_open) * surface.F;\n		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "shadingHF")
@@ -1004,6 +1059,7 @@ def run(sdk, engine):
             changed += publish(target/name, data)
     for p in (here/"shaders").glob("*.*"):
         changed += publish(target/p.name, p.read_bytes())
+    changed += publish(target/"araRoomCS.hlsl", room((target/"rtreflectionCS.hlsl").read_text()).encode())
     names = sorted((p.stem for p in (here/"shaders/surfaces").glob("*.hlsl")), key=str.lower)
     for n in names:
         changed += publish(target/"surfaces"/f"{n}.hlsl", functions((here/f"shaders/surfaces/{n}.hlsl").read_text()).encode())

@@ -4,6 +4,7 @@
 // It comes from a map of the ground around the camera with one value for every cubic metre, see Skylight.cs. There is none where nobody dug.
 static half ara_open = 1;
 static bool ara_mapped = false; // there is such a map
+static half4 ara_dim = 0; // the light the probes know of from the direction of the reflection, and how much of it they know
 static half3 ara_sees = 1; // how much of the sky the reflection at a place really shows. The probes of the bounced light know, see araProbes.hlsli
 inline half AraOpen(float3 p, float3 n, bool seen = false)
 {

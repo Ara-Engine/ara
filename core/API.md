@@ -581,7 +581,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **enum Smoothing** `Off Fxaa Temporal Msaa4`
 
-**enum Occlusion** `Off Fast Good RayTraced`
+**enum Occlusion** `Off Good RayTraced`
 
 **enum Reflections** `Probes Screen RayTraced`
 

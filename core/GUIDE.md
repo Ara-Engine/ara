@@ -72,7 +72,9 @@ It ends with the component and stands still while that is off. `World.Begin` doe
 
 **Land.** `World.Terrain(size, cells, (x, z) => height)` makes a landscape that is solid and drawn up to the horizon. `erode: 1` carves it with rain. `land.On(x, z)` is a point on it. `Level` cuts a road or a building plot into it, `Paint` puts paths on it. `World.Meadow()` and `World.Forest()` cover it; a `Scatter` with your own `Crop`s covers it with anything. `Road` and `River` follow the `Spline` on their node and shape the land themselves.
 
-**Sky and light.** `World.Weather` holds sky, clouds, fog, wind, rain, snow and the sea. Assign a preset (`Clear Overcast Drizzle Storm Winter Mist Indoors`) or set single fields; `World.ChangeWeather(target, seconds)` blends. `World.Sun` stands still, `World.Day(hour, minutes)` moves. `World.Lamp`, or a `Light` component for spots and panels. A `Probe` gives a room or a hangar its own reflections.
+**Sky and light.** `World.Weather` holds sky, clouds, fog, wind, rain, snow and the sea. Assign a preset (`Clear Overcast Drizzle Storm Winter Mist Indoors`) or set single fields; `World.ChangeWeather(target, seconds)` blends. `World.Sun` stands still, `World.Day(hour, minutes)` moves. `World.Lamp`, or a `Light` component for spots and panels. Light that bounces off walls, and reflections, need no setup.
+
+**What shiny things mirror.** Metal, lacquer, chrome and polished floors show what stands around them, off the screen and behind the camera too, on every quality of a card with ray tracing: a few rays a frame keep a picture of the surroundings, which costs about .2 ms on a laptop. So give metal a real `Metalness` and a low `Roughness` and it looks like metal. High adds sharp reflections of what is on the screen, Ultra traces them. Without ray tracing metal mirrors the sky, and a `Probe` gives a room or a hangar its own reflections. A `Mirror` is for a perfect picture you look into.
 
 **The sea.** `Weather.Ocean`, `SeaLevel` and `WaveHeight`, in metres from trough to crest: .3 is a calm day, 1 a fresh wind, 3 a storm. Longer waves, ripples and whitecaps follow from that. `WaterLoss` says how fast red, green and blue are lost with depth, so it decides how clear the water is, and `WaterColor` how deep water looks. `Floats` lets a body swim, `Boat` sails, `Dry` keeps the water out of a hull.
 
@@ -646,6 +648,7 @@ ara shot . a.png --at 4 --input "Click=Play@1,Click=Settings@2"      # click but
 ara shot . a.png --at 4 --input "Click=960:540@3"                    # click the middle of the screen, which is 1080 units high. At= only points
 ara shot . a.png --set Weather.Rain=1 --set Robot.Speed=6           # try a setting, or a value of every component of a kind, those that come later too
 ara shot . a.png --set Boss.Health.Max=900                          # or only on the node called Boss
+ara shot . a.png --set Quality=Low --set Exposure=1.4               # what belongs to the picture or the weather needs no more than its name
 ara shot . a.png --do Night.Dawn                                    # call a static method of yours first, to begin at a moment
 ara shot . a.png --bare                                             # without the interface
 ara shot . a.png --quality low --size 1280x720

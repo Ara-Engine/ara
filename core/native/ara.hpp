@@ -57,7 +57,8 @@ struct SurfaceGlobals {
     vec3 eye; float pixel;   // metres per pixel at a distance of one metre
     vec4 wind;
     float dry_count=0,spare[3];
-    vec4 water[3]{};        // the nearest still water: height, how much it moves, sine and cosine of its turn; middle x and z, half its size; spare
+    vec4 water[2]{};        // the nearest still water: height, how much it moves, sine and cosine of its turn; middle x and z, half its size
+    vec4 room{};            // see araRoom.hlsli
     vec4 dry[48];           // see araDry.hlsli
 };
 extern SurfaceGlobals globals;
@@ -84,6 +85,17 @@ extern int out_width,out_height;
 extern gpu::Rect frame;    // where the 3D picture sits in the output
 extern float frame_dt;
 bool ray_tracing();
+
+// ---- room.cpp
+struct Room {
+    gpu::Texture cube[2]; XMFLOAT3 at[2]{}; // light and distance from two places, the finished one and the next
+    int shown=0; uint32_t part=0;
+    bool full=false,again=true;             // there is a finished one; the next is taken at once instead of in parts
+    void trace(const wi::scene::Scene& around,const XMFLOAT3& eye,gpu::CommandList cmd);
+    void tell() const;
+};
+bool room_pending();
+void trace_room(const wi::RenderPath3D& path,gpu::CommandList cmd); // called by the renderer
 
 // ---- ui.cpp
 void init_ui();

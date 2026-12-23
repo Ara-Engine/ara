@@ -50,6 +50,7 @@ struct View final : wi::RenderPath3D {
     XMFLOAT3 last{},moving{}; // where the eye was, and how fast it goes, for the rain
     double travel=0;
     gpu::Texture hidden;    // what is seen through things that stand in front of it
+    mutable Room room;      // what its reflections find off the screen
     void ResizeBuffers() override {RenderPath3D::ResizeBuffers();cut=true;}
 };
 
@@ -512,7 +513,7 @@ void ReloadSurfaceFunction(int id);
 int CookSurfaceFunctions();
 void SetSkyBeat(int beat);
 }
-ARA int ara_pending() {return wi::renderer::IsPipelineCreationActive();}
+ARA int ara_pending() {return wi::renderer::IsPipelineCreationActive() || room_pending();}
 ARA void ara_keep_shaders() {KeepPipelines(false);}
 ARA void ara_tidy() {
 #ifdef _WIN32
@@ -747,6 +748,8 @@ static bool look_ahead(float dt) {
     globals.dt=dt;
     globals.eye=lv(camera.Eye);
     globals.pixel=2*std::tan(camera.fov*.5f)/frame_height()/std::max(.1f,view->resolutionScale);
+    view->room.again|=lens.cut || view->cut;
+    view->room.tell();
     rain_pass(dt,lens.cut || view->cut);
     view->setEyeAdaptionRate(view->settle>0 ? 1000.f : view->exposure_rate);
     auto& flash=scene->weather.rain_color;
@@ -761,6 +764,12 @@ static bool look_ahead(float dt) {
         view->settle=std::max(view->settle,3);
     }
     return now;
+}
+
+// Called while the frame is recorded, see surroundings in renderer.py. The probes of the bounced light must be there, for the rays read them and need the same scene.
+void ara::trace_room(const wi::RenderPath3D& path,CommandList cmd) {
+    auto& own=static_cast<const View&>(path); // there are no others
+    if (ray_tracing() && wi::renderer::GetDDGIEnabled()) own.room.trace(*own.scene,own.camera->Eye,cmd);
 }
 
 static bool veiled=false;
@@ -1505,7 +1514,7 @@ static void set_picture(AraPicture v) {
         if (v.reflections==2) v.reflections=1;
         if (v.bounce==2 || v.bounce>=4) v.bounce=1;
         if (v.shadows==2) v.shadows=1;
-        if (v.ao==3) v.ao=2;
+        if (v.ao==2) v.ao=1;
     }
     auto& picture=view->picture;
     const bool picture_set=view->set;
@@ -1538,14 +1547,15 @@ static void set_picture(AraPicture v) {
     }
     if (changed(&AraPicture::ao)) {
         // The renderer's MSAO is not among them: beside a path-traced picture it takes half of the light out of every room
-        static constexpr wi::RenderPath3D::AO modes[]={wi::RenderPath3D::AO_DISABLED,wi::RenderPath3D::AO_SSAO,wi::RenderPath3D::AO_HBAO,wi::RenderPath3D::AO_RTAO};
-        view->setAO(modes[std::clamp(v.ao,0,3)]);
+        static constexpr wi::RenderPath3D::AO modes[]={wi::RenderPath3D::AO_DISABLED,wi::RenderPath3D::AO_HBAO,wi::RenderPath3D::AO_RTAO};
+        view->setAO(modes[std::clamp(v.ao,0,2)]);
     }
     view->setAOPower(v.ao_strength);
     view->setAORange(v.ao_range);
     if (changed(&AraPicture::reflections)) {
         view->setRaytracedReflectionsEnabled(v.reflections==2);
         view->setSSREnabled(v.reflections==1);
+        view->setReflectionRoughnessCutoff(.6f); // beyond it, the blurred picture of the surroundings is as good, see traced_first in stage.py
     }
     if (changed(&AraPicture::bounce)) {
         view->setSSGIEnabled(v.bounce==1);

@@ -349,7 +349,7 @@ struct AraPicture {
     float scale;            // internal resolution, 0.5..1
     int upscale;            // 0 none, 1 FSR, 2 FSR2 temporal
     int aa;                 // 0 off, 1 FXAA, 2 TAA, or MSAA sample count when above 2
-    int ao;                 // 0 off, 1 SSAO, 2 HBAO, 3 ray traced
+    int ao;                 // 0 off, 1 HBAO, 2 ray traced
     float ao_strength,ao_range;
     int reflections;        // 0 probes, 1 screen, 2 ray traced
     int bounce;             // 0 sky and probes, 1 screen, 2 ray traced screen, 3 surfels, 4 DDGI, 5 DDGI with half the work

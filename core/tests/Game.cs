@@ -155,6 +155,13 @@ static class WorldTests
         var later = World.Spawn("B").Add<Counter>(); var boss = World.Spawn("Boss").Add<Counter>(); App.Simulate(.05f); Overrides.Close();
         Check.That((now.Level, later.Level, boss.Level) == (5, 5, 9), $"{now.Level}, {later.Level}, {boss.Level} in place of 5, 5, 9");
     }
+    [Test] static void QualityOnTheCommandLineBringsAllThatBelongsToIt()
+    {
+        var before = World.Picture; World.Picture = Picture.For(Quality.High);
+        Overrides.Take(["Quality=Low", "Exposure=1.5"]); Overrides.Close();
+        var p = World.Picture; World.Picture = before;
+        Check.That(p.Quality == Quality.Low && p.Reflections == Reflections.Probes && p.Upscale == Upscale.Temporal && p.Exposure == 1.5f, $"{p.Quality}, {p.Reflections}, {p.Upscale}, {p.Exposure}");
+    }
     [Test] static void ComponentsRunAndStop()
     {
         var n = World.Spawn("A"); var c = n.Add<Counter>();

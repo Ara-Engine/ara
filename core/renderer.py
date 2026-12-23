@@ -416,6 +416,13 @@ def solid_bounce(text):
 """, where)
 
 
+def surroundings(text):
+    """See room.cpp. Its rays need the shadow maps and what the reflections need, so they go with them."""
+    where = "wiRenderPath3D.cpp"
+    text = replace(text, "namespace wi\n{\n", "namespace ara { void trace_room(const wi::RenderPath3D& view, wi::graphics::CommandList cmd); }\nnamespace wi\n{\n", where)
+    return replace(text, "			if (getRaytracedReflectionEnabled())\n			{\n				wi::renderer::Postprocess_RTReflection(\n", "			ara::trace_room(*this, cmd);\n			if (getRaytracedReflectionEnabled())\n			{\n				wi::renderer::Postprocess_RTReflection(\n", where)
+
+
 def kept_light(text):
     """The picture as light, before it becomes the colours of a screen, for ara shot --buffer hdr. The effects after it use the memory of rtMain again."""
     where = "wiRenderPath3D.cpp"
@@ -1318,7 +1325,7 @@ def each(*steps):
 
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": light_ray_mesh,
            "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some),
-           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, kept_light),
+           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, surroundings, kept_light),
            "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, thin_things),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells)}
 
