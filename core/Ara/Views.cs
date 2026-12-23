@@ -239,6 +239,7 @@ public sealed unsafe class Light : Component
     [Range(0, 1)] public float Edge { get; set { field = value; Changed(); } } = .4f;
     /// <summary>Size of the lamp itself. Larger is softer.</summary>
     public float Radius { get; set { field = value; Changed(); } } = .05f;
+    /// <summary>Width and height of a glowing panel in metres. Only LightKind.Area has one.</summary>
     public Vector2 Panel { get; set { field = value; Changed(); } } = new(1, 1);
     public bool Shadows { get; set { field = value; Changed(); } }
     /// <summary>Visible beam in fog. Adds this much on top of the normal amount.</summary>
@@ -264,7 +265,7 @@ public sealed unsafe class Light : Component
         float outer = Angle * .5f * Maths.Degrees;
         var l = new AraLight
         {
-            type = (int)Kind, color = Color.Linear3, intensity = running ? Power : 0, range = Range, outer = outer, inner = outer * Edge, radius = Radius, width = Panel.X, height = Panel.Y,
+            type = (int)Kind, color = Color.Linear3, intensity = running ? Power : 0, range = Range, outer = outer, inner = outer * Edge, radius = Radius, width = Kind == LightKind.Area ? Panel.X : 0, height = Kind == LightKind.Area ? Panel.Y : 0, // a width makes the renderer draw a point as a tube
             volumetric = Beam, flags = (casts ? 1u : 0) | (Beam > 0 || Kind == LightKind.Sun ? 2u : 0) | (Kind == LightKind.Sun ? 8u : 0), mask = Mask?.Id ?? 0
         };
         Native.ara_light_set(id, &l);
@@ -327,7 +328,7 @@ public sealed class Daylight : Component
     public override void Stop() { if (Now == this) Now = null; }
 }
 
-/// <summary>The eye. With several, the enabled one with the highest Priority shows. Those of a player, such as ThirdPerson, have 1.</summary>
+/// <summary>The eye. With several, the enabled one with the highest Priority shows, and of equals the one that came last. Those of a player, such as ThirdPerson, have 1.</summary>
 [Menu("Visual", "camera")]
 public sealed unsafe class Camera : Component
 {
@@ -387,7 +388,7 @@ public sealed unsafe class Camera : Component
     internal static float Reach { get; private set; } = 1000;
     static Camera? Best(int seat)
     {
-        Camera? best = null; foreach (var c in World.All<Camera>()) if (c.running && c.started && c.Into == null && (seat == 0 || c.Node.Seat == seat) && (best == null || c.Priority > best.Priority)) best = c;
+        Camera? best = null; foreach (var c in World.All<Camera>()) if (c.running && c.started && c.Into == null && (seat == 0 || c.Node.Seat == seat) && (best == null || c.Priority >= best.Priority)) best = c;
         return best;
     }
     internal static void Send(float dt)

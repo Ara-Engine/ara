@@ -193,7 +193,7 @@ public sealed class Dialogue : Component
     Speaker? last; Camera? camera, head; (Vector3 at, Quaternion turn, float fov) from; (Vector3 at, Vector3 look)? shot; Speaker? framed; float blend, gone = -1, drift, side; string mood = "";
     IEnumerable<Speaker> Talkers() { if (last is { Alive: true }) yield return last; if (other is { Alive: true } && other != last) yield return other; }
     /// <summary>Where the game's own camera stands.</summary>
-    Camera? Usual() { Camera? best = null; foreach (var c in World.All<Camera>()) if (c != camera && c.Into == null && c.Alive && (best == null || c.Priority > best.Priority)) best = c; return best; }
+    Camera? Usual() { Camera? best = null; foreach (var c in World.All<Camera>()) if (c != camera && c.Into == null && c.Alive && (best == null || c.Priority >= best.Priority)) best = c; return best; }
     Vector3? Listens(Speaker one) => (one == last ? other : last) is { Alive: true } to ? to.Head.at : Usual() is { } c ? Vector3.Lerp(c.Position, one.Head.at, .02f).WithY(MathF.Min(c.Position.Y, one.Head.at.Y + .1f)) : null;
     /// <summary>A place to see this face from, a little to the side of whom it speaks to, with nothing in between.</summary>
     (Vector3 at, Vector3 look)? Frame(Speaker who)

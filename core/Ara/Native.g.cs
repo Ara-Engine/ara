@@ -831,6 +831,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern int ara_ray_tracing();
     [DllImport(Library)] public static extern ulong ara_pick(Vector3 origin, Vector3 direction, float distance, Vector3* point, Vector3* normal, float* hit);
     [DllImport(Library)] public static extern void ara_highlight(ulong* objects, int count);
+    [DllImport(Library)] public static extern void ara_keep_light(int on);
     [DllImport(Library)] public static extern void ara_look(int what);
     [DllImport(Library)] public static extern void ara_wireframe(int on);
     [DllImport(Library)] public static extern void ara_grade(uint* cube, int side);

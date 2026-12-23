@@ -972,6 +972,8 @@ ARA void ara_highlight(const uint64_t* objects,int count) {
     for (auto id:highlighted) mark(id);
 }
 namespace wi::renderer {extern int ara_look;}
+namespace wi {extern bool ara_keep_light;extern gpu::Texture ara_light;}
+ARA void ara_keep_light(int on) {wi::ara_keep_light=on!=0;}
 ARA void ara_look(int what) {wi::renderer::ara_look=std::clamp(what,0,5);}
 ARA void ara_wireframe(int on) {wi::renderer::SetWireframeMode(on?wi::renderer::WIREFRAME_OVERLAY:wi::renderer::WIREFRAME_DISABLED);}
 
@@ -1002,7 +1004,7 @@ ARA int ara_image_save(const char* path,const uint8_t* rgba,int width,int height
 ARA int ara_capture_buffer(const char* name,const char* path) {
     std::string n=name;
     const gpu::Texture* t=nullptr;
-    if (n=="hdr") t=&view->rtMain;
+    if (n=="hdr") t=&wi::ara_light;
     else if (n=="depth") t=&view->depthBuffer_Copy;
     else if (n=="ao") t=&view->rtAO;
     else if (n=="velocity") t=&view->rtVelocity;
@@ -1503,7 +1505,7 @@ static void set_picture(AraPicture v) {
         if (v.reflections==2) v.reflections=1;
         if (v.bounce==2 || v.bounce>=4) v.bounce=1;
         if (v.shadows==2) v.shadows=1;
-        if (v.ao==4) v.ao=3;
+        if (v.ao==3) v.ao=2;
     }
     auto& picture=view->picture;
     const bool picture_set=view->set;
@@ -1535,9 +1537,9 @@ static void set_picture(AraPicture v) {
         view->setMSAASampleCount(v.aa>2?uint32_t(v.aa):1);
     }
     if (changed(&AraPicture::ao)) {
-        static constexpr wi::RenderPath3D::AO modes[]={wi::RenderPath3D::AO_DISABLED,wi::RenderPath3D::AO_SSAO,wi::RenderPath3D::AO_HBAO,
-            wi::RenderPath3D::AO_MSAO,wi::RenderPath3D::AO_RTAO};
-        view->setAO(modes[std::clamp(v.ao,0,4)]);
+        // The renderer's MSAO is not among them: beside a path-traced picture it takes half of the light out of every room
+        static constexpr wi::RenderPath3D::AO modes[]={wi::RenderPath3D::AO_DISABLED,wi::RenderPath3D::AO_SSAO,wi::RenderPath3D::AO_HBAO,wi::RenderPath3D::AO_RTAO};
+        view->setAO(modes[std::clamp(v.ao,0,3)]);
     }
     view->setAOPower(v.ao_strength);
     view->setAORange(v.ao_range);
@@ -1548,8 +1550,9 @@ static void set_picture(AraPicture v) {
     if (changed(&AraPicture::bounce)) {
         view->setSSGIEnabled(v.bounce==1);
         view->setRaytracedDiffuseEnabled(v.bounce==2);
+        view->setRaytracedDiffuseRange(3); // the light from beyond comes from the probes, see ara_far_light
         wi::renderer::SetSurfelGIEnabled(v.bounce==3);
-        wi::renderer::SetDDGIEnabled(v.bounce>=4);
+        wi::renderer::SetDDGIEnabled(v.bounce==2 || v.bounce>=4);
         wi::renderer::SetDDGIRayCount(v.bounce==5 ? 32 : 64); // at most, for a probe that has settled. With 32 they also have their turn half as often. New ones have twice as many, see probe_pace in stage.py
     }
     wi::renderer::SetGIBoost(v.gi_boost>0?v.gi_boost:1);

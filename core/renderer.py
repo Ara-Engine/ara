@@ -416,6 +416,29 @@ def solid_bounce(text):
 """, where)
 
 
+def kept_light(text):
+    """The picture as light, before it becomes the colours of a screen, for ara shot --buffer hdr. The effects after it use the memory of rtMain again."""
+    where = "wiRenderPath3D.cpp"
+    text = replace(text, "\tvoid RenderPath3D::DeleteGPUResources()\n\t{\n", "\tbool ara_keep_light = false;\n\tTexture ara_light;\n\tvoid RenderPath3D::DeleteGPUResources()\n\t{\n", where)
+    return replace(text, "\t\t\twi::renderer::Postprocess_Tonemap(\n", """\t\t\tif (ara_keep_light)
+\t\t\t{
+\t\t\t\tconst Texture& light = rt_first == nullptr ? *rt_read : *rt_first;
+\t\t\t\tif (!ara_light.IsValid() || ara_light.desc.width != light.desc.width || ara_light.desc.height != light.desc.height || ara_light.desc.format != light.desc.format)
+\t\t\t\t{
+\t\t\t\t\tTextureDesc desc = light.desc;
+\t\t\t\t\tdesc.mip_levels = 1;
+\t\t\t\t\tdevice->CreateTexture(&desc, nullptr, &ara_light);
+\t\t\t\t}
+\t\t\t\tGPUBarrier to[] = { GPUBarrier::Image(&light, light.desc.layout, ResourceState::COPY_SRC), GPUBarrier::Image(&ara_light, ara_light.desc.layout, ResourceState::COPY_DST) };
+\t\t\t\tdevice->Barrier(to, arraysize(to), cmd);
+\t\t\t\tdevice->CopyTexture(&ara_light, 0, 0, 0, 0, 0, &light, 0, 0, cmd);
+\t\t\t\tGPUBarrier back[] = { GPUBarrier::Image(&light, ResourceState::COPY_SRC, light.desc.layout), GPUBarrier::Image(&ara_light, ResourceState::COPY_DST, ara_light.desc.layout) };
+\t\t\t\tdevice->Barrier(back, arraysize(back), cmd);
+\t\t\t}
+\t\t\twi::renderer::Postprocess_Tonemap(
+""", where)
+
+
 def camera_images(text):
     """Cameras that draw into images also show the sea and particles, and the sky behind glass."""
     where = "wiRenderPath3D.cpp"
@@ -512,7 +535,7 @@ def lasting_maps(text):
 		int level = -1; // halved this many times
 		uint64_t wanted = 0, drawn = 0; // the last pictures that asked for it, and that drew it
 		uint64_t sight = 0; // what was in its light then
-		float own[9] = {}; // where the lamp stood, how it was turned, its range and cone
+		float own[10] = {}; // where the lamp stood, how it was turned, its range, cone and size
 		uint32_t sides = 0; // those of a lamp that shines all around which have been drawn since
 	};
 	static wi::unordered_map<uint64_t, ShadowMap> shadow_maps; // by light and viewer
@@ -764,7 +787,7 @@ inline void CreateDirLightShadowCams(const LightComponent& light, CameraComponen
 		ara::ShadowMap& map = it->second;
 		const Sphere reach = light.GetSphere();
 		const float away = wi::math::Distance(vis.camera->Eye, light.position);
-		const float own[] = { light.position.x, light.position.y, light.position.z, light.rotation.x, light.rotation.y, light.rotation.z, light.rotation.w, light.GetRange(), light.outerConeAngle };
+		const float own[] = { light.position.x, light.position.y, light.position.z, light.rotation.x, light.rotation.y, light.rotation.z, light.rotation.w, light.GetRange(), light.outerConeAngle, ara::lamp_body(light) };
 		uint64_t sight = ara::mix(ara::atlas_number, uint64_t(map.place.x) << 40 | uint64_t(map.place.y) << 20 | uint64_t(map.place.h) << 4 | uint64_t(light.GetType()));
 		bool moves = false;
 		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)
@@ -790,7 +813,7 @@ inline void CreateDirLightShadowCams(const LightComponent& light, CameraComponen
 		const uint64_t pace = moves ? std::min(4, 1 + int(away / 18)) : 45 + lightIndex % 30;
 		// Less than a quarter of a dot does not show
 		bool same = map.drawn != 0 && map.sight == sight;
-		for (int i = 0; i < 9; ++i)
+		for (int i = 0; i < 10; ++i)
 			same &= std::abs(map.own[i] - own[i]) <= (i < 3 ? 0.002f : i < 7 ? std::min(light.outerConeAngle, 0.8f) * 0.25f / std::max(1, map.place.h) : 0);
 		if (!same || map.drawn + pace <= frame)
 		{
@@ -838,6 +861,15 @@ def wide_panels(text):
     """Shining panels and tubes had shadows only within 45 degrees straight ahead and shone through the walls beside that. Now it is 150 degrees, and lightingHF lets the rest fade."""
     a, b = text.index("		static float backoffset = 1.0f;\n"), text.index("	}\n	else\n	{\n		shcam.init(light.position, light.rotation, 0.1f,")
     return text[:a] + "		XMFLOAT3 pos;\n		XMStoreFloat3(&pos, P);\n		shcam.init(pos, light.rotation, 0.05f, light.GetRange(), XM_PI * 150 / 180, XMVectorSet(0.0f, 0.0f, -1.0f, 0.0f), XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f)); // it points to -Z\n" + text[b:]
+
+
+def lamp_bodies(text):
+    """What lies inside of a lamp's own Radius throws no shadow: a light in the middle of a bulb, a lantern or a chandelier would light nothing but the inside of it."""
+    where = "wiRenderer.cpp"
+    text = replace(text, "namespace wi::renderer\n{\n", "namespace ara { static float lamp_body(const wi::scene::LightComponent& light) { return std::max(0.1f, std::min(light.radius, 0.5f * light.GetRange())); } }\nnamespace wi::renderer\n{\n", where)
+    text = replace(text, "shcam.init(light.position, light.rotation, 0.1f, light.GetRange()", "shcam.init(light.position, light.rotation, ara::lamp_body(light), light.GetRange()", where)
+    text = replace(text, "				const float FarZ = 0.1f;	// watch out", "				const float FarZ = ara::lamp_body(light);	// watch out", where)
+    return replace(text, "			const float zNearP = 0.1f;\n			const float zFarP = std::max(1.0f, light.GetRange());\n", "			const float zNearP = ara::lamp_body(light);\n			const float zFarP = std::max(1.0f, light.GetRange());\n", where)
 
 
 def shown(text):
@@ -1286,8 +1318,8 @@ def each(*steps):
 
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": light_ray_mesh,
            "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some),
-           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce),
-           "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lasting_maps, thin_things),
+           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, kept_light),
+           "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, thin_things),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells)}
 
 

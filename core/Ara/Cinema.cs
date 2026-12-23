@@ -274,7 +274,7 @@ public sealed unsafe class Cinema : Component
         if (leaving > 0)
         {
             // Back to the player's own view
-            Camera? game = null; foreach (var c in World.All<Camera>()) if (c != eye && c is { running: true, started: true, Into: null } && (game == null || c.Priority > game.Priority)) game = c;
+            Camera? game = null; foreach (var c in World.All<Camera>()) if (c != eye && c is { running: true, started: true, Into: null } && (game == null || c.Priority >= game.Priority)) game = c;
             if (game != null) { float k = Maths.Smooth(0, 1, 1 - (leaving - Time.Blend * Time.Step) / Film.Return); lens.At = Vector3.Lerp(lens.At, game.Node.Position, k); lens.Turn = Quaternion.Slerp(lens.Turn, game.Node.Rotation, k); lens.Fov = Maths.Lerp(lens.Fov, game.Fov, k); lens.Aperture *= 1 - k; }
         }
         eye.Node.Position = lens.At; eye.Node.Rotation = lens.Turn; eye.Fov = lens.Fov; eye.Focus = lens.Focus; eye.Aperture = lens.Aperture;

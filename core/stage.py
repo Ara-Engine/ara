@@ -67,6 +67,10 @@ struct VertexSurface
 """, "objectHF")
     # Unlit things show their glow too. What only glows then costs no lighting.
     text = replace(text, "#ifdef UNLIT\n\tcolor = surface.baseColor;\n", "#ifdef UNLIT\n\tcolor = surface.baseColor;\n\tcolor.rgb += surface.emissiveColor;\n", "objectHF")
+    # Shadow maps press what lies before their near plane onto it, so that no roof is too high for the sun. For a lamp, a bit of its own socket would then hide everything:
+    # what is nearer to it than its Radius is cut away instead, see lamp_bodies in renderer.py. Only a map in perspective has a w that changes.
+    text = replace(text, "#ifdef OBJECTSHADER_LAYOUT_SHADOW\n", "#if defined(OBJECTSHADER_LAYOUT_SHADOW) || defined(OBJECTSHADER_LAYOUT_SHADOW_TEX)\n#define OBJECTSHADER_USE_CLIPPLANE\n#define ARA_NEAR_CUT\n#endif\n#ifdef OBJECTSHADER_LAYOUT_SHADOW\n", "objectHF")
+    text = replace(text, "	Out.clip = dot(surface.position, camera.clip_plane);\n", "#ifdef ARA_NEAR_CUT\n	Out.clip = any(camera.view_projection[3].xyz) ? Out.pos.w - Out.pos.z : 1;\n#else\n	Out.clip = dot(surface.position, camera.clip_plane);\n#endif\n", "objectHF")
     return replace(text, "#ifndef PREPASS\n#ifndef WATER\n#ifdef TILEDFORWARD\n\tTiledDecals(", hook, "objectHF")
 
 
@@ -137,6 +141,10 @@ float3 GetDynamicSkyColor(in float2 pixel,""", "skyHF")
 
 
 def emission_once(text):
+    if "					lighting.indirect.diffuse = ddgi_sample_irradiance(surface.P" in text:
+        # Rays reach as far as probes miss things. What lies beyond is what the probes there see in the same direction, not the average of the place
+        text = replace(text, "				half3 dominant_lightdir = 0;\n				half3 dominant_lightcolor = 0;\n				payload.data += ddgi_sample_irradiance(P, N, dominant_lightdir, dominant_lightcolor);\n", "				payload.data.rgb += ara_far_light(P + ray.Direction * ray.TMax, (half3)ray.Direction) + GetAmbient(ray.Direction) * ara_beyond;\n", "ray tracing")
+        text = replace(text, "					lighting.indirect.diffuse = ddgi_sample_irradiance(surface.P", "					ara_seen = surface.V;\n					lighting.indirect.diffuse = ddgi_sample_irradiance(surface.P", "ray tracing")
     # Lighting already adds emission after occlusion. Adding it to the specular term again doubles every light source.
     return replace(text, "lighting.indirect.specular += surface.emissiveColor;", "", "ray tracing")
 
@@ -273,7 +281,7 @@ def probe_edge(text):
     """Beyond the probes there is the light of the sky, as everywhere without them. Within them reflections show only as much of the sky as really arrives."""
     where, ask = "rtreflectionCS", "ddgi_sample_irradiance(surface.P, surface.N, surface.dominant_lightdir, surface.dominant_lightcolor);"
     mirror = "			lighting.indirect.specular += max(0, EnvironmentReflection_Global(surface));\n"
-    text = replace(text, mirror, "			half3 ara_bounce = 0;\n			[branch] if (GetScene().ddgi.probe_buffer >= 0)\n			{\n				ara_bounce = "+ask+"\n				ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R));\n			}\n"+mirror, where)
+    text = replace(text, mirror, "			half3 ara_bounce = 0;\n			[branch] if (GetScene().ddgi.probe_buffer >= 0)\n			{\n				ara_seen = surface.V;\n				ara_bounce = "+ask+"\n				ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R));\n			}\n"+mirror, where)
     return replace(text, "lighting.indirect.diffuse = "+ask, "lighting.indirect.diffuse = ara_bounce + lighting.indirect.diffuse * ara_beyond;", where)
 
 
@@ -382,7 +390,7 @@ inline float3 AraLampPoint(in ShaderEntity light, in Surface surface, float3 to,
 	return surface.facenormal * min(0.3, texel * mad(light.GetRadius(), 8, 3) * sqrt(saturate(1 - across * across)));
 }
 inline void light_directional(""", "lightingHF")
-    text = replace(text, "light_color *= shadow_cube(light, LunnormalizedShadow, surface.pixel);", "light_color *= shadow_cube(light, LunnormalizedShadow - AraLampPoint(light, surface, LunnormalizedShadow, max3(abs(LunnormalizedShadow))), surface.pixel);", "lightingHF")
+    text = replace(text, "light_color *= shadow_cube(light, LunnormalizedShadow, surface.pixel);", "light_color *= AraSoftCube(light, surface, LunnormalizedShadow - AraLampPoint(light, surface, LunnormalizedShadow, max3(abs(LunnormalizedShadow))));", "lightingHF")
     i = text.index("inline void light_spot("); text = text[:i]+replace(text[i:], "			float4 shadow_pos = mul(load_entitymatrix(light.GetMatrixIndex() + 0), float4(surface.P, 1));\n", "			const float4x4 ara_map = load_entitymatrix(light.GetMatrixIndex() + 0); const float3 ara_to = light.position - surface.P;\n			float4 shadow_pos = mul(ara_map, float4(surface.P + AraLampPoint(light, surface, ara_to, abs(dot(ara_to, light.GetDirection())) / length(ara_map[0].xyz)), 1));\n", "lightingHF", 2)
     text = replace(text, "load_entitymatrix(light.GetMatrixIndex() + cascade), float4(surface.P, 1)", "load_entitymatrix(light.GetMatrixIndex() + cascade), float4(AraShadowPoint(light, surface, cascade, surface_to_light.NdotL), 1)", "lightingHF")
     # The bright clouds around a hidden sun are already in every reflection. Its own sharp highlight would show it twice.
@@ -403,7 +411,7 @@ def soft_lamps(text):
     for name, size in (("light_spot", "light.GetRadius() * 2"), ("light_rect", "float2(light_length, light_height)")):
         i = text.index(f"inline void {name}("); j = text.index(ask, i)
         text = text[:j]+f"AraSoftShadow(light, surface, {size}, ara_map, shadow_pos.xyz, shadow_uv, shadow_pos.w)"+text[j+len(ask):]
-    return replace(text, "inline void light_spot(", '#include "araSoft.hlsli"\ninline void light_spot(', "lightingHF")
+    return replace(text, "inline void light_point(", '#include "araSoft.hlsli"\ninline void light_point(', "lightingHF")
 
 
 def panel_power(text):
@@ -769,6 +777,10 @@ def open_place(where, line, place="surface.P, surface.N"):
 def open_probes(text):
     """Probes in the rock over a cave would hand the light of the sky down from one to the next."""
     text = replace(text, "			radiance += envColor;\n", "			radiance += envColor * smoothstep(0, 0.05, AraOpen(ray.Origin, 0));\n", "ddgi")
+    # What ddgi_sample_irradiance gives is already divided by PI. Once more, and every bounce after the first would lose two thirds of its light.
+    text = replace(text, "				energy_conservation /= PI; // one more divide by PI is inside the ddgi_sample_irradiance, with that we will have 2 PI divides, which is needed for hemishpere sampling\n", "", "ddgi")
+    text = replace(text, "				float energy_conservation = 0.95;\n", "				float energy_conservation = 1; ara_seen = surface.V;\n", "ddgi")
+    text = replace(text, "			hit_result *= surface.albedo;\n", "			hit_result *= min(surface.albedo, 0.9); // or the light in a closed white room would never end\n", "ddgi")
     return replace(text, "				ddgi *= energy_conservation;\n", "				ddgi *= energy_conservation; { const half open = AraOpen(surface.P, surface.facenormal); ddgi *= surface.IsBackface() ? open : lerp(0.4, 1, open); }\n", "ddgi")
 
 

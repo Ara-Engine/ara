@@ -61,4 +61,74 @@ inline half3 AraSoftShadow(in ShaderEntity light, in Surface surface, float2 siz
 	return shadow;
 #endif
 }
+// The same for a lamp that shines all around. to: from the place to the lamp.
+inline half3 AraSoftCube(in ShaderEntity light, in Surface surface, float3 to)
+{
+#if defined(DISABLE_SOFT_SHADOWMAP) || defined(TRANSPARENT)
+	return shadow_cube(light, to, surface.pixel);
+#else
+	const float deep = max3(abs(to)), size = light.GetRadius(), texel = 2 * deep / (light.shadowAtlasMulAdd.x * GetFrame().shadow_atlas_resolution.x);
+	const float search = min(size * 2, 0.24 * deep);
+	[branch]
+	if (search < 2 * texel)
+		return shadow_cube(light, to, surface.pixel);
+
+	Texture2D<half4> atlas = bindless_textures_half4[descriptor_index(GetFrame().texture_shadowatlas_index)];
+	const float near = light.GetCubemapDepthRemapNear(), far = light.GetCubemapDepthRemapFar(), plane = dot(surface.facenormal, to);
+	const float3 side = normalize(cross(to, abs(to.y) < 0.9 * deep ? float3(0, 1, 0) : float3(1, 0, 0))), other = normalize(cross(to, side));
+	const half2x2 turn = dither_rot2x2(surface.pixel + GetTemporalAASampleRotation());
+	const float2x2 golden = float2x2(-0.737369, -0.675490, 0.675490, -0.737369);
+	float2 way = turn[0];
+	float found = 0, sum = 0, lit = 0, spread = search * 0.5;
+	uint i;
+	for (i = 0; i < 20; ++i)
+	{
+		// First eight looks for what is in the way and how far from the lamp, then twelve that tell how much of the lamp is seen past it
+		const bool looks = i < 8;
+		if (i == 8)
+		{
+			if (found == 0)
+				break;
+			const float before = sum / found;
+			spread = clamp(size * (deep - before) / before, texel * 1.5, search * 1.5);
+		}
+		const float2 offset = way * (looks ? sqrt((i + 0.5) / 8) * search : sqrt((i - 7.5) / 12) * spread);
+		way = mul(golden, way);
+		const float3 ray = side * offset.x + other * offset.y - to;
+		const float across = dot(surface.facenormal, ray); // the surface goes on as a plane, so a wall doesn't shade itself
+		const float there = max3(abs(ray)) * clamp(abs(across) > 0.0001 ? -plane / across : 1, 0.7, 1.4) * 0.994;
+		const float3 uv_slice = cubemap_to_uv(ray);
+		const float4 border = shadow_border_clamp(light, uv_slice.z);
+		const float2 uv = clamp(mad(float2(uv_slice.x + uv_slice.z, uv_slice.y), light.shadowAtlasMulAdd.xy, light.shadowAtlasMulAdd.zw), border.xy, border.zw);
+		if (looks)
+		{
+			const float blocker = far / max(0.000001, atlas.SampleLevel(sampler_point_clamp, uv, 0).r - near);
+			if (blocker < there - 0.004)
+			{
+				++found;
+				sum += blocker;
+			}
+		}
+		else
+			lit += atlas.SampleCmpLevelZero(sampler_cmp_depth, uv, near + far / there).r;
+	}
+	half3 shadow = found == 0 ? 1 : lit / 12;
+#ifndef DISABLE_TRANSPARENT_SHADOWMAP
+	// What glass lets through
+	Texture2D<half4> colours = bindless_textures_half4[descriptor_index(GetFrame().texture_shadowatlas_transparent_index)];
+	half3 through = 0;
+	for (i = 0; i < 4; ++i)
+	{
+		const float2 offset = way * sqrt((i + 0.5) / 4) * spread;
+		const float3 uv_slice = cubemap_to_uv(side * offset.x + other * offset.y - to);
+		const float4 border = shadow_border_clamp(light, uv_slice.z);
+		const half4 tint = colours.SampleLevel(sampler_linear_clamp, clamp(mad(float2(uv_slice.x + uv_slice.z, uv_slice.y), light.shadowAtlasMulAdd.xy, light.shadowAtlasMulAdd.zw), border.xy, border.zw), 0);
+		through += lerp(1, tint.rgb, step((half)(near + far / deep), tint.a));
+		way = mul(golden, way);
+	}
+	shadow *= through / 4;
+#endif
+	return shadow;
+#endif
+}
 #endif

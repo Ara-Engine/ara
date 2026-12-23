@@ -265,9 +265,10 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Angle` Full opening of a spotlight in degrees.
 - `float Edge` 0 fades from the centre, 1 has a hard edge.
 - `float Radius` Size of the lamp itself. Larger is softer.
+- `Vector2 Panel` Width and height of a glowing panel in metres. Only LightKind.Area has one.
 - `float Beam` Visible beam in fog. Adds this much on top of the normal amount.
 - `Texture Mask` Image projected by a spotlight.
-- `LightKind Kind; Color Color; float Range; Vector2 Panel; bool Shadows; bool InEditor`
+- `LightKind Kind; Color Color; float Range; bool Shadows; bool InEditor`
 
 **component Daylight** — Morning, noon, dusk and night: a sun that crosses the sky and a moon that takes over. World.Day makes one, instead of World.Sun.
 - `float Hour` Time of day: the sun rises at 6, stands highest at 12 and sets at 18.
@@ -281,7 +282,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Power; Color MoonColor; bool InEditor`
 - `Vector3 Sun(float hour)` Unit vector towards the sun at an hour.
 
-**component Camera** — The eye. With several, the enabled one with the highest Priority shows. Those of a player, such as ThirdPerson, have 1.
+**component Camera** — The eye. With several, the enabled one with the highest Priority shows, and of equals the one that came last. Those of a player, such as ThirdPerson, have 1.
 - `float Fov` Vertical field of view in degrees.
 - `float Ortho` Visible height in metres for a camera without perspective, 0 for a normal one.
 - `float Focus` Metres to the sharp plane. Aperture sets how blurred the rest is, 0 keeps everything sharp.
@@ -580,7 +581,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **enum Smoothing** `Off Fxaa Temporal Msaa4`
 
-**enum Occlusion** `Off Fast Good Best RayTraced`
+**enum Occlusion** `Off Fast Good RayTraced`
 
 **enum Reflections** `Probes Screen RayTraced`
 

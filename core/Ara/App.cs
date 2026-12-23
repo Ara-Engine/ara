@@ -588,6 +588,7 @@ public static unsafe class App
         int saved = 0; Contacts? sheet = null;
         for (int i = 0; i < options.Shots.Count && !quit; ++i)
         {
+            if (options.Buffer == "hdr") Native.ara_keep_light(1);
             Until(options.Shots[i]);
             // Temporal effects settle on the still moment before it is saved.
             int settle = 0;
@@ -599,7 +600,7 @@ public static unsafe class App
             if (!Save(path)) return 1;
             if (options.Buffer is { } buffer)
             {
-                var other = Path.ChangeExtension(path, null) + "-" + buffer + ".png"; int only = Array.IndexOf(Alone, buffer);
+                var other = Path.ChangeExtension(path, null) + "-" + buffer + (buffer == "hdr" ? ".dds" : ".png") /* the light itself goes far above the white of a .png */; int only = Array.IndexOf(Alone, buffer);
                 if (only < 0) Native.ara_capture_buffer(buffer, other);
                 else { Native.ara_look(only); for (int k = 0; k < 12; ++k) World.Hold(dt); Save(other); Native.ara_look(0); for (int k = 0; k < 12; ++k) World.Hold(dt); }
             }

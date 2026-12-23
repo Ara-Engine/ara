@@ -349,7 +349,7 @@ struct AraPicture {
     float scale;            // internal resolution, 0.5..1
     int upscale;            // 0 none, 1 FSR, 2 FSR2 temporal
     int aa;                 // 0 off, 1 FXAA, 2 TAA, or MSAA sample count when above 2
-    int ao;                 // 0 off, 1 SSAO, 2 HBAO, 3 MSAO, 4 ray traced
+    int ao;                 // 0 off, 1 SSAO, 2 HBAO, 3 ray traced
     float ao_strength,ao_range;
     int reflections;        // 0 probes, 1 screen, 2 ray traced
     int bounce;             // 0 sky and probes, 1 screen, 2 ray traced screen, 3 surfels, 4 DDGI, 5 DDGI with half the work
@@ -385,6 +385,7 @@ struct AraQuad {
     float pad0,pad1;
 };
 ARA void ara_highlight(const uint64_t* objects,int count); // objects that a quad of kind 6 outlines, until the next call
+ARA void ara_keep_light(int on); // the picture as light from now on, for ara_capture_buffer("hdr")
 ARA void ara_look(int what); // 0 the picture, or of all surfaces only: 1 colours, 2 normals, 3 roughness, 4 metal, 5 light
 ARA void ara_wireframe(int on);
 ARA void ara_grade(const uint32_t* cube,int side); // what becomes of each colour at the end, 10 bits each, red moves fastest. Null for as it is

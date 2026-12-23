@@ -6,6 +6,7 @@
 static uint ara_shell = 0;   // the grid that the functions below speak of
 static half ara_beyond = 0;  // after ddgi_sample_irradiance: how much of the light is missing, because the place lies outside of all grids
 static float3 ara_light[4];  // and the light itself, as spherical harmonics
+static float3 ara_seen = 0;  // which way a place is seen from, set before by whoever follows a ray. Otherwise it is the camera
 
 inline float ara_wide() { return float(1u << (2 * ara_shell)); }
 inline float3 ddgi_cellsize() { return GetScene().ddgi.cell_size * ara_wide(); }
@@ -108,7 +109,10 @@ float ara_gather(float3 P, half3 N, float share)
 	float3 light[4] = { (float3)0, (float3)0, (float3)0, (float3)0 };
 	float total = 0;
 	const float3 surface = P;
-	P += N * min(0.75, 0.3 * ddgi_cellsize().y); // away from the surface, which would hide the probes to the side of the place
+	// Away from the surface, which would hide the probes to the side of the place. Mostly towards the eye: nothing can be in between there, while the normal of a groove
+	// under the ceiling leads into the roof, and lines of daylight ran along the edges of rooms.
+	const float3 eye = any(ara_seen) ? ara_seen : GetCamera().position - P;
+	P += (N * 0.2 + eye * 0.8 * rcp(max(0.001, length(eye)))) * min(0.75, 0.3 * ddgi_cellsize().y);
 	const uint3 base = ddgi_base_probe_coord(P);
 	const float3 alpha = saturate((P - ddgi_probe_position_rest(base)) * ddgi_cellsize_rcp());
 	for (uint i = 0; i < 8; ++i)
@@ -191,4 +195,25 @@ half3 ddgi_sample_irradiance(in float3 P, in half3 N, inout half3 out_dominant_l
 		out_dominant_lightdir = normalize(out_dominant_lightdir + N * 0.8); // light can't come from behind the surface
 	}
 	return (half3)min(ara_irradiance(N), MEDIUMP_FLT_MAX);
+}
+
+// The light that comes along a ray from beyond its end, where it has met nothing. P: the end of the ray. ara_beyond tells how much of it is missing
+half3 ara_far_light(float3 P, half3 way)
+{
+	for (uint k = 0; k < 4; ++k)
+		ara_light[k] = 0;
+	float beyond = 1;
+	ara_seen = -way;
+	for (uint shell = 0; shell < ARA_SHELLS && beyond > 0.004; ++shell)
+	{
+		ara_shell = shell;
+		const float inside = ara_inside(P);
+		[branch] if (inside > 0)
+			beyond -= ara_gather(P, way, inside * beyond);
+	}
+	ara_shell = 0;
+	ara_seen = 0;
+	ara_beyond = beyond;
+	const float3 light = max(0, 0.28209479 * ara_light[0] + 0.48860251 * (ara_light[1] * way.y + ara_light[2] * way.z + ara_light[3] * way.x));
+	return (half3)min(light, MEDIUMP_FLT_MAX);
 }

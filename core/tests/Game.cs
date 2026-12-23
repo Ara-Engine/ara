@@ -134,6 +134,11 @@ static class CharacterTests
 
 static class WorldTests
 {
+    [Test] public static void NewestCameraOfEqualsShows()
+    {
+        World.Clear(); World.Camera(new(1, 2, -9), default); App.Simulate(.1f); var second = World.Camera(new(5, 2, -9), default); App.Simulate(.1f);
+        Check.That(Camera.Main == second, "asking for a camera again shows that one"); second.Priority = -1; App.Simulate(.1f); Check.Near(Camera.Main!.Position.X, 1, .01f, "a higher Priority still wins");
+    }
     class Counter : Component { [Hide] public int Ticks, Frames, Stops; public float Level = 2; public Node? Friend; public List<string> Names = []; public override void Tick() => ++Ticks; public override void Frame() => ++Frames; public override void Stop() => ++Stops; }
     [Test] static void TimersAndTweens()
     {
