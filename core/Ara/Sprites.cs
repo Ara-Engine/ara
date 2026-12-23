@@ -248,13 +248,13 @@ public sealed class Sprite : FlatPart
     /// <summary>The picture: an image, or a sheet of frames. "hero.png@16x24" cuts an image into frames.</summary>
     public Sheet? Sheet { get; set { field = value; Restart(); } }
     /// <summary>The move that plays, such as "run". Empty shows one frame.</summary>
-    public string Move { get; set { if (field == value) return; field = value; Restart(); } } = "";
+    [Synced] public string Move { get; set { if (field == value) return; field = value; Restart(); } } = "";
     /// <summary>The frame to show when no move plays.</summary>
     public int Index { get; set; }
     /// <summary>1 as drawn, 2 twice as fast.</summary>
     public float Speed { get; set; } = 1;
     /// <summary>Look the other way.</summary>
-    [Section("Look")] public bool Flip { get; set; }
+    [Section("Look")] [Synced] public bool Flip { get; set; }
     public Color Tint { get; set; } = Color.White;
     /// <summary>The point that sits on the node: 0.5, 0 is the middle of the bottom edge.</summary>
     public Vector2 Pivot { get; set; } = new(.5f, .5f);

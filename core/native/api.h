@@ -92,7 +92,7 @@ struct AraSprite {
     uint32_t color,mix,outline; // sRGB bytes. mix: its opacity is how much of the picture turns into it
     uint32_t image,normal,glowmap; // textures, 0 for none
     float glow,lit;         // its own light, and how much of the light around it counts
-    uint32_t flags;         // 0 image, 1 soft disc, 2 mist, 3 water, 4 plain, and 16 crisp, 32 additive, 64 solid ground, 128 casts a shadow, 256 meets its neighbours
+    uint32_t flags;         // 0 image, 1 soft disc, 2 mist, 3 water, 4 plain, and 16 crisp, 32 additive, 64 solid ground, 128 casts a shadow, 256 meets its neighbours, 512 far away: gives and takes no shadows
     float extra;            // disc: how pointed. Mist: how much light it catches. Water: height of the waves
 };
 struct AraFlatLight {

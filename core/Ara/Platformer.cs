@@ -167,6 +167,7 @@ public sealed class Platformer : Component
 
     public override void Tick()
     {
+        if (!Mine) { g.At = new(Position.X, Position.Y); return; } // comes from the machine of its owner
         float dt = Time.Delta; bool cut = false; stunned -= dt; drop -= dt; air += dt; early += dt; wallAgo += dt; landing -= dt;
         ridden = default; Ride(); ahead = ridden; // physics does not know yet that the platform has moved
         if (Player)
@@ -225,16 +226,16 @@ public sealed class Platformer : Component
     }
     public override void LateTick()
     {
-        Ride(); platform = on != null ? ridden / Time.Delta : default;
+        if (!Mine) return; Ride(); platform = on != null ? ridden / Time.Delta : default;
         if (!g.Free(g.At + new Vector2(0, (Step + Size.Y) / 2), new(Size.X - .06f, Size.Y - Step - .06f))) Crushed?.Invoke();
         if (new Vector2(Position.X, Position.Y) != g.At) g.Done();
         Pose();
     }
     void Pose()
     {
-        if (sprite == null) return; sprite.Flip = Facing < 0; bool Mine(string s) => s is "idle" or "run" or "walk" or "jump" or "fall" or "land" or "wall" or "dash";
+        if (sprite == null) return; sprite.Flip = Facing < 0; bool Own(string s) => s is "idle" or "run" or "walk" or "jump" or "fall" or "land" or "wall" or "dash";
         // Something else plays, such as an attack. It may finish.
-        if (sprite.Move != "" && sprite.Move != mine && !Mine(sprite.Move) && !sprite.Done) return;
+        if (sprite.Move != "" && sprite.Move != mine && !Own(sprite.Move) && !sprite.Done) return;
         string Has(string a, string b) => sprite.Has(a) ? a : b; var idle = Has("idle", ""); float pace = MathF.Abs(Velocity.X); var run = Has("run", Has("walk", idle));
         var move = Dashing ? Has("dash", run) : Wall != 0 ? Has("wall", Has("fall", idle)) : !Grounded ? Velocity.Y > 0 ? Has("jump", idle) : Has("fall", Has("jump", idle)) : pace > .4f && Wish.X != 0 ? run : landing > 0 ? Has("land", idle) : idle;
         if (move != "" && move != mine | sprite.Move != move) { sprite.Play(move); } mine = move; sprite.Speed = move == run && move != idle ? Math.Clamp(pace / Speed, .4f, 1.4f) : 1;
@@ -267,6 +268,7 @@ public sealed class TopDown : Component
     public void Throw(Vector2 velocity, float seconds = .15f) { Velocity = velocity; stunned = seconds; dash = 0; }
     public override void Tick()
     {
+        if (!Mine) { g.At = new(Position.X, Position.Y); return; }
         float dt = Time.Delta; wait -= dt; stunned -= dt; if (Player) Wish = Input.Move; if (Wish.LengthSquared() > 1) Wish = Wish.Unit(Vector2.UnitX); if (Wish.LengthSquared() > .05f && dash <= 0) Facing = Wish.Unit(Vector2.UnitX);
         const float quick = .16f; if (Player && Dash > 0 && wait <= 0 && Input.Pressed("Dash")) { dash = quick; wait = .45f; way = Facing; Flat.Puff(g.At, "#d8cdbb55", 5, 2, .35f, 4, -way); Dashed?.Invoke(); }
         if (dash > 0) { dash -= dt; Velocity = way * (Dash / quick); if (dash <= 0) Velocity = way * Speed; }
@@ -282,8 +284,8 @@ public sealed class TopDown : Component
     }
     public override void LateTick()
     {
-        g.Free(g.At + new Vector2(0, Size.Y / 2), Size - new Vector2(.06f)); if (new Vector2(Position.X, Position.Y) != g.At) g.Done(); if (sprite == null) return;
-        bool Mine(string s) => s.StartsWith("walk") || s.StartsWith("idle") || s == "dash"; if (sprite.Move != "" && sprite.Move != mine && !Mine(sprite.Move) && !sprite.Done) return;
+        if (!Mine) return; g.Free(g.At + new Vector2(0, Size.Y / 2), Size - new Vector2(.06f)); if (new Vector2(Position.X, Position.Y) != g.At) g.Done(); if (sprite == null) return;
+        bool Own(string s) => s.StartsWith("walk") || s.StartsWith("idle") || s == "dash"; if (sprite.Move != "" && sprite.Move != mine && !Own(sprite.Move) && !sprite.Done) return;
         var side = MathF.Abs(Facing.X) > MathF.Abs(Facing.Y) + .01f ? "-side" : Facing.Y > 0 ? "-up" : "-down"; var what = Dashing && sprite.Has("dash") ? "dash" : Velocity.Length() > .4f ? "walk" : "idle"; var move = sprite.Has(what + side) ? what + side : what;
         if (sprite.Has(move)) { sprite.Play(move); mine = move; } if (MathF.Abs(Facing.X) > .1f) sprite.Flip = Facing.X < 0;
     }

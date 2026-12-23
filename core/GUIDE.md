@@ -234,7 +234,7 @@ record struct Shove(Vector3 At, Vector3 Way);
 - `Mine` on every component says whether this machine decides about it. `Net.Decides` is true for the host, and alone: put rounds, scores and monsters there. `[OwnerOnly]` on a component keeps it asleep everywhere else, which is right for input and for thinking.
 - `[Synced]` fields and properties hold numbers, text, colours, vectors, enums, arrays, records, and references to shared nodes. Only what changed is sent. `Net.Send(record)` reaches everyone, yourself too, in order and exactly once; `Net.Send(record, to)` reaches one.
 - `Shared` things in a level need no `Net.Spawn`: every machine loads the same level and they match by order. `Take()` makes one yours, such as a car you get into. `Stays` keeps it when its owner leaves.
-- Health, shots, explosions and breaking walls are shared by the engine. So are the bodies, characters, cars, boats and aircraft of nodes with `Shared`.
+- Health, shots, explosions and breaking walls are shared by the engine. So are the bodies, characters, cars, boats, aircraft and 2D heroes of nodes with `Shared`.
 - Try it on one machine: start the game twice. `Net.Trouble = (.1f, .05f)` adds 100 ms and loses every twentieth packet. `Net.Traffic` counts bytes.
 - Others must be able to reach the host's UDP port 7777. In one house or a virtual network that is so; over the internet the host opens the port in the router. There is no relay server and no protection against players who cheat with their own machine.
 

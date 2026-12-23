@@ -41,7 +41,7 @@ static class NetTests
     static (Node crate, Node dummy, Node lift, Node pot) Both()
     {
         World.Clear(); World.Ground(200); Mover.Ran = 0;
-        Net.Kind("Runner", n => { n.Add<Character>(); n.Add<Tag>(); n.Add<Mover>(); n.Add<Health>(); });
+        Net.Kind("Runner", n => { n.Add<Character>(); n.Add<Tag>(); n.Add<Mover>(); n.Add<Health>(); }); Net.Kind("Hero", n => { n.Add<Sprite>(s => s.Sheet = Sheet.Load("walker.aseprite")); n.Add<Platformer>(p => { p.Player = false; p.Speed = 1; }); });
         Node Level(string name, Vector3 at, Action<Node> more) { var n = World.Box(at, Vector3.One, null, BodyKind.Dynamic); n.Name = name; n.Add<Shared>(); more(n); return n; }
         var crate = Level("Crate", new(4, .5f, 0), _ => { }); var dummy = Level("Dummy", new(-4, .5f, 0), n => n.Add<Health>());
         var lift = World.Spawn("Lift", new(20, 3, 0)); lift.Add<Shared>(); lift.Add<Lift>(); var pot = Level("Pot", new(-8, .5f, 0), n => n.Add<Breakable>());
@@ -55,6 +55,7 @@ static class NetTests
         var (crate, dummy, lift, pot) = Both(); string? why = null; bool bye = false; Net.Ended += w => why = w; Net.Name = "Guest"; Net.Hear<Bye>((_, _) => bye = true);
         Net.Join("127.0.0.1:" + port); Check.That(Until(() => Net.On, 9), $"joined: {why}"); Check.That(Net.Me == 1 && !Net.Decides && !crate.Mine, "a guest owns nothing of the level");
         var runner = Net.Spawn("Runner", new(0, 0, 0)); runner.Get<Tag>()!.Says = "here"; runner.Get<Tag>()!.Secret = 7; runner.Get<Tag>()!.Trail = [new(1, 2, 3)];
+        Net.Spawn("Hero", new(60, 0, 0)).Get<Platformer>()!.Wish = new(-1, 0);
         crate.Get<Shared>()!.Take(); crate.Teleport(new(4, .5f, 9)); dummy.Get<Health>()!.Take(new(30)); pot.Get<Breakable>()!.Break(pot.Position);
         Net.Send(new Word("hello", crate, [5], Mood.Wild, null), 0);
         Check.That(Until(() => dummy.Get<Health>()!.Life == 70, 5), $"the blow came back as {dummy.Get<Health>()!.Life}");
@@ -78,6 +79,7 @@ static class NetTests
             Until(() => false, .5f); float least = 0, most = 0; for (int again = 0; again < 4 && !(least > 3 && most < 7.5f); ++again) for (int i = 0; i < 60; ++i) { if (i == 0) (least, most) = (99, 0); // again, when the machine was busy for a moment
                 float z = runner.Position.Z; App.Simulate(Time.Step); float v = (runner.Position.Z - z) / Time.Step; least = MathF.Min(least, v); most = MathF.Max(most, v); }
             Log.Info($"its runner moves at {least:0.0} to {most:0.0} m/s, answers take {came.Ping * 1000:0} ms"); Check.That(least > 3 && most < 7.5f, $"it moves evenly: {least:0.0} to {most:0.0} m/s"); Check.That(Mover.Ran == 0, "what thinks for it does not run here");
+            var hero = World.All<Platformer>().Single(); float x = hero.Position.X; Until(() => false, .5f); Check.That(hero.Position.X < x - .3f && hero.Get<Sprite>() is { Move: "walk", Flip: true }, $"its flat hero walks to the left here too, from {x} to {hero.Position.X}, and shows {hero.Get<Sprite>()!.Move}");
             Check.That(Until(() => seen != null, 6), "it looked around"); var s = seen!.Value; Check.That(s is { Life: 70, Owner: 1, Peers: 2, Broken: true } && MathF.Abs(s.Lift.Y - lift.Position.Y) < 1.6f && s.Lift.Y != 3, $"it sees {s}, the lift is at {lift.Position.Y:0.00}");
             Check.That(dummy.Get<Health>()!.Life == 70 && !pot.Alive && crate.Get<Shared>()!.Owner == 1 && MathF.Abs(crate.Position.Z - 9) < .3f, $"it hurt the dummy ({dummy.Get<Health>()!.Life}), broke the pot and moved the crate to {crate.Position}");
             Net.Send(new Bye()); Check.That(Until(() => went != null, 5), "it left"); Check.That(!runner.Alive && crate.Mine && Net.Peers.Count == 1, "its runner went along, the crate stays");

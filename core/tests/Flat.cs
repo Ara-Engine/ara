@@ -146,4 +146,17 @@ static class FlatTests
         p.Wish = new(1, 0); float jump = 0, last = cam.Position.X, speed = 0; Ticks(180, () => { float now = cam.Position.X - last; jump = MathF.Max(jump, MathF.Abs(now - speed)); speed = now; last = cam.Position.X; }); Check.That(cam.Position.X > p.Position.X + .8f, "It looks ahead"); Check.That(jump < .02f, $"It never jerks, {jump}");
         var room = World.Spawn("Room", new(60, 6, 0)).Add<Room>(r => r.Size = new(30, 12)); cam.Inside = true; bool entered = false; room.Entered += () => entered = true; p.Node.Teleport(new(47, 1.05f, 0)); p.Wish = default; Ticks(60); Check.That(entered && cam.Position.X >= 45 + Flat.Size.X / 2 - .02f, $"The view stays in the room, {cam.Position}");
     }
+
+    [Test] static void FromAboveOneSlidesAlongWalls()
+    {
+        Map("""
+        ###########
+        #.........#
+        #.........#
+        #...##....#
+        #.........#
+        ###########
+        """); var p = World.Spawn("Hero", new(1.5f, 1.2f, 0)).Add<TopDown>(t => t.Player = false); p.Wish = new(1, -1); Ticks(150); Check.That(p.Position.X > 9.6f && p.Position.X < 9.7f && MathF.Abs(p.Position.Y - 1) < .05f, $"It slides along the lower wall into the corner, {p.Position}");
+        p.Wish = new(-1, 1); Ticks(240); Check.That(p.Position.X < 1.4f && p.Position.Y > 4.4f, $"and around the block back into the other one, {p.Position}"); p.Wish = new(1, 1); Ticks(5); float speed = p.Velocity.Length(); Check.That(speed < p.Speed * 1.01f, $"Aslant is not faster, {speed}");
+    }
 }
