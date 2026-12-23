@@ -46,6 +46,8 @@ public sealed class Health : Component
     /// <summary>Which side it is on. Senses look for others. 0 for things that take no side.</summary>
     public int Team { get; set; }
     public bool Immune { get; set; }
+    /// <summary>Nobody looks for it or aims at it: somebody who gave up, or who waits for their scene.</summary>
+    public bool Ignored { get; set; }
     /// <summary>Changes every blow before it lands: armour, shields, weak spots.</summary>
     [Hide] public Func<Damage, float>? Armour { get; set; }
     [Hide] public bool Dead { get; private set; }
@@ -381,7 +383,7 @@ public sealed class Senses : Component
         Span<int> who = stackalloc int[few]; Span<float> far = stackalloc float[few]; int n = 0;
         for (int i = 0; i < Health.all.Count; ++i)
         {
-            var h = Health.all[i]; if (Cares == null && h.Team == team || h.Dead || !h.Alive || h.Node == Node) continue; float d = Vector3.DistanceSquared(h.Position, here); if (d > most || n == few && d >= far[few - 1]) continue;
+            var h = Health.all[i]; if (Cares == null && (h.Team == team || h.Ignored) || h.Dead || !h.Alive || h.Node == Node) continue; float d = Vector3.DistanceSquared(h.Position, here); if (d > most || n == few && d >= far[few - 1]) continue;
             if (!(Cares?.Invoke(h) ?? h.Team != 0 || h.Get<Character>() != null)) continue; int k = Math.Min(n, few - 1); while (k > 0 && far[k - 1] > d) { far[k] = far[k - 1]; who[k] = who[k - 1]; --k; } far[k] = d; who[k] = i; n = Math.Min(few, n + 1);
         }
         foreach (var k in known) k.Seen = false;

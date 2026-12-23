@@ -232,7 +232,9 @@ public sealed partial class Mind
                 yield return .2f; continue;
             }
             if (a == null) { Step = "closes in"; if (gap < want.X) Go(Position - to * 2, Walk * 1.4f); else Go(e.Position - to * MathF.Max(0, want.Y * .7f), gap > want.Y + 2.5f ? Run : Maths.Lerp(Walk, Run, .4f)); yield return 0; continue; }
-            Halt(); Step = a.Clip; if (!f.Strike(a, e)) { yield return .1f; continue; }
+            // Not into a blow that lands first, and not at the same moment as the next one
+            if (!shoots && (f.Menace is { } m0 && m0.Arrives < f.Delay(a) + .1f && Dice.Chance(Skill) || Time.Now < Around(e).Blow)) { Step = "waits for an opening"; yield return .08f; continue; }
+            Around(e).Blow = Time.Now + Maths.Lerp(1, .3f, Skill); Halt(); Step = a.Clip; if (!f.Strike(a, e)) { yield return .1f; continue; }
             if (a.Rest > 0) { used.RemoveAll(u => u.what == a); used.Add((a, Time.Now + a.Rest)); }
             for (int next = f.Light.IndexOf(a) + 1; next > 0 && next < f.Light.Count && Dice.Chance(Skill * .8f);) // and another one right after it
             {

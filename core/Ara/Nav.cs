@@ -104,8 +104,20 @@ public static class Nav
         for (int k = 0; k < 4; ++k) if (free[k & 1] && free[2 + (k >> 1)]) { var m = around[4 + k] = Ground(x + ((k & 1) == 0 ? 1 : -1), z + (k < 2 ? 1 : -1), n.Y); if (m.Free && MathF.Abs(m.Y - n.Y) <= Step * 1.4f) can |= 16 << k; }
         return can;
     }
-    /// <summary>Corners of the shortest way, without the start. Null when there is none within the budget of squares.</summary>
-    public static List<Vector3>? Path(Vector3 from, Vector3 to, int budget = 40000)
+    /// <summary>Corners of the shortest way, without the start. When the goal itself is cut off, like the top of a table or the middle of a fire, the way ends beside it. Null when there is none within the budget of squares.</summary>
+    public static List<Vector3>? Path(Vector3 from, Vector3 to, int budget = 40000) => Path(from, to, budget, false);
+    /// <summary>The nearest square to a goal that the last flood did not reach.</summary>
+    static bool Beside(Vector3 goal, out Vector3 at)
+    {
+        var (x, z) = Square(goal); int n = (int)MathF.Ceiling(2.5f / Cell); float best = float.MaxValue; at = goal;
+        for (int j = -n; j <= n; ++j) for (int i = -n; i <= n; ++i)
+        {
+            var g = Ground(x + i, z + j, goal.Y); if (!g.Free || MathF.Abs(g.Y - goal.Y) > 2 || g.Tile.Flooded is { } f && f[g.I] == search) continue;
+            var p = Middle(x + i, z + j, g.Y); float d = Vector3.DistanceSquared(p, goal); if (d < best) { best = d; at = p; }
+        }
+        return best < float.MaxValue;
+    }
+    static List<Vector3>? Path(Vector3 from, Vector3 to, int budget, bool beside)
     {
         if (!Stand(from, out from) || !Stand(to, out to)) return null;
         if (spentAt != Time.Tick) (spentAt, spent) = (Time.Tick, 0);
@@ -128,7 +140,7 @@ public static class Nav
             }
             // A few squares around the goal are looked at as well. When they end without a way out, nobody has to search the whole world for one.
             if (flooded > 3000) continue;
-            if (!flood.TryDequeue(out var g)) return null;
+            if (!flood.TryDequeue(out var g)) return !beside && Beside(to, out var next) ? Path(from, next, budget, true) : null;
             ++flooded; if (g.Tile == start.Tile && g.I == start.I) { flooded = int.MaxValue; continue; }
             for (int can = Around(g); can != 0; can &= can - 1) { var m = around[BitOperations.TrailingZeroCount(can)]; m.Tile.Open(); if (m.Tile.Flooded[m.I] == search) continue; m.Tile.Flooded[m.I] = search; flood.Enqueue(m); }
         }

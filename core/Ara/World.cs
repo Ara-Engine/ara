@@ -60,7 +60,7 @@ public static partial class World
     public static void Clear()
     {
         foreach (var n in roots.ToArray()) n.Destroy();
-        timers.Clear(); tweens.Clear(); movers.Clear(); touched.Clear(); Flecks.Clear(); Net.Cleared();
+        timers.Clear(); tweens.Clear(); movers.Clear(); touched.Clear(); Flecks.Clear(); Net.Cleared(); Nav.Clear();
         Native.ara_physics_reset();
     }
     public static void ResetClock() { Time.Tick = 0; Time.Now = 0; Time.Scale = 1; }

@@ -3,10 +3,12 @@
 sealed class Mason(uint seed)
 {
     public static readonly Material Stone = new Material(Color.White, .9f) { Surface = "Masonry", Stuff = Stuff.Stone, VertexColors = true }.With(0, Scan.Rock).With(1, Scan.Concrete);
-    readonly MeshBuilder look = new() { Detail = true }, solid = new(), snow = new() { Detail = true }; readonly Rng dice = new(seed);
+    readonly MeshBuilder look = new() { Detail = true }, solid = new(), snow = new() { Detail = true }, cast = new();
+    /// <summary>Single stones that throw their own shadow. Walls throw one as a whole, which costs a hundredth.</summary>
+    public bool Casts; readonly Rng dice = new(seed);
     public Color Tone = "#807a73"; public float Wear = 1;
     /// <summary>Where the next parts go: x along a wall, y up, z out of it.</summary>
-    public Matrix4x4 At { get => look.Place; set { look.Place = value; solid.Place = value; snow.Place = value; } }
+    public Matrix4x4 At { get => look.Place; set { look.Place = value; solid.Place = value; snow.Place = value; cast.Place = value; } }
     public Mason Move(Vector3 to, float yaw = 0) { At = Matrix4x4.CreateFromQuaternion(Maths.Yaw(yaw)) * Matrix4x4.CreateTranslation(to); return this; }
     public Rng Dice => dice;
 
@@ -15,6 +17,7 @@ sealed class Mason(uint seed)
     /// <summary>Six-sided, with whatever corners: bit 1 of the number is x, 2 is y, 4 is z.</summary>
     void Hewn(Span<Vector3> c, float edge, int hidden = 0)
     {
+        if (Casts) Hull(c);
         float tone = dice.Range(.66f, 1.22f) * (dice.Chance(.06f) ? 1.35f : 1); look.Tint = new Color(Tone.R * tone * dice.Range(.97f, 1.04f), Tone.G * tone, Tone.B * tone * dice.Range(.94f, 1.05f)); var middle = Vector3.Zero; foreach (var p in c) middle += p / 8; Span<int> at = stackalloc int[48];
         for (int f = 0; f < 6; ++f)
         {
@@ -30,6 +33,13 @@ sealed class Mason(uint seed)
         }
         for (int k = 0; k < 8; ++k) { int f = k & 1, g = 2 + (k >> 1 & 1), h = 4 + (k >> 2); if ((hidden & (1 << f | 1 << g | 1 << h)) == 0) Three(at[f * 8 + k], at[g * 8 + k], at[h * 8 + k], c[k] - middle); }
     }
+    void Hull(Span<Vector3> c)
+    {
+        var middle = Vector3.Zero; foreach (var p in c) middle += p / 8; int first = cast.Positions.Count; foreach (var p in c) cast.Vertex(Vector3.Lerp(p, middle, .05f), (p - middle).Unit(Vector3.UnitY), default);
+        foreach (var (a, b, d, e) in ((int, int, int, int)[])[(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)]) cast.Triangle(first + a, first + b, first + d).Triangle(first + a, first + d, first + e);
+    }
+    /// <summary>A box nobody walks through, with the shadow of what is seen there.</summary>
+    void Firm(Vector3 at, Vector3 size, float slim = .09f) { solid.Box(at, size); cast.Box(at, size - new Vector3(slim, 0, slim)); }
     Color Dark(float k) => new(Tone.R * k, Tone.G * k, Tone.B * k);
     static float Hash(int i) => i * .37f % 1;
     Vector3 P(int i) => look.Positions[i];
@@ -42,12 +52,13 @@ sealed class Mason(uint seed)
         Hewn(c, MathF.Min(dice.Range(.014f, .034f) * Wear, MathF.Min(size.X, MathF.Min(size.Y, size.Z)) * .2f), hidden);
     }
     /// <summary>Something one cannot walk through and that is not drawn.</summary>
-    public void Solid(Vector3 at, Vector3 size) => solid.Box(at, size);
+    public void Solid(Vector3 at, Vector3 size, bool shade = true) { if (shade) Firm(at, size); else solid.Box(at, size); }
 
     // ---- walls
     /// <summary>A wall in x from 0 to length, centred on z = 0. top says how high it still stands at a place, open where its doors and windows are.</summary>
     public void Wall(float length, float thick, Func<float, float> top, Func<float, float, bool>? open = null, float course = .34f, float stone = .66f, float from = 0)
     {
+        Casts = false;
         float most = 0; for (float x = 0; x <= length; x += .25f) most = MathF.Max(most, top(x)); float leaf = MathF.Min(thick * .5f, .3f); bool single = thick <= .5f; if (single) leaf = thick; int row = 0; List<Vector2> below = [], now = []; float level = from;
         for (float y = from; y < most;)
         {
@@ -68,7 +79,7 @@ sealed class Mason(uint seed)
         }
         void Row(float a, float b, float y, float h, int row)
         {
-            now.Add(new(a, b)); look.Tint = Dark(.42f); look.Box(new((a + b) / 2, y + h / 2, 0), new(b - a - .1f, h, thick - .09f)); solid.Box(new((a + b) / 2, y + h / 2, 0), new(b - a, h, thick));
+            now.Add(new(a, b)); look.Tint = Dark(.42f); look.Box(new((a + b) / 2, y + h / 2, 0), new(b - a - .1f, h, thick - .09f)); Firm(new((a + b) / 2, y + h / 2, 0), new(b - a, h, thick));
             foreach (int side in single ? (ReadOnlySpan<int>)[1] : [1, -1]) for (float x = a; x < b - .01f;)
             {
                 float w = stone * dice.Range(.6f, 1.45f); if (x == a && (row & 1) == 1) w *= .55f; if (b - x - w < stone * .4f) w = b - x; float bulge = dice.Range(-.012f, .022f) * Wear;
@@ -102,10 +113,10 @@ sealed class Mason(uint seed)
     void Sheet(int first, int rows, int wide)
     {
         for (int i = 0; i <= rows; ++i) for (int j = 0; j < wide; ++j) { Vector3 At(int r, int c) => snow.Positions[first + Math.Clamp(r, 0, rows) * wide + Math.Clamp(c, 0, wide - 1)]; var n = Vector3.Cross(At(i, j + 1) - At(i, j - 1), At(i + 1, j) - At(i - 1, j)).Unit(Vector3.UnitY); snow.Normals[first + i * wide + j] = n.Y < 0 ? -n : n; }
-        bool turn = Vector3.Cross(snow.Positions[first + 1] - snow.Positions[first], snow.Positions[first + wide] - snow.Positions[first]).Y < 0;
+        bool turn = Vector3.Cross(snow.Positions[first + 1] - snow.Positions[first], snow.Positions[first + wide] - snow.Positions[first]).Y > 0;
         for (int i = 0; i < rows; ++i) for (int j = 0; j < wide - 1; ++j) { int a = first + i * wide + j, b = a + 1, c = a + wide, d = c + 1; if (turn) snow.Triangle(a, c, b).Triangle(b, c, d); else snow.Triangle(a, b, c).Triangle(b, d, c); }
     }
-    static readonly Material White = Surfaces.Snow();
+    static readonly Material White = Surfaces.Snow(), Plain = new("#808080") { TwoSided = true };
     /// <summary>The upper edge of a wall that has fallen in: from one height to another, with teeth.</summary>
     public Func<float, float> Ruin(float length, params float[] heights) { float a = dice.Range(0f, 99f); return x => { float k = Maths.Clamp01(x / length) * (heights.Length - 1); int i = Math.Min((int)k, heights.Length - 2); float h = Maths.Lerp(heights[i], heights[i + 1], Maths.Smooth(0, 1, k - i)); return h + Noise.Fbm(x * .4f + a, a, 3) * 1.1f + Noise.Fbm(x * 1.7f, a + 7, 2) * .5f; }; }
 
@@ -114,7 +125,7 @@ sealed class Mason(uint seed)
     public static Func<float, float, bool> Opening(float x, float width, float spring, float rise, float under = 0) { float w = width / 2, r = (w * w + rise * rise) / (2 * w) + under; w += under; return (px, y) => { float d = MathF.Abs(px - x); if (d >= w || y < 0) return false; if (y < spring) return true; float dx = d + r - w, dy = y - spring; return dx * dx + dy * dy < r * r; }; }
     /// <summary>The ring of wedges over an opening of a wall, and with legs its frame down to the ground.</summary>
     public void Arch(float x, float width, float spring, float rise, float thick, float ring = .38f, bool legs = true, float from = 0, float to = 1)
-    {
+    { Casts = true;
         float w = width / 2, r = (w * w + rise * rise) / (2 * w), full = MathF.Atan2(rise, r - w); int n = Math.Max(2, (int)(full * r / .34f)); Span<Vector3> c = stackalloc Vector3[8]; if (full <= 0) full = MathF.PI / 2;
         for (int side = -1; side <= 1; side += 2) for (int i = 0; i < n; ++i)
         {
@@ -125,25 +136,26 @@ sealed class Mason(uint seed)
         if (!legs) return; for (int side = -1; side <= 1; side += 2) for (float y = 0; y < spring - .05f;) { float h = MathF.Min(spring - y, .42f * dice.Range(.85f, 1.2f)); if (spring - y - h < .12f) h = spring - y; Block(new(x + side * (w + ring / 2), y + h / 2, 0), new(ring + .01f, h - .01f, thick + .1f)); y += h; }
     }
     /// <summary>Stones on top of each other: the side of a window, or the bar in the middle of it.</summary>
-    public void Post(float x, float from, float to, float wide, float deep) { for (float y = from; y < to - .05f;) { float h = MathF.Min(to - y, .44f * dice.Range(.85f, 1.25f)); if (to - y - h < .14f) h = to - y; Block(new(x, y + h / 2, 0), new(wide, h - .01f, deep), .6f); y += h; } }
+    public void Post(float x, float from, float to, float wide, float deep) { Casts = true; for (float y = from; y < to - .05f;) { float h = MathF.Min(to - y, .44f * dice.Range(.85f, 1.25f)); if (to - y - h < .14f) h = to - y; Block(new(x, y + h / 2, 0), new(wide, h - .01f, deep), .6f); y += h; } }
     /// <summary>A full circle of wedges that stands upright, for a round window.</summary>
     public void Ring(float radius, float wide, float deep, int count, Vector3 middle = default)
-    {
+    { Casts = true;
         Span<Vector3> c = stackalloc Vector3[8]; for (int i = 0; i < count; ++i) { float a0 = i * 6.2832f / count, a1 = (i + 1) * 6.2832f / count - .004f / radius; for (int k = 0; k < 8; ++k) { float a = (k & 1) == 0 ? a0 : a1, r = (k & 2) == 0 ? radius - wide / 2 : radius + wide / 2; c[k] = middle + new Vector3(MathF.Cos(a) * r, MathF.Sin(a) * r, (k & 4) == 0 ? -deep / 2 : deep / 2); } Hewn(c, MathF.Min(.02f, wide * .16f)); }
     }
-    public void Spoke(Vector3 from, Vector3 to, float wide, float deep) { var way = (to - from).Unit(); Block((from + to) / 2, new(Vector3.Distance(from, to), wide, deep), .5f, 0, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.Atan2(way.Y, way.X))); }
+    public void Spoke(Vector3 from, Vector3 to, float wide, float deep) { Casts = true; var way = (to - from).Unit(); Block((from + to) / 2, new(Vector3.Distance(from, to), wide, deep), .5f, 0, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.Atan2(way.Y, way.X))); }
     /// <summary>A round shaft with a base and a capital that spreads to a square.</summary>
     public void Column(Vector3 at, float radius, float height, bool broken = false)
     {
+        Casts = false;
         float tone = dice.Range(.9f, 1.1f); look.Tint = Dark(tone); var foot = at + Vector3.UnitY * .1f; Block(at + Vector3.UnitY * .09f, new(radius * 2.9f, .18f, radius * 2.9f)); look.Tint = Dark(tone);
         float r = radius, top = broken ? height : height - r * 2.1f; var line = new List<Vector2>(); if (broken) line.Add(new(0, top - .08f)); line.Add(new(broken ? r * .9f : r, top));
         for (float y = top - .7f; y > r * 1.4f + .3f; y -= .7f) { line.Add(new(r * 1.004f, y + .012f)); line.Add(new(r * .965f, y)); line.Add(new(r * 1.004f, y - .012f)); }
-        line.AddRange([new(r, r + .2f), new(r * 1.12f, r * .8f + .18f), new(r * 1.12f, r * .66f + .18f), new(r * 1.02f, r * .5f + .18f), new(r * 1.34f, r * .3f + .18f), new(r * 1.38f, .18f)]); look.Lathe(at, line, 22); solid.Cylinder(at + Vector3.UnitY * height / 2, r * 1.1f, r * 1.1f, height, 10);
+        line.AddRange([new(r, r + .2f), new(r * 1.12f, r * .8f + .18f), new(r * 1.12f, r * .66f + .18f), new(r * 1.02f, r * .5f + .18f), new(r * 1.34f, r * .3f + .18f), new(r * 1.38f, .18f)]); look.Lathe(at, line, 22); solid.Cylinder(at + Vector3.UnitY * height / 2, r * 1.1f, r * 1.1f, height, 10); cast.Cylinder(at + Vector3.UnitY * height / 2, r * .92f, r * .92f, height, 10);
         if (broken) return; look.Lathe(at, [new(r * 1.5f, height - .2f), new(r * 1.42f, height - r * .7f), new(r * 1.12f, height - r * 1.5f), new(r * 1.2f, height - r * 1.85f), new(r * 1.16f, height - r * 2f), new(r * .98f, height - r * 2.12f)], 22); Block(at + Vector3.UnitY * (height - .1f), new(r * 3.2f, .2f, r * 3.2f));
     }
     /// <summary>Stones one after the other along a curve: the ribs of a vault, a sill, a string course.</summary>
     public void Rib(Vector3 a, Vector3 b, Vector3 c, float size, float from = 0, float to = 1)
-    {
+    { Casts = true;
         Vector3 On(float t) => Vector3.Lerp(Vector3.Lerp(a, b, t), Vector3.Lerp(b, c, t), t); int n = Math.Max(2, (int)((Vector3.Distance(a, b) + Vector3.Distance(b, c)) * .9f / (size * 1.5f)));
         for (int i = 0; i < n; ++i) { float t0 = (float)i / n, t1 = (i + 1f) / n; if (t0 < from || t1 > to) continue; var (p, q) = (On(t0), On(t1)); Block((p + q) / 2, new(size, size * 1.2f, Vector3.Distance(p, q) + size * .12f), 1, 0, Maths.Look((q - p).Unit())); }
     }
@@ -152,6 +164,7 @@ sealed class Mason(uint seed)
     /// <summary>Slabs between two corners, a little uneven, with some missing.</summary>
     public void Floor(Vector2 from, Vector2 to, float y, Func<float, float, bool>? skip = null, float slab = .95f, float gone = .05f)
     {
+        Casts = false;
         for (float z = from.Y; z < to.Y - .05f;)
         {
             float d = MathF.Min(to.Y - z, slab * dice.Range(.7f, 1.05f)); if (to.Y - z - d < .3f) d = to.Y - z; for (float x = from.X; x < to.X - .05f;) { float w = MathF.Min(to.X - x, slab * dice.Range(.8f, 1.7f)); if (to.X - x - w < .35f) w = to.X - x; if (dice.Value > gone && !(skip?.Invoke(x + w / 2, z + d / 2) ?? false)) Block(new(x + w / 2, y - .09f + dice.Range(-.014f, .012f), z + d / 2), new(w - .025f, .18f, d - .025f), .8f, 1 << 2, Maths.Angles(dice.Range(-.5f, .5f), dice.Range(-.6f, .6f), dice.Range(-.5f, .5f))); x += w; }
@@ -161,18 +174,19 @@ sealed class Mason(uint seed)
     /// <summary>Steps up along +z from a place, as many as the height needs. Returns how far they reach.</summary>
     public float Steps(Vector3 at, float width, float height, float deep = .36f)
     {
+        Casts = false;
         int n = Math.Max(1, (int)MathF.Round(height / .17f)); float h = height / n; for (int i = 0; i < n; ++i) for (float x = -width / 2; x < width / 2 - .05f;) { float w = MathF.Min(width / 2 - x, 1.5f * dice.Range(.7f, 1.3f)); if (width / 2 - x - w < .4f) w = width / 2 - x; Block(at + new Vector3(x + w / 2, h * (i + 1) - .25f, deep * (i + .5f) + .1f), new(w - .012f, .5f, deep + .2f), .7f, 1 << 2); x += w; }
-        for (int i = 0; i < n; ++i) solid.Box(at + new Vector3(0, h * (i + 1) - .4f, deep * (i + .5f)), new(width, .8f, deep)); return n * deep;
+        for (int i = 0; i < n; ++i) Firm(at + new Vector3(0, h * (i + 1) - .4f, deep * (i + .5f)), new(width, .8f, deep), 0); return n * deep;
     }
     /// <summary>What fell down: stones lying about, more of them near the middle.</summary>
     public void Rubble(Vector3 at, float reach, int count, Func<Vector3, float>? ground = null, float size = 1)
-    {
+    { Casts = true;
         for (int i = 0; i < count; ++i) { float far = MathF.Pow(dice.Value, .8f), turn = dice.Range(0f, 6.28f), big = Maths.Lerp(1.1f, .45f, far) * dice.Range(.6f, 1.2f) * size; var p = at + new Vector3(MathF.Sin(turn), 0, MathF.Cos(turn)) * far * reach; if (ground != null) p.Y = ground(p); p.Y += (1 - far) * dice.Range(0f, .5f) * size + big * .08f; var s = new Vector3(.62f, .34f, .36f) * big; Block(p, s, 1.6f, 0, Maths.Angles(dice.Range(-26f, 26f), dice.Range(0f, 360f), dice.Range(-26f, 26f))); if (big > .8f) solid.Box(p, new(s.X * .7f, s.Y, s.X * .7f)); }
     }
 
     public Node Make(string name)
     {
-        var n = World.Spawn(name); if (look.Positions.Count > 0) { var mesh = look.Create(); mesh.SetMaterial(Stone); n.Add<MeshView>(v => v.Mesh = mesh); } if (snow.Positions.Count > 0) { var white = snow.Create(); white.SetMaterial(White); n.Spawn("Snow").Add<MeshView>(v => v.Mesh = white); } if (solid.Positions.Count > 0) { var points = solid.Positions.ToArray(); var index = solid.Indices.ToArray(); n.Add<Body>(b => { b.Kind = BodyKind.Static; b.Shapes.Add(Shape.Exact(points, index).Material((int)Stuff.Stone)); }); }
+        var n = World.Spawn(name); if (look.Positions.Count > 0) { var mesh = look.Create(); mesh.SetMaterial(Stone); n.Add<MeshView>(v => { v.Mesh = mesh; v.Shadows = false; }); if (cast.Positions.Count > 0) { var hull = cast.Create(); hull.SetMaterial(Plain); n.Spawn("Shadow").Add<MeshView>(v => { v.Mesh = hull; v.OnlyShadow = true; }); } } if (snow.Positions.Count > 0) { var white = snow.Create(); white.SetMaterial(White); n.Spawn("Snow").Add<MeshView>(v => v.Mesh = white); } if (solid.Positions.Count > 0) { var points = solid.Positions.ToArray(); var index = solid.Indices.ToArray(); n.Add<Body>(b => { b.Kind = BodyKind.Static; b.Shapes.Add(Shape.Exact(points, index).Material((int)Stuff.Stone)); }); }
         return n;
     }
 }

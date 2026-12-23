@@ -16,6 +16,8 @@ public sealed unsafe class MeshView : Component
     public Color Flash { get; set { field = value; Changed(); } } = Color.Black;
     [Range(0, 1)] public float Fade { get; set { field = value; Changed(); } }
     public bool Shadows { get; set { field = value; Changed(); } } = true;
+    /// <summary>Only its shadow is there: a plain hull that casts for something finely modelled whose own Shadows are off.</summary>
+    public bool OnlyShadow { get; set { field = value; Changed(); } }
     /// <summary>Metres after which it disappears, 0 never.</summary>
     public float DrawDistance { get; set { field = value; Changed(); } }
     /// <summary>Drawn over everything else, for first-person hands and weapons.</summary>
@@ -54,7 +56,7 @@ public sealed unsafe class MeshView : Component
         var o = new AraObject
         {
             color = Tint.Linear, emissive = Glow.Linear with { W = 1 }, rim = Flash.Linear with { W = Rim ? 3 : .01f }, draw_distance = DrawDistance, lod_bias = 0, fade = Fade,
-            flags = (running ? 0u : 1u) | (Shadows ? 0 : 2u) | (Foreground ? 4u : 0) | (Sky ? 64u : 0)
+            flags = (running ? 0u : 1u) | (Shadows ? 0 : 2u) | (Foreground ? 4u : 0) | (OnlyShadow ? 32u : 0) | (Sky ? 64u : 0)
         };
         Native.ara_object_set(id, &o);
     }

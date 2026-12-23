@@ -189,25 +189,24 @@ public sealed partial class Mind : Component
     float gaze; Vector3 seen;
 
     // ---- taking turns: everyone after the same enemy
-    sealed class Siege { public readonly List<Mind> All = [], Turn = []; }
+    sealed class Siege { public readonly List<Mind> All = [], Turn = []; public double Next, Blow; }
     static readonly Dictionary<Health, Siege> sieges = []; Siege? siege; double rested;
     Siege Around(Health who) { if (siege != null) return siege; if (!sieges.TryGetValue(who, out siege)) { foreach (var dead in sieges.Where(s => s.Value.All.Count == 0).Select(s => s.Key).ToArray()) sieges.Remove(dead); sieges[who] = siege = new(); } siege.All.Add(this); return siege; }
     /// <summary>Whether it is its turn to go for the enemy.</summary>
-    bool Turn() { if (turn) return true; if (Enemy is not { } e || Time.Now < rested) return false; var s = Around(e); if (s.Turn.Count >= AtOnce && (Fighter?.Bulk ?? 1) < 2) return false; s.Turn.Add(this); return turn = true; }
+    bool Turn() { if (turn) return true; if (Enemy is not { } e || Time.Now < rested) return false; var s = Around(e); if ((Fighter?.Bulk ?? 1) < 2) { if (s.Turn.Count >= AtOnce || Time.Now < s.Next) return false; s.Next = Time.Now + Maths.Lerp(1.6f, .5f, Skill); } s.Turn.Add(this); return turn = true; }
     void Yield(float rest) { if (turn) siege?.Turn.Remove(this); turn = false; rested = Time.Now + rest; }
     void Quit() { Yield(0); siege?.All.Remove(this); siege = null; }
 
     // ---- quicker than thought: an answer to a blow that is on its way
-    Fighter? foe; Health? foeOf; int answered; bool parry, dodge, guard; double lower;
+    Fighter? foe; int answered; bool parry, dodge, guard; double lower;
     void Reflex()
     {
-        var f = Fighter!; if (foeOf != Enemy) { foeOf = Enemy; foe = Enemy!.Get<Fighter>(); answered = -1; }
-        if (guard && Time.Now > lower) { guard = false; f.Block = false; }
-        if (foe is not { Attacking: true } him || him.Target != Life && him.Target != null || Far > him.Reach(him.Now!) + him.Step + 1.2f) return; float comes = him.Arrives;
-        if (him.Count != answered) { answered = him.Count; float r = Dice.Value; bool sure = him.Now!.Sure, open = f.Stance != Stance.Bow && Far < 6 && !f.Busy; parry = !sure && open && r < (Skill - .6f) * .8f; guard = !sure && open && !parry && r < Skill * .7f; dodge = !guard && !parry && r < (sure ? Skill : Skill * .95f); if (guard) lower = Time.Now + comes + .55f; }
+        var f = Fighter!; if (guard && Time.Now > lower) { guard = false; f.Block = false; } if (guard && foe is { Alive: true }) Face(foe.Node);
+        if (f.Menace is not { } him || him.Now is not { } blow) return; var to = (him.Node.Position - Position).Flat(); if (to.Length() > him.Reach(blow) + him.Step + 1.2f) return; float comes = him.Arrives;
+        if (him != foe || him.Count != answered) { foe = him; answered = him.Count; float r = Dice.Value; bool sure = blow.Sure, open = f.Stance != Stance.Bow && !f.Busy; parry = !sure && open && r < (Skill - .6f) * .8f; guard = !sure && open && !parry && r < Skill * .7f; dodge = !guard && !parry && r < (sure ? Skill : Skill * .95f); if (guard) lower = Time.Now + comes + .55f; }
         if (guard && comes < .32f && !f.Busy) f.Block = true;
         if (parry && comes < .1f) { parry = false; guard = true; lower = Time.Now + .3; f.Block = true; }
-        if (dodge && comes < .16f) { dodge = false; var aside = Vector3.Cross((Enemy!.Position - Position).Flat().Unit(), Vector3.UnitY) * (Dice.Chance(.5f) ? 1 : -1); f.Dodge(Dice.Chance(.55f) ? default : aside); }
+        if (dodge && comes < .16f) { dodge = false; var aside = Vector3.Cross(to.Unit(), Vector3.UnitY) * (Dice.Chance(.5f) ? 1 : -1); f.Dodge(Dice.Chance(.55f) ? default : aside); }
     }
 
     // ---- seen from outside

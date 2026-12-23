@@ -201,8 +201,9 @@ public sealed unsafe class Fighter : Component
     }
     bool Launch(Attack a)
     {
-        var speed = body.Velocity.Flat(); if (!Begin(a.Clip, Act.Attack, a.Speed, a.Before != "" ? .03f : act == Act.Attack ? .13f : .1f)) return false;
-        attack = a; cut = Of(a); budget = Step; shove = speed; chainUntil = Time.Now + length / a.Speed + .45; return true;
+        var speed = body.Velocity.Flat(); var last = attack; attack = a; if (!Begin(a.Clip, Act.Attack, a.Speed, a.Before != "" ? .03f : act == Act.Attack ? .13f : .1f)) { attack = last; return false; }
+        if (Target?.Get<Fighter>() is { } them && (them.Menace == null || them.Menace.Arrives > 1)) them.menace = this;
+        cut = Of(a); budget = Step; shove = speed; chainUntil = Time.Now + length / a.Speed + .45; return true;
     }
     bool Evade()
     {
@@ -210,6 +211,9 @@ public sealed unsafe class Fighter : Component
         var way = dodge.Unit(); bool back = way == default || Vector3.Dot(way, Node.Forward) < -.6f && Lock != null; if (!back) dodge = way; else dodge = default;
         return Begin(back ? "hop" : "roll", Act.Dodge, 1, .07f);
     }
+    /// <summary>Whoever is about to strike this one, or null.</summary>
+    [Hide] public Fighter? Menace => menace is { Alive: true, Attacking: true } m && m.Target == life ? m : null;
+    Fighter? menace, struckBy; double struck = -9;
     /// <summary>The next of the chain, or what fits the moment better.</summary>
     Attack? Next(bool heavy)
     {
@@ -368,11 +372,12 @@ public sealed unsafe class Fighter : Component
             Wear(b.Harm * .9f / Balance); shove = -from * (1.2f + b.Weight * .9f); Met?.Invoke(b.By, Outcome.Blocked);
             if (Steady <= 0) Reel(); else if (act == Act.None || act == Act.Flinch) { Begin(Stance == Stance.Heavy ? "heavy blocked" : "blocked", Act.Flinch, 1, .04f); time = length * .35; } return Outcome.Blocked;
         }
-        bool open = Reeling; Wear(b.Weight * .2f / Bulk); shove = -from * MathF.Min(5, b.Weight / Bulk * 1.7f); Met?.Invoke(b.By, Outcome.Hit);
+        // Two who strike in turns must not keep somebody from ever moving again
+        bool open = Reeling, juggled = b.By != struckBy && Time.Now - struck < 1.2 && b.Weight < Bulk * 2; if (!juggled) { struckBy = b.By; struck = Time.Now; } Wear(b.Weight * .2f / Bulk); shove = -from * MathF.Min(5, b.Weight / Bulk * 1.7f); Met?.Invoke(b.By, Outcome.Hit);
         life.Take(new(b.Harm * (open ? 1.5f : 1), b.At, b.Way * 5 * b.Weight, b.By?.Node)); if (life.Dead) return Outcome.Hit;
         if (b.Weight >= Bulk * 2.5f && !open) { if (b.By != null) Turn(from); Begin("floored", Act.Down, 1, .05f, true); }
         else if (Steady <= 0 && !open) Reel();
-        else if (!light && !open && !(act == Act.Attack && attack!.Weight > b.Weight * 1.4f && cut != null && time > cut.From * .5f)) Begin(Stance == Stance.Heavy ? "heavy hurt" : "stagger", Act.Flinch, 1, .05f);
+        else if (!light && !open && !juggled && !(act == Act.Attack && attack!.Weight > b.Weight * 1.4f && cut != null && time > cut.From * .5f)) Begin(Stance == Stance.Heavy ? "heavy hurt" : "stagger", Act.Flinch, 1, .05f);
         return Outcome.Hit;
     }
     void Turn(Vector3 to) { Node.Rotation = Maths.Look(to); if (player != null) player.Heading = Node.Angles.Y; }
@@ -405,7 +410,8 @@ public sealed unsafe class Fighter : Component
     }
     void Listen()
     {
-        var p = player!; bool on = Control && p.Control; Block = on && Input.Down("Block") && (Shield != null || Stance != Stance.Bow);
+        var p = player!; if (Get<Mind>() is { Enabled: true } mind) { p.Moves = false; p.Watch = mind.Enemy; return; } // it plays by itself
+        bool on = Control && p.Control; Block = on && Input.Down("Block") && (Shield != null || Stance != Stance.Bow);
         if (on)
         {
             if (Input.Pressed("Attack")) { Swing(); held = Time.Now; } else if (Input.Pressed("Heavy attack")) Swing(true);
@@ -426,7 +432,7 @@ public sealed unsafe class Fighter : Component
     Health? Best(float reach, bool looking)
     {
         var move = Input.Move; var way = looking ? (player!.Camera.Node.Forward.Flat()).Unit(Node.Forward) : move.LengthSquared() > .1f ? Vector3.Transform(new(move.X, 0, move.Y), Maths.Yaw(player!.Yaw)).Unit() : Node.Forward; Health? best = null; float most = -9;
-        foreach (var h in Health.all) if (!h.Dead && h.Alive && h != life && h.Team != life.Team && h.Get<Character>() is { } who)
+        foreach (var h in Health.all) if (!h.Dead && h.Alive && !h.Ignored && h != life && h.Team != life.Team && h.Get<Character>() is { } who)
         {
             var to = (h.Position - Node.Position).Flat(); float far = to.Length() - who.Radius, along = Vector3.Dot(to.Unit(way), way); if (far > reach || MathF.Abs(h.Position.Y - Node.Position.Y) > 5 || along < (looking ? .1f : far < 1.2f ? -.2f : .4f)) continue;
             float worth = along * (looking ? 2 : 1.4f) - far / reach; if (worth > most && Physics.Clear(Node.Position + Vector3.UnitY * 1.5f, h.Position + Vector3.UnitY * who.Height * .7f, 1u << Layers.World | 1u << Layers.Doors)) { most = worth; best = h; }
@@ -436,7 +442,7 @@ public sealed unsafe class Fighter : Component
     Health? Beside(int side)
     {
         var right = player!.Camera.Node.Right; var from = (Lock!.Position - Node.Position).Flat().Unit(); Health? best = null; float near = 9;
-        foreach (var h in Health.all) if (!h.Dead && h.Alive && h != life && h != Lock && h.Team != life.Team && h.Get<Character>() != null && Vector3.Distance(h.Position, Node.Position) < 24)
+        foreach (var h in Health.all) if (!h.Dead && h.Alive && !h.Ignored && h != life && h != Lock && h.Team != life.Team && h.Get<Character>() != null && Vector3.Distance(h.Position, Node.Position) < 24)
         { var to = (h.Position - Node.Position).Flat().Unit(); float turn = Maths.AngleDelta(MathF.Atan2(from.X, from.Z), MathF.Atan2(to.X, to.Z)) * side; if (Vector3.Dot(to - from, right) * side > 0 && MathF.Abs(turn) < near) { near = MathF.Abs(turn); best = h; } }
         return best;
     }

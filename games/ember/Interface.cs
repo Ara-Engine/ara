@@ -37,7 +37,7 @@ sealed class Interface : Component
     void Teach(string what)
     {
         float y = 890, x = Ui.Width / 2; if (what == "move") { Ui.Text("Follow the road up to the abbey", new Rect(0, y, Ui.Width, 40), 27, Bone, Align.Center); }
-        else if (what == "fight") { Hud.Prompt("Attack", "Strike, hold for a heavy blow", x - 340, y); Hud.Prompt("Dodge", "Roll", x + 60, y); Hud.Prompt("Lock on", "Keep your eyes on one", x + 330, y); }
+        else if (what == "fight") { Hud.Prompt("Attack", "Strike, hold for a heavy blow", x - 480, y); Hud.Prompt("Dodge", "Roll", x, y); Hud.Prompt("Lock on", "Keep your eyes on one", x + 420, y); }
         else if (what == "guard") { Hud.Prompt("Block", "Shield. At the last moment it throws them off balance", x, y); }
     }
     void Said() { float left = (float)(quest.WordsUntil - Time.Now); if (left <= 0) return; using (Ui.Fade(Maths.Clamp01(left * 3))) { Ui.Shadow(new(Ui.Width / 2 - 520, 776, 1040, 60), Coal.Fade(.55f), 60); Ui.Text(quest.Speaker, new Rect(0, 752, Ui.Width, 26), 21, Fire, Align.Center, Font.Strong); Ui.Text(quest.Words, new Rect(0, 780, Ui.Width, 40), 30, Bone, Align.Center); } }

@@ -10,12 +10,23 @@ static class Abbey
     public static void Make()
     {
         Sky(); land = World.Terrain(2048, 2048, Height, Ground());
-        land.PaintPath(road, 3.2f, new Color(1, 0, 0), .5f); Cliffs(); Gatehouse(); LowerCourt(); Cloister(); Bridge(); Church(); Drifts(); Trees();
+        land.PaintPath(road, 3.2f, new Color(1, 0, 0), .5f); Cliffs(); Gatehouse(); LowerCourt(); Cloister(); Bridge(); Forecourt(); Church(); Drifts(); Trees();
     }
     static Material Ground() { var m = Surfaces.Terrain(rock: .3f, stone: "#77706b", stoneScan: Scan.Cliff, snowScan: Scan.Snow); m.Surface = "Mountain"; return m; }
     static void Sky()
     {
-        var w = Weather.Winter; w.Clouds = .3f; w.Snow = .46f; w.Snowfall = .12f; w.Fog = .05f; w.FogBase = -120; w.FogTop = -30; w.FogStart = 60; w.Haze = 1.1f; w.Wind = new(2.5f, 0, -1.5f); w.Sounds = .5f; World.Weather = w; World.Sun(347, 5.6f, 11, new(1, .95f, .89f)); World.Picture.Contrast = 1.14f; World.Picture.Exposure = .62f; World.Picture.Saturation = 1.06f;
+        var w = Weather.Winter; w.Clouds = .3f; w.Snow = .46f; w.Snowfall = .12f; w.Fog = .05f; w.FogBase = -120; w.FogTop = -30; w.FogStart = 60; w.Haze = 1.1f; w.Wind = new(2.5f, 0, -1.5f); w.Sounds = .5f; w.Ambient = "#1c3050"; w.Grade = Dusk(); World.Weather = w; World.Sun(347, 5.6f, 11, new(1, .95f, .89f)); World.Picture.Contrast = 1.14f; World.Picture.Exposure = .62f; World.Picture.Saturation = 1.06f;
+    }
+
+    /// <summary>The colours of the last light, as a film would show them: what lies in shade turns cold, light stays warm, and fire is left alone.</summary>
+    static Texture Dusk()
+    {
+        var strip = new uint[256 * 16]; for (int g = 0; g < 16; ++g) for (int b = 0; b < 16; ++b) for (int r = 0; r < 16; ++r)
+        {
+            var c = new Vector3(r, g, b) / 15; float light = Vector3.Dot(c, new(.3f, .59f, .11f)), most = MathF.Max(c.X, MathF.Max(c.Y, c.Z)), vivid = most > 0 ? 1 - MathF.Min(c.X, MathF.Min(c.Y, c.Z)) / most : 0, cold = (1 - Maths.Smooth(.3f, .82f, light)) * (1 - Maths.Smooth(.25f, .7f, vivid));
+            c *= Vector3.Lerp(new(1.02f, 1, .97f), new(.85f, .96f, 1.18f), cold); strip[g * 256 + b * 16 + r] = new Color(Math.Min(c.X, 1), Math.Min(c.Y, 1), Math.Min(c.Z, 1)).Bytes;
+        }
+        return Texture.Create(256, 16, strip, color: false, mips: false);
     }
 
     // ---- the land
@@ -26,6 +37,7 @@ static class Abbey
     {
         // The shelf the abbey stands on: how high it is, where its middle runs and how wide it is
         float high = Along(z, [(-240, -40), (-138, -1), (-122, 0), (-104, 1.6f), (-87, 3.8f), (-72, 6.2f), (-59, Court), (-15, Court), (-11, Garth), (34, Garth), (62, Nave - 1), (124, Nave - 1), (170, -60)]);
+        if (z is > -16.5f and < -8.6f) high = Maths.Lerp(z > -9.3f ? Garth : Court, high, Maths.Smooth(3.1f, 4, MathF.Abs(x))); // room for the stair
         float middle = Along(z, [(-240, 10), (-138, -3), (-122, -5), (-104, -12), (-87, -9), (-72, -1), (-60, 0), (200, 0)]), wide = Along(z, [(-240, 2), (-122, 4.5f), (-72, 5), (-60, 23), (-14, 23), (-10, 22), (30, 22), (36, 9), (62, 10), (70, 20), (122, 17), (130, 5)]);
         float d = x - middle, out_ = Ease(MathF.Abs(d) - wide), rough = Noise.Fbm(x * .021f, z * .021f, 5, seed: 3), crag = Noise.Ridged(x * .013f + 5, z * .013f, 5, seed: 9);
         float side = 0; if (out_ > 0) side = d < 0 ? -(out_ * 1.25f + MathF.Min(out_, 24) * .5f) + rough * MathF.Min(out_, 40) * .55f : (z < 66 ? out_ * Maths.Lerp(1.05f, -1.3f, Maths.Smooth(24, 72, z)) : -out_ * 1.3f) + (crag - .4f) * MathF.Min(out_, 60) * 1.1f;
@@ -34,7 +46,7 @@ static class Abbey
         float far = new Vector2(x, z).Length(), peaks = Noise.Ridged(x * .0016f + 3, z * .0016f + 1, 6, seed: 21), floor = -190 + 420 * MathF.Pow(peaks, 1.7f) * Maths.Smooth(260, 620, far) + 40 * rough;
         float massif = 170 * Maths.Smooth(70, 330, x - z * .25f) * (.55f + .8f * crag); if (x > 0) y = MathF.Min(y, 60 + massif + crag * 40); return Maths.Lerp(MathF.Max(y, floor + massif), floor + massif, Maths.Smooth(150, 420, far));
     }
-    static ModelView Rock(string name, Vector3 at, float yaw, float scale, float pitch = 0, bool solid = true) { var v = World.Model($"Models/{name}/{name}.gltf", at, scale, Maths.Angles(pitch, yaw, 0)); v.Tint = new(.62f, .64f, .68f); v.Node.Name = "Rock"; if (solid) v.Node.Add<Body>(b => { b.Kind = BodyKind.Static; b.Fit = Fit.Exact; }); return v; }
+    static ModelView Rock(string name, Vector3 at, float yaw, float scale, float pitch = 0, bool solid = true) { var v = World.Model($"Models/{name}/{name}.gltf", at, scale, Maths.Angles(pitch, yaw, 0)); v.Tint = new(.62f, .64f, .68f); v.Node.Name = "Rock"; v.Shadows = solid; if (solid) v.Node.Add<Body>(b => { b.Kind = BodyKind.Static; b.Fit = Fit.Exact; }); return v; }
     static void Cliffs()
     {
         const string cliff = "namaqualand_cliff_02", side = "mountainside", stone = "namaqualand_boulder_05";
@@ -86,7 +98,7 @@ static class Abbey
         // What was the refectory
         Side(57, new(-18, Court, -42), new(-7, Court, -42), .8f, [4.6f, 5.4f, 3, 1.2f], [(4, 1.3f, 2, .9f, 0)]).Make("Wall"); Side(58, new(-7, Court, -42), new(-7, Court, -26), .8f, [1.6f, .8f, 2.4f, 3.6f, 1.4f], [(11, 1.5f, 2.1f, 1, 0)]).Make("Wall"); Side(59, new(-7, Court, -26), new(-18, Court, -26), .8f, [1.4f, 3.4f, 4.4f, 3], null).Make("Wall");
         // A walk along the wall, for whoever keeps watch
-        var walk = new Mason(60); walk.Move(new(18.9f, Court, -20.4f), 180); walk.Steps(new(0, 0, -.5f), 2.4f, 3.2f); walk.Move(default); walk.Floor(new(17.4f, -44), new(20.8f, -27.4f), Court + 3.2f, gone: 0); walk.Solid(new(19.1f, Court + 1.55f, -35.7f), new(3.4f, 3.3f, 16.6f)); walk.Make("Walk"); Side(61, new(17.5f, Court, -44), new(17.5f, Court, -27.4f), .5f, [3, 3, 3]).Make("Walk");
+        var walk = new Mason(60); walk.Move(new(18.9f, Court, -20.6f), 180); walk.Steps(default, 2.4f, 3.2f); walk.Move(default); walk.Floor(new(17.4f, -44), new(20.8f, -27.4f), Court + 3.2f, gone: 0); walk.Solid(new(19.1f, Court + 1.55f, -35.7f), new(3.4f, 3.3f, 16.6f)); walk.Make("Walk"); Side(61, new(17.5f, Court, -44), new(17.5f, Court, -27.4f), .5f, [3, 3, 3]).Make("Walk");
         var m = new Mason(62); m.Floor(new(-20.6f, -56), new(20.6f, -17.4f), Court + .05f, (x, z) => Noise.Fbm(x * .09f, z * .09f, 3, seed: 5) > .1f || x < -7 && z is > -42 and < -26 || x > 17.4f && z is > -44 and < -20, gone: .06f); m.Make("Paving");
         var r = new Mason(63); r.Rubble(new(-3, Court, -40), 4, 70, _ => Court); r.Rubble(new(19, Court, -51), 5, 90, _ => Court); r.Rubble(new(-15, Court, -29), 4, 60, _ => Court); r.Make("Rubble"); Well(new(4, Court, -36));
     }
@@ -101,7 +113,7 @@ static class Abbey
     }
     static void Well(Vector3 at)
     {
-        var m = new Mason(70).Move(at); for (int row = 0; row < 3; ++row) for (int i = 0; i < 12; ++i) { float a = (i + row * .5f) * 30; m.Block(Vector3.Transform(new(0, .17f + row * .32f, 1.15f), Maths.Yaw(a)), new(.6f, .31f, .36f), 1, 0, Maths.Yaw(a)); } m.Solid(new(0, .5f, 0), new(2.1f, 1, 2.1f)); m.Make("Well");
+        var m = new Mason(70) { Casts = true }.Move(at); for (int row = 0; row < 3; ++row) for (int i = 0; i < 12; ++i) { float a = (i + row * .5f) * 30; m.Block(Vector3.Transform(new(0, .17f + row * .32f, 1.15f), Maths.Yaw(a)), new(.6f, .31f, .36f), 1, 0, Maths.Yaw(a)); } m.Solid(new(0, .5f, 0), new(2.1f, 1, 2.1f), false); m.Make("Well");
         World.Show(Mesh.Cylinder(.98f, .1f), new Material("#06080b", .1f), at + Vector3.UnitY * .5f);
     }
     static void Cloister()
@@ -164,8 +176,14 @@ static class Abbey
         }
         Rose(new(0, y, end)); var floor = new Mason(150); floor.Floor(new(-side + .5f, front - .9f), new(side - .5f, end - .5f), y + .02f, (x, z) => Noise.Fbm(x * .12f, z * .12f, 3, seed: 8) > .28f, gone: .04f); floor.Solid(new(0, y - .55f, (front + end) / 2), new(side * 2, 1.1f, end - front)); floor.Move(new(0, y - 1, front - 2.6f)).Steps(default, 7, 1, .42f); floor.Make("Paving");
         // Steps to the altar, and the great bowl that has gone cold
-        var altar = new Mason(151).Move(Altar with { Y = y } - Vector3.UnitZ * 0); for (int ring = 0; ring < 3; ++ring) { float r = 4.4f - ring * .7f; int n = (int)(r * 6.28f / 1.1f); for (int i = 0; i < n; ++i) { float a = i * 360f / n; altar.Block(Vector3.Transform(new(0, .17f + ring * .33f, r - .6f), Maths.Yaw(a)), new(r * 6.28f / n + .02f, .34f, 1.25f), .7f, 1 << 2, Maths.Yaw(a)); } altar.Solid(new(0, .17f + ring * .33f, 0), new(r * 1.8f, .34f, r * 1.8f)); } altar.Make("Altar");
+        var altar = new Mason(151) { Casts = true }.Move(Altar with { Y = y } - Vector3.UnitZ * 0); for (int ring = 0; ring < 3; ++ring) { float r = 4.4f - ring * .7f; int n = (int)(r * 6.28f / 1.1f); for (int i = 0; i < n; ++i) { float a = i * 360f / n; altar.Block(Vector3.Transform(new(0, .17f + ring * .33f, r - .6f), Maths.Yaw(a)), new(r * 6.28f / n + .02f, .34f, 1.25f), .7f, 1 << 2, Maths.Yaw(a)); } altar.Solid(new(0, .17f + ring * .33f, 0), new(r * 1.8f, .34f, r * 1.8f), false); } altar.Make("Altar");
         var fallen = new Mason(152); fallen.Rubble(new(7, y, 92), 5, 150, _ => y); fallen.Rubble(new(-8, y, 98), 3.5f, 70, _ => y); fallen.Rubble(new(3, y, 113), 3, 60, _ => y); fallen.Rubble(new(9.5f, y - 1, 67), 4, 60, _ => y - 1); fallen.Make("Rubble");
+    }
+    /// <summary>What closes the place before the church: walls from the bridge around to its front.</summary>
+    static void Forecourt()
+    {
+        uint seed = 190; foreach (int s in (int[])[-1, 1]) { Vector3[] way = [new(s * 3.3f, Nave - 2.6f, 60.4f), new(s * 9.4f, Nave - 2.6f, 61.6f), new(s * 15.6f, Nave - 2.6f, 65.4f), new(s < 0 ? -19 : 18.5f, Nave - 2.6f, 71.2f)]; float[][] tops = s < 0 ? [[2.9f, 3.4f, 5], [5.2f, 4, 3.2f], [3.4f, 5, 6.4f]] : [[2.9f, 3.2f, 3.4f], [3.2f, 3.4f, 5.6f], [5.4f, 6.4f, 4.6f]]; for (int i = 0; i < 3; ++i) Side(seed++, way[i], way[i + 1], 1, tops[i], null, .42f, .85f).Make("Wall"); }
+        Side(seed, new(11.4f, Nave - 2, 71), new(18.8f, Nave - 2, 71), 1, [7, 5, 4.6f], null, .42f, .85f).Make("Wall");
     }
     /// <summary>The piers and arches between nave and aisle, some of the wall above them, and the first stones of the vault.</summary>
     static void Nave_(int s)

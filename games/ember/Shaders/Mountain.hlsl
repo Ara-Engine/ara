@@ -9,7 +9,7 @@ void Surface(inout AraSurface s)
 	float4 ridge = s.secondary ? float4(0, 0, 0, 0.5) : FbmD(float3(w.x * 0.55 + Fbm(p.xz * 0.3, 2), 0, w.y * 1.9), 1, 4), dune = FbmD(float3(p.x, 0, p.z), 0.33, 3), crumb = s.secondary ? float4(0, 0, 0, 0.5) : FbmD(p, lerp(11, 6, trodden), 3);
 	float3 carve = float3(ridge.x * 0.82 * 0.55 + ridge.z * 0.57 * 1.9, 0, -ridge.x * 0.57 * 0.55 + ridge.z * 0.82 * 1.9);
 	float3 n = Bump(normalize(s.up + snow.tilt * 0.7), carve * 0.09 * (1 - trodden) * Detail(0.5) + dune.xyz * 0.28 + crumb.xyz * lerp(0.006, 0.030, trodden) * Detail(0.06));
-	float3 color = lerp(float3(0.60, 0.69, 0.84), float3(0.86, 0.89, 0.94), saturate(ridge.w * 0.5 + dune.w * 0.35 + snow.height * 0.3)); color = lerp(color, color * float3(0.72, 0.70, 0.69), trodden * (0.35 + 0.65 * smoothstep(0.35, 0.6, crumb.w)));
+	float3 color = lerp(float3(0.60, 0.69, 0.84), float3(0.86, 0.89, 0.94), saturate(ridge.w * 0.5 + dune.w * 0.35 + snow.height * 0.3)); color = lerp(color, color * float3(0.80, 0.79, 0.80), trodden * (0.3 + 0.5 * smoothstep(0.35, 0.6, crumb.w)));
 	float2 grain = floor(p.xz * 380); float spark = s.secondary ? 0 : step(0.994, Hash(grain)) * step(0.5, frac(Hash(grain + 5) + dot(s.view, float3(3.1, 2.3, 4.7)))) * Detail(0.003) * (1 - rock);
 	s.color = color; s.roughness = lerp(0.66, 0.12, spark); s.normal = n; s.emissive += spark * 0.25; s.porous = 0.3; s.puddle = -1;
 	[branch] if (rock > 0.001)

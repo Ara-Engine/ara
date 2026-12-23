@@ -7,21 +7,27 @@ sealed class Knight : Component
     public string Offer { get; private set; } = "";
     public static Knight Make(Vector3 at, float yaw)
     {
-        var view = World.Model("engine/models/knight.glb", at, 1, Maths.Yaw(yaw)); view.Node.Name = "Knight"; view.Dress("cloth", new Material("#7d2a1c", .95f) { Map = view.Model!.Material("cloth")?.Map }); view.Node.Add<Health>(h => { h.Team = 1; h.Max = 100; });
-        view.Node.Add<ThirdPerson>(t => { t.Distance = 4.1f; t.Height = 1.45f; t.WalkSpeed = 2; t.RunSpeed = 5.2f; t.Shoulder = .35f; t.Fov = 60; }); return view.Node.Add<Knight>();
+        var view = World.Model("engine/models/knight.glb", at, 1, Maths.Yaw(yaw)); view.Node.Name = "Knight"; foreach (var m in view.Model!.Materials) m.Weathering = .25f; view.Dress("cloth", new Material("#7d2a1c", .95f) { Map = view.Model!.Material("cloth")?.Map, Weathering = .25f }); view.Node.Add<Health>(h => { h.Team = 1; h.Max = 100; });
+        view.Node.Add<ThirdPerson>(t => { t.Distance = 3.7f; t.Height = 1.45f; t.WalkSpeed = 2; t.RunSpeed = 5.2f; t.Shoulder = .35f; t.Fov = 60; }); return view.Node.Add<Knight>();
     }
     public override void Start()
     {
         Life = Get<Health>()!; View = Get<ThirdPerson>()!; Input.Bind("Use", Pad.X, Key.R);
         Fighter = Node.Add<Fighter>(f => { f.Shield = Arms.Shield("#7d2a1c", cross: "#c9b48a"); f.Light = [new("slash", 20), new("backslash", 20), new("thrust", 24, 1.3f), new("chop", 32, 1.8f)]; f.Heavy = [new("cleave", 46, 2.1f), new("whirl", 38, 1.8f)]; f.Rush = new("thrust", 30, 1.6f); f.Skin = Stuff.Metal; });
     }
+    Brazier? near;
     public override void Tick()
     {
-        Offer = ""; var q = Quest.Now!; if (Life.Dead || q.Phase != Phase.Playing || Fighter.Busy) return; if (Position.Y < q.Floor) { Life.Take(new(999, Position)); return; }
-        var fire = q.Fires.Where(f => Vector3.Distance(f.Position, Position) < 2.6f * f.Size).OrderBy(f => Vector3.Distance(f.Position, Position)).FirstOrDefault(); bool hunted = q.Hunted;
-        Offer = fire == null ? Flask > 0 && Life.Share < .95f ? "Drink" : "" : hunted ? "" : fire.Lit ? Life.Share < 1 || Flask < Sips ? "Rest" : "" : fire.Index > q.Lit + 1 ? "" : "Light the fire"; if (Offer == "" || !Input.Pressed("Use")) return;
-        if (fire == null) { if (!Fighter.Perform("drink", 1.15f)) return; --Flask; World.After(.75f, () => { if (Life.Dead) return; Life.Life = MathF.Min(Life.Max, Life.Life + 48); Sound.Load("engine/sounds/pickup.ogg")?.Play(Position + Vector3.UnitY, .4f, .7f); }, Node); }
-        else if (fire.Lit) q.Rest(); else { Fighter.StandDown(); q.Light(fire); }
+        Offer = ""; near = null; var q = Quest.Now!; if (Life.Dead || q.Phase != Phase.Playing) return; if (Position.Y < q.Floor) { Life.Take(new(999, Position)); return; } if (Fighter.Busy) return;
+        foreach (var f in q.Fires) if (Vector3.Distance(f.Position, Position) < 2.6f * f.Size) near = f;
+        if (near == null) Offer = Flask > 0 && Life.Share < .95f ? "Drink" : ""; else if (!q.Hunted) Offer = near.Lit ? Life.Share < 1 || Flask < Sips ? "Rest" : "" : near.Index > q.Lit + 1 ? "" : "Light the fire";
+        if (Input.Pressed("Use") && Fighter.Control) Use();
+    }
+    /// <summary>Does what is offered.</summary>
+    public void Use()
+    {
+        if (Offer == "") return; if (near == null) { if (!Fighter.Perform("drink", 1.15f)) return; --Flask; World.After(.75f, () => { if (Life.Dead) return; Life.Life = MathF.Min(Life.Max, Life.Life + 48); Sound.Load("engine/sounds/pickup.ogg")?.Play(Position + Vector3.UnitY, .4f, .7f); }, Node); }
+        else if (near.Lit) Quest.Now!.Rest(); else { Fighter.StandDown(); Quest.Now!.Light(near); }
     }
 }
 
@@ -32,7 +38,7 @@ sealed class Bran : Component
     public static Bran Make(Vector3 at, float yaw, Knight hero, bool with)
     {
         var view = World.Model("engine/models/raider.glb", at, 1.03f, Maths.Yaw(yaw)); view.Node.Name = "Bran"; view.Node.Add<Health>(h => { h.Team = 1; h.Max = 260; h.Regain = 7; h.Rest = 3; });
-        view.Node.Add<Fighter>(f => { f.Weapon = Arms.Axe(.95f, .22f, true); f.Shield = Arms.Shield("#2f4a52", true, "#b9a57a"); f.Strength = .55f; f.Bulk = 1.3f; }); var b = view.Node.Add<Bran>(); b.hero = hero; b.with = with; return b;
+        view.Node.Add<Fighter>(f => { f.Weapon = Arms.Axe(.95f, .22f, true); f.Shield = Arms.Shield("#2f4a52", true, "#b9a57a"); f.Strength = .55f; f.Bulk = 1.3f; }); var b = view.Node.Add<Bran>(); b.hero = hero; b.with = with; view.Node.Get<Health>()!.Ignored = !with; return b;
     }
     public override void Start() => Mind = Node.Add<Mind>(m =>
     {
@@ -42,7 +48,7 @@ sealed class Bran : Component
         m.When(x => with).Follow(hero.Node, 2.4f);
         m.Otherwise.Do("wait by the cold fire", x => { x.Settle("sit"); x.Look(hero.Position + Vector3.UnitY * 1.6f); });
     });
-    public void Join() { with = true; Node.Position = Position; }
+    public void Join() { with = true; Mind.Life.Ignored = false; }
     public void Say(string words, float seconds = 0) { Quest.Now!.Say("Bran", words, seconds); Get<Ara.Face>()?.Say(words); }
     static readonly string[] cheers = ["That one is at peace.", "They were brothers of mine once.", "Well struck.", "Ash to ash."];
     int cheer; public void Cheer() { if (with && Time.Now > quiet && !Mind.Life.Dead) { quiet = Time.Now + 25; Say(cheers[cheer++ % cheers.Length]); } }
@@ -60,11 +66,11 @@ sealed class Abbot : Component
     public override void Start()
     {
         Life = Get<Health>()!; fighter = Node.Add<Fighter>(f => { f.Stance = Stance.Heavy; f.Weapon = Arms.Sword(1.5f, "#1c1512"); f.Bulk = 4; f.Balance = 160; f.Light = [.. first]; f.Heavy = [.. heavy]; f.Step = 2.6f; f.Skin = Stuff.Metal; });
-        Mind = Node.Add<Mind>(m => { m.Bravery = 1; m.Skill = .6f; m.Walk = 1.5f; m.Run = 3.8f; m.Band = "church"; m.When(_ => Awake).Fight(); m.Otherwise.Do("keep vigil", x => x.Face(Abbey.Altar)); });
+        Life.Ignored = true; Mind = Node.Add<Mind>(m => { m.Bravery = 1; m.Skill = .6f; m.Walk = 1.5f; m.Run = 3.8f; m.Band = "church"; m.When(_ => Awake).Fight(); m.Otherwise.Do("keep vigil", x => x.Face(Abbey.Altar)); });
         fighter.Began += move => { if (move == "leap") World.After(fighter.Delay(Ashen.Leap), Wave, Node); if (move == "smash" && Stage > 0) World.After(1.02f / fighter.Now!.Speed, Wave, Node); };
         Life.Died += _ => { if (edge is { Alive: true } e) e.Destroy(); };
     }
-    public void Wake() { if (Awake) return; Awake = true; Mind.Tell(hero.Life); fighter.Perform("roar"); Camera.Shake(.5f, Position, 40); }
+    public void Wake() { if (Awake) return; Awake = true; Life.Ignored = false; Mind.Tell(hero.Life); fighter.Perform("roar"); Camera.Shake(.5f, Position, 40); }
     public override void Tick()
     {
         if (Life.Dead || !Awake) return; int now = Life.Share > .64f ? 0 : Life.Share > .3f ? 1 : 2; if (now <= Stage || fighter.Busy && !fighter.Reeling) return; Stage = now; Life.Immune = true; World.After(1.6f, () => Life.Immune = false, Node);
