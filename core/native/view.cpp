@@ -559,6 +559,7 @@ ARA void ara_render(float dt) {
     {
         auto cmd=device->BeginCommandList();
         upload_textures(cmd);
+        draw_films(cmd);
         upload_materials(cmd);
         draw_canvases(cmd);
     }

@@ -615,6 +615,17 @@ namespace Ara;
     public int rays;
 }
 
+[StructLayout(LayoutKind.Sequential)] internal unsafe struct AraFilm
+{
+    public int width;
+    public int height;
+    public int turn;
+    public float aspect;
+    public float rate;
+    public double length;
+    public int sound;
+}
+
 [InlineArray(4)] internal struct AraPad4 { AraPad first; }
 
 [InlineArray(8)] internal struct Vector48 { Vector4 first; }
@@ -819,4 +830,10 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern ulong ara_audio_clock();
     [DllImport(Library)] public static extern void ara_audio_meter(int bus, AraMeter* meter);
     [DllImport(Library)] public static extern int ara_audio_render(float* stereo, int frames);
+    [DllImport(Library)] public static extern uint ara_film_open([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int loop, int wait, AraFilm* about);
+    [DllImport(Library)] public static extern int ara_film_show(uint film, double time, uint canvas);
+    [DllImport(Library)] public static extern void ara_film_seek(uint film, double time);
+    [DllImport(Library)] public static extern uint ara_film_play(uint film, AraVoice* voice);
+    [DllImport(Library)] public static extern double ara_film_heard(uint film, uint voice);
+    [DllImport(Library)] public static extern void ara_film_close(uint film);
 }

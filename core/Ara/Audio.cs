@@ -64,7 +64,7 @@ public sealed unsafe class Sound
 /// <summary>A sound that is playing.</summary>
 public sealed unsafe class Voice
 {
-    readonly uint id;
+    readonly uint id; internal uint Id => id;
     internal AraVoice state;
     internal Voice(uint id, AraVoice state) { this.id = id; this.state = state; }
     public bool Playing => Native.ara_voice_active(id) != 0;

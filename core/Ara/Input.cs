@@ -93,7 +93,7 @@ public static unsafe class Input
     static string Spaced(string name) => string.Concat(name.Select((c, i) => i > 0 && char.IsUpper(c) && !char.IsUpper(name[i - 1]) ? " " + char.ToLowerInvariant(c) : c.ToString()));
     /// <summary>The key or mouse button that went down just now.</summary>
     internal static Key? AnyPressed() { for (int i = 1; i < Count; ++i) if (frameTaps[i] > 0) return (Key)i; return null; }
-    static bool Off => Muted || PauseMenu.Showing || Dialogue.Now != null;
+    static bool Off => Muted || PauseMenu.Showing || Dialogue.Now != null || Film.Showing;
     public static bool Down(string action) { var b = Need(action); if (Off) return false; foreach (var k in For(action, b)) if (Down(k)) return true; foreach (var p in b.pads) if (Down(p)) return true; return false; }
     public static bool Pressed(string action) { var b = Need(action); if (Off) return false; foreach (var k in For(action, b)) if (Pressed(k)) return true; foreach (var p in b.pads) if (Pressed(p)) return true; return false; }
     public static bool Released(string action) { var b = Need(action); if (Off) return false; foreach (var k in For(action, b)) if (Released(k)) return true; foreach (var p in b.pads) if (Released(p)) return true; return false; }

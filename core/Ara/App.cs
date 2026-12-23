@@ -406,7 +406,7 @@ public static unsafe class App
         FrameStep = dt; Clock += dt; if (Time.Scale == 0) held += dt;
         if (Moving) accumulator += dt * Time.Scale; else accumulator = 0;
         if (OneTick) { accumulator = Time.Step; OneTick = false; }
-        int ticks = 0;
+        Ara.Film.Keys(); int ticks = 0;
         while (accumulator >= Time.Step - 1e-5f)
         {
             if (++ticks > maxTicks) { accumulator = 0; break; } // slower than real time: slow down, never spiral

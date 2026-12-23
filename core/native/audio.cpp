@@ -2,6 +2,7 @@
 // The device pulls it live. Films and tests pull the same mix through ara_audio_render.
 #include "ara.hpp"
 #include "effects.hpp"
+#include "pipe.hpp"
 #define STB_VORBIS_HEADER_ONLY
 #include "Utility/stb_vorbis.c"
 #undef STB_VORBIS_HEADER_ONLY
@@ -29,6 +30,7 @@ struct Sound {
     std::atomic<bool> ready{false};
 };
 struct Stream {
+    std::shared_ptr<film::Pipe> pipe;   // instead of a file
     static constexpr int size=1<<13;
     std::shared_ptr<Sound> sound;
     stb_vorbis* ogg=nullptr;
@@ -50,6 +52,7 @@ struct Stream {
         }
         begin=end=from;
     }
+    Stream(std::shared_ptr<Sound> s,std::shared_ptr<film::Pipe> p):pipe(std::move(p)),sound(std::move(s)),ring(size_t(size)*sound->channels) {}
     ~Stream() {if (ogg) stb_vorbis_close(ogg);else if (open) ma_decoder_uninit(&other);}
     int more(float* to,int frames) {
         if (ogg) return stb_vorbis_get_samples_float_interleaved(ogg,sound->channels,to,frames*sound->channels);
@@ -62,6 +65,13 @@ struct Stream {
         while (end<upto) {
             int from=int(end&(size-1)),room=std::min(1024,size-from);
             float* to=&ring[size_t(from)*sound->channels];
+            if (pipe && !done) {
+                int n=pipe->hear(to,room=std::min(room,256));
+                done=n<0;n=std::max(0,n);
+                std::fill(to+n*2,to+room*2,0.f);
+                end+=room;begin=std::max(begin,end-size);
+                continue;
+            }
             int n=open && !done?more(to,room):0;
             if (n<=0 && open && loop && !again) {again=true;if (ogg) stb_vorbis_seek_start(ogg);else ma_decoder_seek_to_pcm_frame(&other,0);continue;}
             if (n<=0) {done=true;n=room;std::fill(to,to+n*sound->channels,0.f);}
@@ -480,15 +490,14 @@ ARA void ara_sound_limit(uint32_t id,int copies) {
     std::scoped_lock hold(lock);
     if (id && id<sounds.size()) sounds[id]->copies=std::max(1,copies);
 }
-ARA uint32_t ara_voice_play(const AraVoice* set) {
-    std::shared_ptr<Sound> sound;
+static uint32_t play(const AraVoice* set,std::shared_ptr<Sound> sound,std::shared_ptr<film::Pipe> pipe) {
     vec3 from;
-    {std::scoped_lock hold(lock);if (!set->sound || set->sound>=sounds.size()) return 0;sound=sounds[set->sound];from=ear;}
+    {std::scoped_lock hold(lock);from=ear;}
     int cast=0;
     float wall=set->spatial && wall_mask?between(from,*set,wall_mask,cast):0;
     auto start=int64_t(double(set->start)*rate*sound->pitch);
     if (set->loop && sound->frames) start%=sound->frames;
-    auto stream=sound->file.empty()?nullptr:std::make_unique<Stream>(sound,set->loop!=0,start);
+    auto stream=pipe?std::make_unique<Stream>(sound,pipe):sound->file.empty()?nullptr:std::make_unique<Stream>(sound,set->loop!=0,start);
     std::scoped_lock hold(lock);
     float loud=aim(*set,wall).loudness*std::pow(2.f,set->priority);
     auto quietest=[&](bool same,int& count) {
@@ -518,6 +527,24 @@ ARA uint32_t ara_voice_play(const AraVoice* set) {
     slot->at=double(start);
     slot->want_wall=wall;slot->looked=clock_now;
     return slot->id;
+}
+ARA uint32_t ara_voice_play(const AraVoice* set) {
+    std::shared_ptr<Sound> sound;
+    {std::scoped_lock hold(lock);if (!set->sound || set->sound>=sounds.size()) return 0;sound=sounds[set->sound];}
+    return play(set,sound,nullptr);
+}
+uint32_t ara::play_pipe(const AraVoice* set,const std::shared_ptr<film::Pipe>& pipe) {
+    auto sound=std::make_shared<Sound>();
+    sound->channels=2;sound->frames=int64_t(1)<<50;sound->pitch=float(pipe->rate)/rate;sound->ready=true;
+    return play(set,sound,pipe);
+}
+// What the ear gets from it at this moment, as a time in the film.
+double ara::heard_from(uint32_t id,film::Pipe& pipe) {
+    std::scoped_lock hold(lock);
+    auto* v=find(id);
+    if (!v || !v->stream || v->stream->done || !device_open) return -1;
+    std::scoped_lock hold2(pipe.lock);
+    return std::max(pipe.from,pipe.from+(double(pipe.taken)-std::max(0.,double(v->stream->end)-v->at))/pipe.rate);
 }
 ARA void ara_voice_set(uint32_t id,const AraVoice* set) {
     std::scoped_lock hold(lock);

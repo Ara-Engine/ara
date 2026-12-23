@@ -4,12 +4,14 @@
 #include "WickedEngine.h"
 #include "api.h"
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 struct SDL_Window;
+namespace film {struct Pipe;}
 
 namespace ara {
 using wi::ecs::Entity;
@@ -99,4 +101,9 @@ int active_bodies();
 void init_audio(bool device);
 void shutdown_audio();
 int active_voices();
+uint32_t play_pipe(const AraVoice* set,const std::shared_ptr<film::Pipe>& pipe);
+double heard_from(uint32_t voice,film::Pipe& pipe);
+
+// ---- film.cpp
+void draw_films(gpu::CommandList cmd);
 }

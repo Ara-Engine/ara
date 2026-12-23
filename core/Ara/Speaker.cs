@@ -127,30 +127,33 @@ public static class Subtitles
 {
     /// <summary>The game has speech, so the settings offer subtitles. Set by itself with the first speaker or line.</summary>
     public static bool Used { get; set; }
-    sealed class Item { public string who = "", text = ""; public Color color; public double from, to; public Node? node; public Speaker? speaker; public Vector3? at; public float up = -1; }
+    sealed class Item { public string who = "", text = ""; public Color color; public double from, to; public Node? node; public Speaker? speaker; public Vector3? at; public float up = -1; public bool always; public double Now => always ? App.Clock : Ara.Time.Now; }
     static readonly List<Item> items = [];
     /// <summary>Seconds in which a text can be read in comfort.</summary>
     public static float Time(string text) => 1.4f + text.Length * (text.AsSpan().IndexOfAnyInRange('\u2e80', '\uffef') >= 0 ? .17f : .058f);
     /// <summary>Show a line for some seconds, 0 for as long as reading takes. Sounds that matter can be told too: Show("", "[thunder]", at: place).</summary>
-    public static void Show(string who, string text, float seconds = 0, Color? color = null, Speaker? speaker = null, Vector3? at = null)
+    public static void Show(string who, string text, float seconds = 0, Color? color = null, Speaker? speaker = null, Vector3? at = null) => Show(who, text, seconds, color, speaker, at, false);
+    /// <summary>always: also while the game stands still, for films.</summary>
+    internal static void Show(string who, string text, float seconds, Color? color, Speaker? speaker, Vector3? at, bool always)
     {
         Used = true; who = Language.Quiet(who).ToString(); text = Language.Quiet(text).ToString();
-        items.RemoveAll(i => i.who == who && who != ""); items.Add(new() { who = who, text = text, color = color ?? Ui.Theme.Accent, from = Ara.Time.Now, to = Ara.Time.Now + (seconds > 0 ? seconds : Time(text)), speaker = speaker, at = at });
+        items.RemoveAll(i => i.who == who && who != ""); items.Add(new() { who = who, text = text, color = color ?? Ui.Theme.Accent, from = always ? App.Clock : Ara.Time.Now, to = (always ? App.Clock : Ara.Time.Now) + (seconds > 0 ? seconds : Time(text)), speaker = speaker, at = at, always = always });
         if (items.Count > 3) items.RemoveAt(0);
     }
     public static void Clear() => items.Clear();
+    internal static void FilmOver() => items.RemoveAll(i => i.always);
     /// <summary>What can be read right now, for tests: "Runa: Over here!".</summary>
-    public static IEnumerable<string> Showing => items.Where(i => Ara.Time.Now < i.to).Select(i => i.who == "" ? i.text : i.who + ": " + i.text);
+    public static IEnumerable<string> Showing => items.Where(i => i.Now < i.to).Select(i => i.who == "" ? i.text : i.who + ": " + i.text);
     /// <summary>How large players want what is said, 0 for not at all.</summary>
     internal static float Size => Settings.Now.Subtitles switch { 0 => 0, 1 => .84f, 3 => 1.3f, _ => 1 };
 
     internal static void Draw()
     {
-        if (items.Count == 0) return; double now = Ara.Time.Now; items.RemoveAll(i => now > i.to + .3); if (Size == 0 || Dialogue.Now != null) return;
-        var t = Ui.Theme; float size = 29 * Size, bottom = Ui.Height - 74, most = MathF.Min(860 * MathF.Max(1, Size), Ui.Width - 260); int layer = Ui.Layer; Ui.Layer = 1;
+        if (items.Count == 0) return; items.RemoveAll(i => i.Now > i.to + .3); if (Size == 0 || Dialogue.Now != null) return;
+        var t = Ui.Theme; float size = 29 * Size, bottom = Ui.Height - 74, most = MathF.Min(860 * MathF.Max(1, Size), Ui.Width - 260); int layer = Ui.Layer; Ui.Layer = Film.Showing ? 3 : 1;
         for (int k = items.Count - 1; k >= 0; --k)
         {
-            var i = items[k]; float name = i.who == "" ? 0 : Ui.Measure(i.who, size, t.Strong) + size * .55f, inner = MathF.Min(most, name + Ui.Measure(i.text, size, t.Font)); float text = inner - name; float h = Ui.ParagraphHeight(i.text, text + 1, size, t.Font, 1.34f);
+            var i = items[k]; double now = i.Now; float name = i.who == "" ? 0 : Ui.Measure(i.who, size, t.Strong) + size * .55f, inner = MathF.Min(most, name + Ui.Measure(i.text, size, t.Font)); float text = inner - name; float h = Ui.ParagraphHeight(i.text, text + 1, size, t.Font, 1.34f);
             bottom -= h; i.up = i.up < 0 ? bottom : Maths.Damp(i.up, bottom, 14, App.FrameStep); float alpha = Maths.Clamp01((float)Math.Min((now - i.from) / .12, (i.to + .3 - now) / .3));
             using (Ui.Fade(alpha))
             {

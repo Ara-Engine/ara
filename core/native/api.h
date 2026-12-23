@@ -515,3 +515,12 @@ ARA void ara_audio_hold(uint32_t groups);       // their voices stop where they 
 ARA uint64_t ara_audio_clock();                 // samples since the start
 ARA void ara_audio_meter(int bus,AraMeter* meter);
 ARA int ara_audio_render(float* stereo,int frames); // offscreen mix at 48 kHz for films and tests
+
+// ---- films: MP4 with H.264 and AAC, decoded on a thread of their own. Times go on through the loops
+struct AraFilm {int width,height,turn; float aspect,rate; double length; int sound;}; // turn: quarters to the right it has to be turned to stand upright
+ARA uint32_t ara_film_open(const char* path,int loop,int wait,AraFilm* about); // wait: ara_film_show gives the right picture however long it takes
+ARA int ara_film_show(uint32_t film,double time,uint32_t canvas); // draw the picture of that moment. Returns its number, -1 while there is none
+ARA void ara_film_seek(uint32_t film,double time);
+ARA uint32_t ara_film_play(uint32_t film,const AraVoice* voice); // its sound, a voice like any other
+ARA double ara_film_heard(uint32_t film,uint32_t voice);         // the time in the film that the sound has reached, -1 without a device
+ARA void ara_film_close(uint32_t film);

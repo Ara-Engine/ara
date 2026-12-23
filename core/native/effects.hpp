@@ -136,15 +136,15 @@ struct Chain {
     bool idle() const {return same(now,want) && now.gain==0 && now.low>=19900 && now.high<=11 && now.bass==0 && now.middle==0 && now.treble==0 && now.squeeze==0 && now.drive==0 && now.echo==0 && now.pitch==0;}
     // How long it goes on sounding after the last sample went in.
     float tail() const {return now.echo>0 || want.echo>0?std::min(12.f,now.echo_time*std::log(.001f)/std::log(std::clamp(now.echo_repeat,.05f,.95f))+now.echo_time):shifter?.1f:.02f;}
-    static float near(float a,float b,float k,float close) {float v=a+(b-a)*k;return std::abs(b-v)<close?b:v;}
+    static float toward(float a,float b,float k,float close) {float v=a+(b-a)*k;return std::abs(b-v)<close?b:v;}
     void glide(float k) {
-        now.gain=near(now.gain,want.gain,k,.01f);
-        now.low=std::exp(near(std::log(now.low),std::log(want.low),k,.002f));if (std::abs(now.low-want.low)<want.low*.003f) now.low=want.low;
-        now.high=std::exp(near(std::log(now.high),std::log(want.high),k,.002f));if (std::abs(now.high-want.high)<want.high*.003f) now.high=want.high;
-        now.bass=near(now.bass,want.bass,k,.01f);now.middle=near(now.middle,want.middle,k,.01f);now.treble=near(now.treble,want.treble,k,.01f);
-        now.squeeze=near(now.squeeze,want.squeeze,k,.002f);now.drive=near(now.drive,want.drive,k,.002f);
-        now.echo=near(now.echo,want.echo,k,.002f);now.echo_repeat=near(now.echo_repeat,want.echo_repeat,k,.002f);now.echo_time=want.echo_time;
-        now.reverb=near(now.reverb,want.reverb,k,.002f);now.pitch=near(now.pitch,want.pitch,k,.01f);
+        now.gain=toward(now.gain,want.gain,k,.01f);
+        now.low=std::exp(toward(std::log(now.low),std::log(want.low),k,.002f));if (std::abs(now.low-want.low)<want.low*.003f) now.low=want.low;
+        now.high=std::exp(toward(std::log(now.high),std::log(want.high),k,.002f));if (std::abs(now.high-want.high)<want.high*.003f) now.high=want.high;
+        now.bass=toward(now.bass,want.bass,k,.01f);now.middle=toward(now.middle,want.middle,k,.01f);now.treble=toward(now.treble,want.treble,k,.01f);
+        now.squeeze=toward(now.squeeze,want.squeeze,k,.002f);now.drive=toward(now.drive,want.drive,k,.002f);
+        now.echo=toward(now.echo,want.echo,k,.002f);now.echo_repeat=toward(now.echo_repeat,want.echo_repeat,k,.002f);now.echo_time=want.echo_time;
+        now.reverb=toward(now.reverb,want.reverb,k,.002f);now.pitch=toward(now.pitch,want.pitch,k,.01f);
     }
     void run(float* x,int frames) {
         if (fresh) {now=want;fresh=false;}
