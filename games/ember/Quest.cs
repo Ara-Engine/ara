@@ -13,7 +13,7 @@ sealed class Quest : Component
     public bool Hunted => Foes.Any(f => f.mind is { Alive: true, Life.Dead: false, Sees: true } m && m.Far < 22) || Abbot is { Awake: true, Life.Dead: false };
     /// <summary>Below this one has fallen off the mountain.</summary>
     public float Floor => Hero.Position.Z < -62 ? -9 : Hero.Position.Z < 60 ? 1 : 8;
-    static readonly (Vector3 at, Vector3 wake, float yaw)[] places = [(new(-4.6f, Abbey.Court, -52.6f), new(-2.4f, Abbey.Court, -53), 10), (new(-6.2f, Abbey.Garth, -6.4f), new(-4, Abbey.Garth, -6), 20), (new(4.4f, Abbey.Garth, 30.2f), new(2.4f, Abbey.Garth, 30), 0), (new(-6.4f, Abbey.Nave - 1, 66.4f), new(-4, Abbey.Nave - 1, 66), 20), (Abbey.Altar, Abbey.Altar, 0)];
+    static readonly (Vector3 at, Vector3 wake, float yaw)[] places = [(new(-4.6f, Abbey.Court, -52.6f), new(-2.4f, Abbey.Court, -53), 10), (new(-6.2f, Abbey.Garth, -6.4f), new(-4, Abbey.Garth, -6), 20), (new(4.4f, Abbey.Garth, 30.2f), new(1.4f, Abbey.Garth, 32.4f), 0), (new(-6.4f, Abbey.Nave - 1, 66.4f), new(-4, Abbey.Nave - 1, 66), 20), (Abbey.Altar, Abbey.Altar, 0)];
 
     public override void Start()
     {
@@ -24,8 +24,8 @@ sealed class Quest : Component
     /// <summary>Wake up at a fire, with everyone still in the way who stands above it. 0 is the beginning of the road.</summary>
     public void Begin(int lit)
     {
-        Phase = Phase.Playing; Lit = lit; Since = 0; Time.Scale = 1; foreach (var (_, m) in Foes) if (m.Alive) m.Node.Destroy(); Foes.Clear(); foreach (var c in (Component?[])[Hero, Bran, Abbot]) if (c is { Alive: true }) c.Node.Destroy(); Open(); foreach (var f in Fires) f.Lit = f.Index <= lit; Hud.Clear();
-        var (at, yaw) = lit == 0 ? (Abbey.On(Abbey.Start.X, Abbey.Start.Z), -18f) : (places[lit - 1].wake, places[lit - 1].yaw); Hero = Knight.Make(at + Vector3.UnitY * .05f, yaw); World.Ready(Hero);
+        Vista.End(); Phase = Phase.Playing; Lit = lit; Since = 0; Time.Scale = 1; foreach (var (_, m) in Foes) if (m.Alive) m.Node.Destroy(); Foes.Clear(); foreach (var c in (Component?[])[Hero, Bran, Abbot]) if (c is { Alive: true }) c.Node.Destroy(); Open(); foreach (var f in Fires) f.Lit = f.Index <= lit; Hud.Clear();
+        var (at, yaw) = lit == 0 ? (Abbey.On(Abbey.Start.X, Abbey.Start.Z), -18f) : (places[lit - 1].wake, places[lit - 1].yaw); Hero = Knight.Make(at + Vector3.UnitY * .05f, yaw); World.Ready(Hero); var me = Hero.Life; me.Ignored = lit > 0; World.After(5, () => me.Ignored = false, Hero.Node); // a moment to look around
         Bran = lit == 0 ? Bran.Make(new(-6.1f, Abbey.Court, -52.2f), 110, Hero, false) : Bran.Make(at + new Vector3(-1.6f, .05f, -1.4f), yaw, Hero, true); People(); Abbot = Abbot.Make(Abbey.Altar with { Y = Abbey.Nave, Z = 98 }, 0, Hero); World.Ready(Abbot); if (lit < 4) Shut(); Play("calm");
     }
     void People()

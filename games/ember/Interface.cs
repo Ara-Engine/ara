@@ -17,7 +17,7 @@ sealed class Interface : Component
         if (Ui.Button(r.CutTop(54, gap: 14), "Settings", icon: "settings")) settings = !settings; if (Ui.Button(r.CutTop(54), "Quit", icon: "log-out")) App.Quit(); if (quest.Saved.Best > 0) Ui.Text($"Best time {Clock(quest.Saved.Best)}", x, 1010, 23, Dim);
         if (settings) { var s = new Rect(Ui.Width - 760, 190, 640, 700); Ui.Glass(s, "#0d0a08d8", 4); Settings.Draw(s.Shrink(38)); }
     }
-    void Go(int lit) { settings = false; Vista.End(); quest.Begin(lit); }
+    void Go(int lit) { settings = false; quest.Begin(lit); }
     static string Clock(float s) => $"{(int)s / 60}:{(int)s % 60:00}";
 
     static void Bar(Rect r, float share, float late, Color color)
@@ -46,7 +46,7 @@ sealed class Interface : Component
     void End()
     {
         Ui.Shade(new(0, 0, 1000, 1080), Coal.Fade(.75f), Coal.Fade(0)); float x = 150; Letters("IT BURNS AGAIN", x - 4, 280, 120, Bone, 12); Ui.Box(new(x, 430, 420, 2), Fire); Ui.Text($"Up the mountain in {Clock(quest.Total.seconds)}", x, 462, 32, Bone); Ui.Text(quest.Total.falls == 0 ? "and never fell" : quest.Total.falls == 1 ? "and fell once" : $"and fell {quest.Total.falls} times", x, 506, 28, Dim); if (quest.Saved.Best > 0) Ui.Text($"Best time {Clock(quest.Saved.Best)}", x, 548, 24, Dim);
-        var r = new Rect(x, 640, 420, 220); if (Ui.Button(r.CutTop(62, gap: 14), "Climb again", strong: true, icon: "swords")) { Vista.End(); quest.Begin(0); } if (Ui.Button(r.CutTop(54, gap: 14), "Title", icon: "flame")) { quest.Phase = Phase.Title; } if (Ui.Button(r.CutTop(54), "Quit", icon: "log-out")) App.Quit();
+        var r = new Rect(x, 640, 420, 220); if (Ui.Button(r.CutTop(62, gap: 14), "Climb again", strong: true, icon: "swords")) quest.Begin(0); if (Ui.Button(r.CutTop(54, gap: 14), "Title", icon: "flame")) { quest.Phase = Phase.Title; } if (Ui.Button(r.CutTop(54), "Quit", icon: "log-out")) App.Quit();
     }
 }
 

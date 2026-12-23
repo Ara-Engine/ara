@@ -112,10 +112,11 @@ static class Abbey
         Against(10.4f, 72, 10.4f, 115, n, .7f, 2); Against(-10.4f, 115, -10.4f, 72, n, .5f, 1.6f); Against(10.4f, 115.2f, -10.4f, 115.2f, n, .4f, 1.2f); Against(10.6f, 69.9f, 3, 69.9f, n - 1, .6f, 1.6f); m.Make("Drifts");
     }
     /// <summary>What somebody left behind: saints by the way, a fallen trunk, crates by the stair to the wall.</summary>
+    static Material? Saint;
     static void Things()
     {
         const string saint = "gothic_statue", trunk = "dead_tree_trunk_02", crate = "wooden_crate_01";
-        void Plinth(Vector3 at, float yaw) { var m = new Mason((uint)(200 + at.X)) { Casts = true }.Move(at, yaw); m.Block(new(0, .15f, 0), new(1.1f, .4f, 1.1f)); m.Block(new(0, .62f, 0), new(.8f, .56f, .8f)); m.Block(new(0, .95f, 0), new(.98f, .14f, .98f)); m.Solid(new(0, .5f, 0), new(1, 1, 1), false); m.Make("Plinth"); Rock(saint, at + Vector3.UnitY * 1.01f, yaw, 1.2f).Tint = new(1.9f, 1.95f, 2); }
+        void Plinth(Vector3 at, float yaw) { var m = new Mason((uint)(200 + at.X)) { Casts = true }.Move(at, yaw); m.Block(new(0, .15f, 0), new(1.1f, .4f, 1.1f)); m.Block(new(0, .62f, 0), new(.8f, .56f, .8f)); m.Block(new(0, .95f, 0), new(.98f, .14f, .98f)); m.Solid(new(0, .5f, 0), new(1, 1, 1), false); m.Make("Plinth"); var v = Rock(saint, at + Vector3.UnitY * 1.01f, yaw, 1.2f); v.Tint = Color.White; if (Saint == null) { Saint = v.Model!.Materials[0].Copy(); Saint.Map = Saint.SurfaceMap = null; Saint.Color = "#b8b1a6"; Saint.Roughness = .9f; } v.Dress(v.Model!.Materials[0].Name, Saint); }
         Plinth(On(-9.4f, -117), 60); Plinth(new(-18.2f, Court, -19.2f), 135); Plinth(new(-17.6f, Garth, 26), 150); Plinth(new(17.6f, Garth, 26), 210); Plinth(new(-8.8f, Nave, 112), 150); Plinth(new(8.8f, Nave, 112), 210);
         Rock(trunk, On(-1.2f, -114.5f), 20, 1); Rock(trunk, On(-13.5f, -82), 130, 1);
         foreach (var (x, y, z, yaw) in ((float, float, float, float)[])[(16.2f, Court, -20, 12), (16.4f, Court, -21.3f, 40), (16.25f, Court + .62f, -20.6f, 70), (-5, Court, -40.4f, 20), (18, Garth, -6.6f, 65)]) Rock(crate, new(x, y + .02f, z), yaw, 1);
@@ -142,7 +143,7 @@ static class Abbey
             for (int i = 0; i < bays; ++i) if (i is not (3 or 4)) { m.Block(new((i + .5f) * bay, .24f, 0), new(bay - .1f, .48f, .42f), 1, 1 << 2); m.Solid(new((i + .5f) * bay, .24f, 0), new(bay, .48f, .42f)); }
             m.Make("Arcade");
         }
-        Roof(new(-19, y, -2), 23, 90, 7.2f); Roof(new(-11, y, 27.4f), 22, 180, 6.2f);
+        Roof(new(-19, y, 21), 23, 90, 7.2f); Roof(new(11, y, 27.4f), 22, 180, 6.2f);
         var floor = new Mason(90); floor.Floor(new(-19, -8.4f), new(19, 27.4f), y + .05f, (x, z) => MathF.Abs(x) < 11.4f && z is > -1.9f and < 20.9f && !(MathF.Abs(x) < 1.6f), gone: .03f, slab: .8f); floor.Make("Paving"); var r = new Mason(91); r.Rubble(new(11, y, 3), 5, 130, _ => y); r.Rubble(new(15, y, 14), 4, 60, _ => y); r.Rubble(new(0, y, -7), 3, 30, _ => y); r.Make("Rubble"); Well(new(4.5f, y, 9.5f));
     }
     /// <summary>What is left of a lean-to: rafters, and shingles under snow on some of them. x runs along the wall, the roof falls towards z.</summary>

@@ -3,7 +3,7 @@ return App.Run(args, "Ember", () =>
 {
     var q = Climb.Make();
     // For pictures and tests: "fire=3" begins at a fire, "look" shows only the place, "auto" lets a mind play
-    if (App.Arguments.FirstOrDefault(a => a.StartsWith("fire=")) is { } f) q.Begin(int.Parse(f[5..])); else if (App.Arguments.Contains("look")) World.Camera(new(-46, 21, -92), new(4, 15, 0), 46); else Vista.Begin(); if (App.Arguments.Contains("auto")) Autoplay.On(q);
+    if (App.Arguments.FirstOrDefault(a => a.StartsWith("fire=")) is { } f) q.Begin(int.Parse(f[5..])); else if (App.Arguments.Contains("look")) World.Camera(new(-46, 21, -92), new(4, 15, 0), 46); else Vista.Begin(); if (App.Arguments.Contains("auto") && q.Hero != null) Autoplay.On(q);
 });
 
 static class Climb
