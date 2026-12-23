@@ -12,7 +12,7 @@ using namespace wi::graphics;
 using namespace wi::scene;
 
 // Defined in the engine's version of wiRenderer.cpp, see core/renderer.py
-namespace wi::renderer {bool SurfaceKeeps(int id);bool LoadSurfaceKeeper(int id,Shader& shader);}
+namespace wi::renderer {bool SurfaceKeeps(int id);bool LoadSurfaceKeeper(int id,Shader& shader);int RandomGridIndex();}
 
 namespace ara {
 void forget_shape(Entity id);
@@ -166,7 +166,7 @@ static void run_keepers(CommandList cmd) {
         int surface=authored[id].surface;
         auto& shader=keepers[surface];
         if (!shader.IsValid() && !wi::renderer::LoadSurfaceKeeper(surface,shader)) continue;
-        struct {uint32_t block,size;int buffer;} push{uint32_t(block_of[id]),keep_size,block_descriptor};
+        struct {uint32_t block,size;int buffer,grid;} push{uint32_t(block_of[id]),keep_size,block_descriptor,wi::renderer::RandomGridIndex()};
         device->EventBegin("Keep",cmd);
         device->Barrier(GPUBarrier::Image(&k.map,k.map.desc.layout,ResourceState::UNORDERED_ACCESS),cmd);
         device->BindComputeShader(&shader,cmd);

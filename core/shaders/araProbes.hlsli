@@ -2,6 +2,7 @@
 // between two probes, more than a room is wide. Here three grids ("shells") lie around the camera, each four times as wide as the one before. They move along in
 // whole cells. A probe's number is its cell in the world, counted round, so it stays the same while the camera moves and only what enters at the edge begins anew.
 // The upper half of DDGIProbe.offset.y tells which of the cells with that number a probe holds and how often it was updated. Written after the original (MIT) and RTXGI's ideas.
+#include "araTogether.hlsli"
 #define ARA_SHELLS 3 // see also probe_shells in renderer.py
 static uint ara_shell = 0;   // the grid that the functions below speak of
 static half ara_beyond = 0;  // after ddgi_sample_irradiance: how much of the light is missing, because the place lies outside of all grids
@@ -101,13 +102,13 @@ float3x3 ara_turned(float a, float b, float c)
 		2 * (q.x * q.z - q.y * q.w), 2 * (q.y * q.z + q.x * q.w), 1 - 2 * (q.x * q.x + q.y * q.y));
 }
 
-// The light at a place from the eight probes around it in one grid, added to ara_light. Returns 0 where none of them has seen anything yet
-float ara_gather(float3 P, half3 N, float share)
+// The light at a place from the eight probes around it in one grid, and the sum of their weights: 0 where none of them has seen anything yet
+void ara_gather(float3 P, half3 N, out float3 light[4], out float total)
 {
+	light[0] = light[1] = light[2] = light[3] = 0;
+	total = 0;
 	StructuredBuffer<DDGIProbe> probe_buffer = bindless_structured_ddgi_probes[descriptor_index(GetScene().ddgi.probe_buffer)];
 	Texture2D<half4> depths = bindless_textures_half4[descriptor_index(GetScene().ddgi.depth_texture)];
-	float3 light[4] = { (float3)0, (float3)0, (float3)0, (float3)0 };
-	float total = 0;
 	const float3 surface = P;
 	// Away from the surface, which would hide the probes to the side of the place. Mostly towards the eye: nothing can be in between there, while the normal of a groove
 	// under the ceiling leads into the roof, and lines of daylight ran along the edges of rooms.
@@ -115,8 +116,9 @@ float ara_gather(float3 P, half3 N, float share)
 	P += (N * 0.2 + eye * 0.8 * rcp(max(0.001, length(eye)))) * min(0.75, 0.3 * ddgi_cellsize().y);
 	const uint3 base = ddgi_base_probe_coord(P);
 	const float3 alpha = saturate((P - ddgi_probe_position_rest(base)) * ddgi_cellsize_rcp());
-	for (uint i = 0; i < 8; ++i)
+	[unroll] for (uint asked = 0; asked < 8 / ARA_STEP; ++asked)
 	{
+		const uint i = asked == 0 ? AraFirst() : ARA_STEP == 4 ? 7 - AraFirst() : asked; // sharing the work, each pixel takes two probes across from each other
 		const uint3 offset = uint3(i, i >> 1, i >> 2) & 1, coord = min(base + offset, ara_dimensions() - 1);
 		const DDGIProbe probe = probe_buffer[ddgi_probe_index(coord)];
 		if (ara_age(probe, coord) == 0)
@@ -144,11 +146,35 @@ float ara_gather(float3 P, half3 N, float share)
 			light[k] += radiance.C[k] * weight;
 		total += weight;
 	}
-	if (total <= 0)
-		return 0;
+}
+// The same from all grids that have the place, from the finest to the coarsest, into ara_light and ara_beyond
+void ara_gather_all(float3 P, half3 N)
+{
 	for (uint k = 0; k < 4; ++k)
-		ara_light[k] += light[k] * share / total;
-	return share;
+		ara_light[k] = 0;
+	float beyond = 1;
+	for (uint shell = 0; shell < ARA_SHELLS; ++shell)
+	{
+		if (AraAll(beyond <= 0.004)) break;
+		ara_shell = shell;
+		const float share = ara_inside(P) * beyond;
+		float3 light[4] = { (float3)0, (float3)0, (float3)0, (float3)0 };
+		float total = 0;
+		[branch] if (share > 0 && beyond > 0.004)
+			ara_gather(P, N, light, total);
+#ifdef ARA_TOGETHER
+		total = AraSum(total, ara_near).x;
+		for (uint j = 0; j < 4; ++j)
+			light[j] = AraSum(float4(light[j], 0), ara_near).rgb;
+#endif
+		if (share <= 0 || total <= 0)
+			continue;
+		for (uint k = 0; k < 4; ++k)
+			ara_light[k] += light[k] * share / total;
+		beyond -= share;
+	}
+	ara_shell = 0;
+	ara_beyond = beyond;
 }
 
 // What arrives at a surface with this normal, divided by PI: SH::CalculateIrradiance in full precision. Bright probes would overflow to infinity, and that would spread
@@ -173,20 +199,8 @@ inline half3 ara_sees_sky(half3 R, half3 sky)
 // The light that arrives at a surface from everywhere, divided by PI, and the direction most of it comes from
 half3 ddgi_sample_irradiance(in float3 P, in half3 N, inout half3 out_dominant_lightdir, inout half3 out_dominant_lightcolor)
 {
-	for (uint k = 0; k < 4; ++k)
-		ara_light[k] = 0;
-	float beyond = 1;
-	for (uint shell = 0; shell < ARA_SHELLS && beyond > 0.004; ++shell)
-	{
-		ara_shell = shell;
-		const float inside = ara_inside(P);
-		[branch] if (inside > 0)
-			beyond -= ara_gather(P, N, inside * beyond);
-	}
-	ara_shell = 0;
-	ara_beyond = beyond;
-
-	if (beyond < 1)
+	ara_gather_all(P, N);
+	if (ara_beyond < 1)
 	{
 		SH::L1_RGB light;
 		for (uint i = 0; i < 4; ++i)
@@ -200,20 +214,9 @@ half3 ddgi_sample_irradiance(in float3 P, in half3 N, inout half3 out_dominant_l
 // The light that comes along a ray from beyond its end, where it has met nothing. P: the end of the ray. ara_beyond tells how much of it is missing
 half3 ara_far_light(float3 P, half3 way)
 {
-	for (uint k = 0; k < 4; ++k)
-		ara_light[k] = 0;
-	float beyond = 1;
 	ara_seen = -way;
-	for (uint shell = 0; shell < ARA_SHELLS && beyond > 0.004; ++shell)
-	{
-		ara_shell = shell;
-		const float inside = ara_inside(P);
-		[branch] if (inside > 0)
-			beyond -= ara_gather(P, way, inside * beyond);
-	}
-	ara_shell = 0;
+	ara_gather_all(P, way);
 	ara_seen = 0;
-	ara_beyond = beyond;
 	const float3 light = max(0, 0.28209479 * ara_light[0] + 0.48860251 * (ara_light[1] * way.y + ara_light[2] * way.z + ara_light[3] * way.x));
 	return (half3)min(light, MEDIUMP_FLT_MAX);
 }

@@ -156,18 +156,27 @@ inline float Hash(float3 p)
 	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16; v.x += v.y * v.z;
 	return (v.x >> 8) * (1.0 / 16777216);
 }
+// Hash2 of whole numbers comes from a texture of 256 by 256, see random_grid in renderer.py: reading four neighbours at once takes a tenth of the time. After 256 it starts over.
+#ifndef ARA_GRID
+#define ARA_GRID texture_random64x64
+#endif
+inline float2 AraGrid(float2 i) { return ARA_GRID.Load(int3(int2(i) & 255, 0)).rg; }
+inline float AraGrid(float2 i, float2 f)
+{
+	const float4 four = ARA_GRID.GatherRed(sampler_point_wrap, (i + 1) * (1.0 / 256));
+	return lerp(lerp(four.w, four.z, f.x), lerp(four.x, four.y, f.x), f.y);
+}
 inline float Noise(float2 p)
 {
 	float2 i = floor(p), f = p - i;
-	f = f * f * f * (f * (f * 6 - 15) + 10);
-	return lerp(lerp(Hash(i), Hash(i + float2(1, 0)), f.x), lerp(Hash(i + float2(0, 1)), Hash(i + 1), f.x), f.y);
+	return AraGrid(i, f * f * f * (f * (f * 6 - 15) + 10));
 }
 inline float Noise(float3 p)
 {
 	float3 i = floor(p), f = p - i;
 	f = f * f * (3 - 2 * f);
-	return lerp(lerp(lerp(Hash(i), Hash(i + float3(1, 0, 0)), f.x), lerp(Hash(i + float3(0, 1, 0)), Hash(i + float3(1, 1, 0)), f.x), f.y),
-		lerp(lerp(Hash(i + float3(0, 0, 1)), Hash(i + float3(1, 0, 1)), f.x), lerp(Hash(i + float3(0, 1, 1)), Hash(i + 1), f.x), f.y), f.z);
+	const float2 at = i.xy + i.z * float2(37, 113);
+	return lerp(AraGrid(at, f.xy), AraGrid(at + float2(37, 113), f.xy), f.z);
 }
 inline float Fbm(float2 p, int octaves = 4)
 {
@@ -189,15 +198,15 @@ inline float Fbm(float3 p, int octaves = 4)
 inline float3 Cells(float2 p)
 {
 	float2 i = floor(p), f = p - i;
-	float best = 8, second = 8, id = 0;
+	float best = 8, second = 8; float2 own = 0;
 	for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x)
 	{
-		float2 g = float2(x, y), r = g + Hash2(i + g) - f;
+		float2 g = float2(x, y), r = g + AraGrid(i + g) - f;
 		float d = dot(r, r);
-		if (d < best) { second = best; best = d; id = Hash(i + g + 3.1); }
+		if (d < best) { second = best; best = d; own = g; }
 		else if (d < second) second = d;
 	}
-	return float3(sqrt(best), sqrt(second) - sqrt(best), id);
+	return float3(sqrt(best), sqrt(second) - sqrt(best), Hash(i + own + 3.1));
 }
 // How wide a pixel is at this point, in metres. Fade detail out when it gets smaller than this.
 inline float PixelSize() { return max(length(ara_px), length(ara_py)); }

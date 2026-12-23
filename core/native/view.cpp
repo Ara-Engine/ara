@@ -1,6 +1,7 @@
 // Window, input, frame loop, scene objects, weather and picture settings.
 #include <iostream>
 #include "ara.hpp"
+#include "once.hpp"
 #include <thread>
 #include "Utility/stb_image.h"
 #include "Utility/stb_image_write.h"
@@ -51,6 +52,7 @@ struct View final : wi::RenderPath3D {
     double travel=0;
     gpu::Texture hidden;    // what is seen through things that stand in front of it
     mutable Room room;      // what its reflections find off the screen
+    mutable Once once;      // what its pixels are made of
     void ResizeBuffers() override {RenderPath3D::ResizeBuffers();cut=true;}
 };
 
@@ -180,6 +182,8 @@ static void open_pads() {
     }
 }
 } // namespace ara
+namespace wi::scene {extern bool loading;}
+namespace wi::renderer {int WorkWaiting();}
 namespace wi::graphics {bool LightRaysArrived();extern std::string& pipeline_file;void KeepPipelines(bool wait);}
 using namespace ara;
 
@@ -255,6 +259,7 @@ ARA int ara_init(const AraInit* init) {
     view->camera=&camera;
     view->scene=scene;
     default_sampler=*wi::renderer::GetSampler(SAMPLER_OBJECTSHADER);
+    init_once();
     make_final();
     area=frame={0,0,out_width,out_height};
     view->init(uint32_t(out_width),uint32_t(out_height));
@@ -266,7 +271,7 @@ ARA int ara_init(const AraInit* init) {
     wi::profiler::SetEnabled(true);
     init_physics();
     init_audio(init->audio);
-    while (wi::renderer::IsPipelineCreationActive()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    while (wi::renderer::IsPipelineCreationActive() || once_pending()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
     // The ray shaders load in the background. A frame drawn without them would leave wrong light behind in every history buffer.
     while (wi::renderer::IsPipelineCreationActive()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
     if (wi::renderer::GetShaderErrorCount()) {fail("Some shaders failed to compile");return 2;}
@@ -282,6 +287,7 @@ ARA void ara_shutdown() {
     KeepPipelines(true);
     shutdown_physics();
     shutdown_models();
+    end_once();
     sit(0);
     others.clear();
     view->Stop();
@@ -517,7 +523,7 @@ void ReloadSurfaceFunction(int id);
 int CookSurfaceFunctions();
 void SetSkyBeat(int beat);
 }
-ARA int ara_pending() {return wi::renderer::IsPipelineCreationActive() || room_pending();}
+ARA int ara_pending() {return wi::renderer::IsPipelineCreationActive() || room_pending() || once_pending();}
 ARA void ara_keep_shaders() {KeepPipelines(false);}
 ARA void ara_tidy() {
 #ifdef _WIN32
@@ -525,6 +531,10 @@ ARA void ara_tidy() {
 #else
     malloc_trim(0);
 #endif
+}
+ARA int ara_loading(int on) {
+    wi::scene::loading=on!=0;
+    return wi::renderer::WorkWaiting();
 }
 ARA void ara_settle() {
     view->cut=true;view->settle=40;scene->ddgi.ray_buffer={};
@@ -540,7 +550,7 @@ ARA int ara_compile(const char* source,const char* define_a,const char* define_b
     return out.IsValid() && compiler::SaveShaderAndMetadata(target,out);
 }
 ARA int ara_cook() {return wi::renderer::CookSurfaceFunctions()+(cook_flat()?0:1);}
-ARA void ara_surface_reload(int id) {wi::renderer::ReloadSurfaceFunction(id);keep_again(id);}
+ARA void ara_surface_reload(int id) {wi::renderer::ReloadSurfaceFunction(id);once_again(id);keep_again(id);}
 
 // Whatever has a colour for it is drawn once more in that colour, where the depth of the picture says that something else is in front.
 // The stencil leaves out the places where it is seen itself, or its far arm would shine through its chest.
@@ -779,9 +789,16 @@ static bool look_ahead(float dt) {
 }
 
 // Called while the frame is recorded, see surroundings in renderer.py. The probes of the bounced light must be there, for the rays read them and need the same scene.
+Once& ara::once_of(const wi::RenderPath3D& path) {return static_cast<const View&>(path).once;}
 void ara::trace_room(const wi::RenderPath3D& path,CommandList cmd) {
     auto& own=static_cast<const View&>(path); // there are no others
     if (ray_tracing() && wi::renderer::GetDDGIEnabled()) own.room.trace(*own.scene,own.camera->Eye,cmd);
+}
+
+// Lit once per pixel, unless the picture has several samples in each or shows its lines
+static void choose_way() {
+    static const bool off=[] {auto* s=getenv("ARA_ONCE");return s && !std::strcmp(s,"0");}(); // to compare
+    view->setVisibilityComputeShadingEnabled(!off && view->getMSAASampleCount()<=1 && !wi::renderer::IsWireRender());
 }
 
 static bool veiled=false;
@@ -821,6 +838,7 @@ ARA void ara_render(float dt) {
         for (auto& r:ribbons_drawn) wi::renderer::DrawTrail(r.get());
         wi::renderer::SetDDGIBlendSpeed(lamps_changed(dt));
         scene->ddgi.grid_min=camera.Eye; // the probes of the bounced light lie around it, see araProbes.hlsli
+        choose_way();
         view->Update(std::max(dt,1e-6f)); // the renderer takes no notice of new objects when no time passes at all
         view->PostUpdate();
         stats.update_ms=since();
@@ -835,6 +853,7 @@ ARA void ara_render(float dt) {
             look_ahead(dt);
             upload_globals(device->BeginCommandList());
             for (auto& r:ribbons_drawn) wi::renderer::DrawTrail(r.get());
+            choose_way();
             view->Update(dt);
             view->PostUpdate();
             view->PreRender();

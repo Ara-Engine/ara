@@ -91,6 +91,7 @@ static bool LoadSurfaceShader(ShaderStage stage, uint32_t pass, bool alphatest, 
 		else if (pass != RENDERPASS_PREPASS && pass != RENDERPASS_PREPASS_DEPTHONLY && pass != RENDERPASS_SHADOW) return false;
 		if (pass == RENDERPASS_SHADOW && transparent) return false;
 	}
+	else if (stage == ShaderStage::CS && pass == RENDERPASS_PREPASS) { file = "araMatterCS"; defines = MaterialComponent::shaderTypeDefines[type]; }
 	else if (stage == ShaderStage::CS) file = "araKeepCS";
 	else
 	{
@@ -167,6 +168,8 @@ void SetSurfaceFunction(int id, const char* name, const char* file, bool moves, 
 	surface_functions[id - 1].glows = glows;
 }
 bool SurfaceKeeps(int id) { return id > 0 && id <= (int)surface_functions.size() && surface_functions[id - 1].keeps; }
+bool LoadSurfaceMatter(int id, bool coat, Shader& shader) { return LoadSurfaceShader(ShaderStage::CS, RENDERPASS_PREPASS, false, false, coat ? MaterialComponent::SHADERTYPE_PBR_CLEARCOAT : 0, surface_functions[id - 1], shader); }
+int SurfaceFunctionCount() { return (int)surface_functions.size(); }
 bool LoadSurfaceKeeper(int id, Shader& shader) { return LoadSurfaceShader(ShaderStage::CS, RENDERPASS_MAIN, false, false, 0, surface_functions[id - 1], shader); }
 // Compile what a shipped game may need of every function. Returns how many failed.
 int CookSurfaceFunctions()
@@ -187,6 +190,7 @@ int CookSurfaceFunctions()
 			for (bool transparent : { false, true }) cook(function, ShaderStage::PS, RENDERPASS_MAIN, false, transparent, MaterialComponent::SHADERTYPE_UNLIT);
 		if (function.glows) cook(function, ShaderStage::PS, RENDERPASS_ENVMAPCAPTURE, false, false, 0);
 		if (function.keeps) cook(function, ShaderStage::CS, RENDERPASS_MAIN, false, false, 0);
+		for (uint32_t type : { MaterialComponent::SHADERTYPE_PBR, MaterialComponent::SHADERTYPE_PBR_CLEARCOAT }) cook(function, ShaderStage::CS, RENDERPASS_PREPASS, false, false, type);
 		if (!function.moves) continue;
 		cook(function, ShaderStage::VS, RENDERPASS_MAIN, false, false, 0);
 		for (bool alphatest : { false, true })
@@ -222,7 +226,7 @@ void ReloadSurfaceFunction(int id)
 							variant.bits.surface = material.userdata.x;
 					}
 """, where)
-    # Shading from the visibility buffer is never switched on here. Do not compile its 28 variants.
+    # The renderer's own shading from the visibility buffer is never used, see once.cpp. Do not compile its 28 variants.
     head, tail = text.split("CSTYPE_VISIBILITY_SHADE_UNIFORM_PERMUTATION_BEGIN + args.jobIndex", 1)
     k = head.rindex("wi::jobsystem::Dispatch(ctx, MaterialComponent::SHADERTYPE_COUNT, 1,")
     head = head[:k]+"wi::jobsystem::Dispatch(ctx, 0, 1,"+head[k+len("wi::jobsystem::Dispatch(ctx, MaterialComponent::SHADERTYPE_COUNT, 1,"):]
@@ -284,8 +288,10 @@ def no_ghosts(text):
 
 def steady_rays(text):
     """Figures bend, so what rays see of each has to follow its pose. A crowd would pay for that in every frame and nobody could tell in bounced light:
-    32 meshes a frame take turns, which is all of them in most games."""
+    32 meshes a frame take turns, which is all of them in most games. New ones take turns too, see trees_in_turn."""
     where = "wiRenderer.cpp"
+    text = replace(text, "namespace wi::renderer\n{\n", "namespace wi::scene { extern bool loading; int TreesWaiting(); bool TreeWaits(const wi::graphics::RaytracingAccelerationStructure& tree); }\nnamespace wi::renderer\n{\n", where)
+    text = replace(text, "	if (!scene.ddgi.ray_buffer.IsValid())\n		return;\n", "	if (!scene.ddgi.ray_buffer.IsValid() || wi::scene::loading)\n		return;\n", where)
     text = replace(text, """			for (size_t i = 0; i < scene.meshes.GetCount(); ++i)
 			{
 				const MeshComponent& mesh = scene.meshes[i];
@@ -296,12 +302,96 @@ def steady_rays(text):
 			{
 				const size_t i = (ara_first + n) % ara_count;
 				const MeshComponent& mesh = scene.meshes[i];
+				if (!mesh.BLASes.empty() && wi::scene::TreeWaits(mesh.BLASes[0]))
+					continue;
 				if (mesh.BLAS_state == MeshComponent::BLAS_STATE_NEEDS_REFIT && !mesh.BLASes.empty())
 				{
 					if (ara_left <= 0) continue;
 					if (--ara_left == 0) ara_turn = i + 1;
 				}
 				for (auto& BLAS : mesh.BLASes)""", where)
+    return text
+
+
+def trees_in_turn(text):
+    """What rays see of a mesh is built once, with all others that are new in the same frame. At the start of a level that kept a small card busy for half a second, and a large
+    level for longer than the system allows: it then takes the card away from the game. So a frame builds a share of them, and no ray meets the others before they have had their turn."""
+    where = "wiScene.cpp"
+    text = replace(text, "namespace wi::scene\n{\n", """namespace wi::scene
+{
+	static wi::unordered_set<const void*> trees_waiting;
+	bool loading = false; // nobody watches yet, see little_by_little
+	int TreesWaiting() { return (int)trees_waiting.size(); }
+	bool TreeWaits(const RaytracingAccelerationStructure& tree) { return !trees_waiting.empty() && trees_waiting.count(tree.internal_state.get()) > 0; }
+
+""", where)
+    text = replace(text, "		wi::jobsystem::Wait(ctx); // dependencies\n\n		WaitBuildTopDownHierarchy();\n", """		wi::jobsystem::Wait(ctx); // dependencies
+
+		trees_waiting.clear();
+		if (TLAS_instancesMapped != nullptr)
+		{
+			int64_t left = 600000; // triangles, and a mesh costs as much as a thousand on top
+			for (size_t i = 0; i < meshes.GetCount(); ++i)
+			{
+				const MeshComponent& mesh = meshes[i];
+				if (mesh.BLAS_state != MeshComponent::BLAS_STATE_NEEDS_REBUILD || mesh.BLASes.empty() || !mesh.BLASes[0].IsValid())
+					continue;
+				if (left <= 0)
+				{
+					trees_waiting.insert(mesh.BLASes[0].internal_state.get());
+					continue;
+				}
+				left -= 1000;
+				for (auto& geometry : mesh.BLASes[0].desc.bottom_level.geometries)
+					left -= geometry.triangles.index_count / 3;
+			}
+		}
+
+		WaitBuildTopDownHierarchy();
+""", where)
+    here = "					void* dest = (void*)((size_t)TLAS_instancesMapped + (size_t)args.jobIndex * device->GetTopLevelAccelerationStructureInstanceSize());\n					device->WriteTopLevelAccelerationStructureInstance("
+    return replace(text, here+"&instance, dest);\n", here+"TreeWaits(mesh.BLASes[0]) ? nullptr : &instance, dest);\n", where)
+
+
+def little_by_little(text):
+    """The first picture of a level needs all of its textures in all sizes, and flat pictures of its trees. While it loads they are made over several frames, for the same reason as in trees_in_turn.
+    Once somebody watches, everything new is there at once."""
+    where = "wiRenderer.cpp"
+    text = replace(text, "	deferredMIPGenLock.lock();\n	for (auto& it : deferredMIPGens)\n	{\n", """	deferredMIPGenLock.lock();
+	int64_t left = wi::scene::loading ? 32 << 20 : INT64_MAX; // pixels
+	auto room = [&](const Texture& texture) { const bool fits = left > 0; left -= fits ? int64_t(texture.desc.width) * texture.desc.height * texture.desc.array_size : 0; return fits; };
+	size_t mips_made = 0, blocks_made = 0;
+	for (auto& it : deferredMIPGens)
+	{
+		if (!room(it.first)) break;
+		++mips_made;
+""", where)
+    text = replace(text, "	deferredMIPGens.clear();\n	for (auto& it : deferredBCQueue)\n	{\n", """	deferredMIPGens.erase(deferredMIPGens.begin(), deferredMIPGens.begin() + mips_made);
+	if (deferredMIPGens.empty()) for (auto& it : deferredBCQueue)
+	{
+		if (!room(it.first)) break;
+		++blocks_made;
+""", where)
+    text = replace(text, "	deferredBCQueue.clear();\n	deferredMIPGenLock.unlock();\n", "	deferredBCQueue.erase(deferredBCQueue.begin(), deferredBCQueue.begin() + blocks_made);\n	textures_waiting = int(deferredMIPGens.size() + deferredBCQueue.size());\n	deferredMIPGenLock.unlock();\n", where)
+    text = replace(text, "void ProcessDeferredTextureRequests(CommandList cmd)\n", """static int textures_waiting = 0, photos_waiting = 0;
+// What the frames of a level that loads still have to make
+int WorkWaiting() { return textures_waiting + photos_waiting + wi::scene::TreesWaiting(); }
+void ProcessDeferredTextureRequests(CommandList cmd)
+""", where)
+    text = replace(text, "		if (!impostor.render_dirty || impostor.textureIndex < 0)\n			continue;\n", "		if (!impostor.render_dirty || impostor.textureIndex < 0)\n			continue;\n		if (wi::scene::loading && photos++ > 0)\n		{\n			++photos_waiting;\n			continue;\n		}\n", where)
+    return replace(text, "	for (uint32_t impostorIndex = 0; impostorIndex < scene.impostors.GetCount(); ++impostorIndex)\n	{\n		const ImpostorComponent& impostor = scene.impostors[impostorIndex];\n		if (!impostor.render_dirty", "	int photos = photos_waiting = 0;\n	for (uint32_t impostorIndex = 0; impostorIndex < scene.impostors.GetCount(); ++impostorIndex)\n	{\n		const ImpostorComponent& impostor = scene.impostors[impostorIndex];\n		if (!impostor.render_dirty", where)
+
+
+def probes_in_turn(text):
+    """New probes look around with all rays there are. A level starts with thousands of them, which held a small card at six pictures a second until the light had settled.
+    When pictures come slowly they take turns, up to one in eight: that takes as long, and the game moves meanwhile. See probe_pace in stage.py."""
+    where = "wiRenderer.cpp"
+    text = replace(text, "	DDGIPushConstants push;\n", """	static uint32_t new_turns = 1;
+	if (scene.dt > 0.05f) new_turns = std::min(8u, new_turns * 2);
+	else if (scene.dt < 0.03f) new_turns = std::max(1u, new_turns / 2);
+	struct : DDGIPushConstants { uint32_t newTurns; } push;
+	push.newTurns = new_turns;
+""", where)
     return text
 
 
@@ -400,6 +490,30 @@ def cloud_noises(text):
 """, where)
     # The slope of the map gives the height of the clouds: 256 levels would show as terraces.
     return replace(text, "		texture_desc.height = 1024;\n		texture_desc.format = Format::R8G8B8A8_UNORM;\n", "		texture_desc.height = 1024;\n		texture_desc.format = Format::R16G16B16A16_UNORM;\n", where)
+
+
+def random_grid(text):
+    """The noise of all surfaces is drawn from here: Hash2 in araSurface.hlsli for the whole numbers from 0 to 255. It takes the place of a picture that only holograms used."""
+    where = "wiRenderer.cpp"
+    text = replace(text, "wi::texturehelper::getRandom64x64()", "RandomGrid()", where)
+    return replace(text, "void UpdatePerFrameData(\n", """static const Texture* RandomGrid()
+{
+	static Texture grid;
+	if (grid.IsValid()) return &grid;
+	wi::vector<XMUSHORT2> numbers;
+	auto bits = [](int i) { const float f = float(i); uint32_t u; std::memcpy(&u, &f, 4); return u * 1664525u + 1013904223u; };
+	for (int y = 0; y < 256; ++y) for (int x = 0; x < 256; ++x)
+	{
+		uint32_t a = bits(x), b = bits(y);
+		for (int turn = 0; turn < 2; ++turn) { a += b * 1664525u; b += a * 1664525u; a ^= a >> 16; b ^= b >> 16; }
+		numbers.push_back(XMUSHORT2(uint16_t(a >> 16), uint16_t(b >> 16)));
+	}
+	wi::texturehelper::CreateTexture(grid, numbers.data(), 256, 256, Format::R16G16_UNORM);
+	return &grid;
+}
+int RandomGridIndex() { return GetDevice()->GetDescriptorIndex(RandomGrid(), SubresourceType::SRV); }
+void UpdatePerFrameData(
+""", where)
 
 
 def dry_eyes(text):
@@ -1348,6 +1462,22 @@ def each(*steps):
     return patch
 
 
+def one_queue(text):
+    """A card that lives in the processor gets everything on its one graphics queue. Its second one saves no time there (measured in eleven games), and starves as soon as two other
+    programs draw: a job that takes a tenth of a second alone then went over the two seconds after which the system takes the card away. ARA_ONE_QUEUE=0 or 1 chooses by hand."""
+    return replace(text, "	CommandList GraphicsDevice_Vulkan::BeginCommandList(QUEUE_TYPE queue)\n	{\n", """	CommandList GraphicsDevice_Vulkan::BeginCommandList(QUEUE_TYPE queue)
+	{
+		static const char* wish = getenv("ARA_ONE_QUEUE");
+		if (queue == QUEUE_COMPUTE && (wish ? *wish != '0' : adapterType == AdapterType::IntegratedGpu))
+			queue = QUEUE_GRAPHICS;
+""", "wiGraphicsDevice_Vulkan")
+
+
+def depth_read_directly(text):
+    """The depth that is drawn into is read as well, see once.cpp. It is not laid out for drawing then."""
+    return replace(text, "					info.imageLayout = internal_state->defaultLayout;\n", "					info.imageLayout = internal_state->defaultLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : internal_state->defaultLayout;\n", "wiGraphicsDevice_Vulkan")
+
+
 def dense_card(text):
     """Mesh shaders work on Vulkan as soon as the pixel shader says which of its inputs belong to a triangle, see depth_of_clusters in stage.py. That is why the renderer had them off:
     https://github.com/microsoft/DirectXShaderCompiler/issues/6862"""
@@ -1629,11 +1759,73 @@ void RenderMeshes(\n	const Visibility& vis,""", where)
 bool SurfaceKeeps(int id) {""", where)
 
 
+def each_pixel_once(text):
+    """The picture goes the way of once.cpp whenever visibility_shading_in_compute is on, which used to choose the renderer's own version of that."""
+    where = "wiRenderPath3D.cpp"
+    text = replace(text, "namespace wi\n{\n", "#include \"once.hpp\"\nnamespace wi\n{\n", where)
+    text = replace(text, "		prerender_happened = false;\n\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", "		prerender_happened = false;\n		if (visibility_shading_in_compute) ara::once_of(*this).prepare(*scene, rtMain);\n\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", where)
+    text = replace(text, "			desc.bind_flags = BindFlag::DEPTH_STENCIL;\n			device->CreateTexture(&desc, nullptr, &depthBuffer_Main);\n", "			desc.bind_flags = BindFlag::DEPTH_STENCIL | BindFlag::SHADER_RESOURCE;\n			device->CreateTexture(&desc, nullptr, &depthBuffer_Main);\n", where)
+    frame = "ara::Once::Frame{ &depthBuffer_Main, visibilityResources.depthbuffer, &rtVelocity, &rtMain, &visibilityResources.texture_normal_roughness }"
+    at = text.index("				drawscene_flags\n			);\n\n			wi::profiler::EndRange(range);\n			device->EventEnd(cmd);\n\n			device->RenderPassEnd(cmd);\n")
+    end = text.index("			device->RenderPassEnd(cmd);\n", at) + len("			device->RenderPassEnd(cmd);\n")
+    text = text[:end] + f"			if (visibility_shading_in_compute) ara::once_of(*this).sort({frame}, visibility_main.IsForegroundObjectVisible() ? foreground_depth_range : 0, cmd);\n" + text[end:]
+    text = replace(text, "			wi::renderer::Visibility_Prepare(\n", "			if (!visibility_shading_in_compute) wi::renderer::Visibility_Prepare(\n", where)
+    a = "			if (\n				getSSREnabled() ||\n				getSSGIEnabled() ||\n				getRaytracedReflectionEnabled() ||\n				getRaytracedDiffuseEnabled() ||\n				wi::renderer::GetScreenSpaceShadowsEnabled() ||\n				wi::renderer::GetRaytracedShadowsEnabled() ||\n				wi::renderer::GetVXGIEnabled()\n				)\n			{\n				// These post effects"
+    text = replace(text, a, f"			if (visibility_shading_in_compute) ara::once_of(*this).matter({frame}, cmd);\n			else if" + a[len("			if"):], where)
+    text = replace(text, "			if (rtVelocity.IsValid())\n			{\n				wi::renderer::Visibility_Velocity(", "			if (rtVelocity.IsValid() && !visibility_shading_in_compute)\n			{\n				wi::renderer::Visibility_Velocity(", where)
+    text = replace(text, "				wi::renderer::Visibility_Shade(\n					visibilityResources,\n					rtMain,\n					cmd\n				);\n", f"				ara::once_of(*this).light({frame}, cmd);\n", where)
+    return replace(text, """				// In visibility compute shading, the impostors must still be drawn using rasterization:
+				wi::renderer::DrawScene(
+					visibility_main,
+					RENDERPASS_MAIN,
+					cmd,
+					wi::renderer::DRAWSCENE_IMPOSTOR
+				);
+""", """				// Far pictures, and what has a material that is not lit once
+				if (visibility_main.IsForegroundObjectVisible())
+				{
+					vp.min_depth = 1 - foreground_depth_range;
+					vp.max_depth = 1;
+					device->BindViewports(1, &vp, cmd);
+					wi::renderer::DrawScene(visibility_main, RENDERPASS_MAIN, cmd, wi::renderer::DRAWSCENE_OPAQUE | wi::renderer::DRAWSCENE_FOREGROUND_ONLY | wi::renderer::DRAWSCENE_MAINCAMERA | 1u << 30);
+				}
+				vp.min_depth = 0;
+				vp.max_depth = 1;
+				device->BindViewports(1, &vp, cmd);
+				wi::renderer::DrawScene(visibility_main, RENDERPASS_MAIN, cmd, (drawscene_flags & ~wi::renderer::DRAWSCENE_HAIRPARTICLE) | 1u << 30);
+""", where)
+
+
+def rest_of_the_picture(text):
+    """With this flag DrawScene leaves out what once.cpp has already lit."""
+    where = "wiRenderer.cpp"
+    text = replace(text, "namespace wi::renderer\n{\n", "#include \"once.hpp\"\nnamespace wi::renderer\n{\n", where)
+    text = replace(text, "			if ((object.GetFilterMask() & filterMask) == 0)\n				continue;\n\n			const float distance = wi::math::Distance(vis.camera->Eye, object.center);\n			if (distance > object.fadeDistance + object.radius)\n				continue;\n\n			renderQueue.add(object.mesh_index, instanceIndex, distance, object.sort_bits);\n", """			if ((object.GetFilterMask() & filterMask) == 0)
+				continue;
+			if (rest_only && object.mesh_index < vis.scene->meshes.GetCount())
+			{
+				const MeshComponent& mesh = vis.scene->meshes[object.mesh_index];
+				if (std::all_of(mesh.subsets.begin(), mesh.subsets.end(), [&](const MeshComponent::MeshSubset& subset) { return subset.materialIndex >= vis.scene->materials.GetCount() || ara::lit_once(vis.scene->materials[subset.materialIndex]); }))
+					continue;
+			}
+
+			const float distance = wi::math::Distance(vis.camera->Eye, object.center);
+			if (distance > object.fadeDistance + object.radius)
+				continue;
+
+			renderQueue.add(object.mesh_index, instanceIndex, distance, object.sort_bits);
+""", where)
+    text = replace(text, "	const bool maincamera = flags & DRAWSCENE_MAINCAMERA;\n\n	device->EventBegin(\"DrawScene\", cmd);\n", "	const bool maincamera = flags & DRAWSCENE_MAINCAMERA;\n	const bool rest_only = flags & 1u << 30;\n\n	device->EventBegin(\"DrawScene\", cmd);\n", where)
+    text = replace(text, "			if (skip_planareflection_objects && material.HasPlanarReflection())\n				continue;\n", "			if (skip_planareflection_objects && material.HasPlanarReflection())\n				continue;\n			if (flags & 1u << 30 && ara::lit_once(material))\n				continue;\n", where)
+    text = replace(text, "		desc.format = Format::R11G11B10_FLOAT;\n		device->CreateTexture(&desc, nullptr, &res.texture_normal_roughness);\n", "		desc.format = Format::R16G16B16A16_UNORM; // the renderer's 11 bits show as steps in what mirrors\n		device->CreateTexture(&desc, nullptr, &res.texture_normal_roughness);\n", where)
+    return replace(text, "bool SurfaceKeeps(int id) {", "GPUBuffer& SeenClustersBuffer();\nbool SurfaceKeeps(int id) {", where).replace("void ChooseClusters(const Visibility& vis)\n{\n", "GPUBuffer& SeenClustersBuffer() { return seen.read; }\nvoid ChooseClusters(const Visibility& vis)\n{\n", 1)
+
+
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
-           "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card),
-           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, surroundings, kept_light, dense_views),
-           "wiRenderer.cpp": each(fine_colour, cloud_noises, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, thin_things, dense_models),
-           "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
+           "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue),
+           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, surroundings, kept_light, dense_views, each_pixel_once),
+           "wiRenderer.cpp": each(fine_colour, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, thin_things, dense_models, rest_of_the_picture),
+           "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, trees_in_turn, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
 
 
 def run(sdk, out):

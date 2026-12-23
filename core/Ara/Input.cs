@@ -116,8 +116,8 @@ public static unsafe class Input
     /// <summary>What to press for a control, for prompts: "E", "Left Shift", or the gamepad button while one is in use.</summary>
     public static string Keys(string action)
     {
-        var b = Need(action); if (UsingPad && b.pads.Length > 0) return Spaced(b.pads[0].ToString());
-        var keys = For(action, b); return keys.Length == 0 ? "" : keys.Length == 1 ? Named(keys[0]) : Language.Say("{0} or {1}", Named(keys[0]), Named(keys[1]));
+        var b = Need(action); var keys = For(action, b); if ((UsingPad || keys.Length == 0) && b.pads.Length > 0) return Spaced(b.pads[0].ToString()); // the third player has no keys, with or without a gamepad so far
+        return keys.Length == 0 ? "" : keys.Length == 1 ? Named(keys[0]) : Language.Say("{0} or {1}", Named(keys[0]), Named(keys[1]));
         static string Named(Key k) => k switch { >= Key.D1 and <= Key.D0 => k.ToString()[1..], Key.Mouse1 => Language.Say("Left mouse"), Key.Mouse2 => Language.Say("Right mouse"), Key.Mouse3 => Language.Say("Middle mouse"), _ => Spaced(k.ToString()) };
     }
     static string Spaced(string name) => string.Concat(name.Select((c, i) => i > 0 && char.IsUpper(c) && !char.IsUpper(name[i - 1]) ? " " + char.ToLowerInvariant(c) : c.ToString()));

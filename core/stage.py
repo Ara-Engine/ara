@@ -76,7 +76,22 @@ struct VertexSurface
 
 def ray_surface(text):
     """The same surfaces seen by reflections, bounced light and screen-space effects."""
-    text = replace(text, "struct SheenSurface\n", '#include "araSurface.hlsli"\n\nstruct SheenSurface\n', "surfaceHF")
+    text = replace(text, "struct SheenSurface\n", '#include "araSurface.hlsli"\n#ifdef ARA_MATTER // the picture itself, see araMatterCS.hlsl\n#define ARA_KIND 0\n#else\n#define ARA_KIND 1\n#endif\n\nstruct SheenSurface\n', "surfaceHF")
+    text = replace(text, "\t\tclearcoat.N = normalize(clearcoat.N);\n", "\t\tclearcoat.N = normalize(clearcoat.N + ara_beads);\n", "surfaceHF")
+    # Pixels that are worked out together may lie under different decals
+    text = replace(text, "while (WaveActiveAnyTrue(bucket_bits != 0 && decalAccumulation.a < 1 && decalBumpAccumulation.a < 1 && decalSurfaceAccumulationAlpha < 1))", "while (bucket_bits != 0 && decalAccumulation.a < 1 && decalBumpAccumulation.a < 1 && decalSurfaceAccumulationAlpha < 1)", "surfaceHF")
+    for name in ("Displacementmap", "Texture", "Normal", "Surfacemap"): text = replace(text, f"[descriptor_index(decal{name})]", f"[NonUniformResourceIndex(descriptor_index(decal{name}))]", "surfaceHF")
+    # The picture itself knows the part of the model already, see araMatterCS.hlsl
+    text = replace(text, "		uint geometryIndex = inst.geometryOffset + prim.subsetIndex;\n", "#ifdef ARA_MATTER\n		const uint geometryIndex = ara_model;\n#else\n		uint geometryIndex = inst.geometryOffset + prim.subsetIndex;\n#endif\n", "surfaceHF")
+    # How much the smooth normal turns up to the pixel beside and below, on the pixel's own triangle: a hard edge in between is not a curve
+    text = replace(text, "			N = attribute_at_bary(n0, n1, n2, bary);\n", """			N = attribute_at_bary(n0, n1, n2, bary);
+#ifdef ARA_MATTER
+			ara_turn_x = AraUnit(attribute_at_bary(n0, n1, n2, bary_quad_x)) - AraUnit(N);
+			ara_turn_y = AraUnit(attribute_at_bary(n0, n1, n2, bary_quad_y)) - AraUnit(N);
+			[flatten] if (is_backface) { ara_turn_x = -ara_turn_x; ara_turn_y = -ara_turn_y; }
+#endif
+""", "surfaceHF")
+    text = replace(text, "		const uint3 tri = prim.tri();\n", "#ifdef ARA_MATTER\n		const uint3 tri = AraCorners(prim.primitiveIndex, geometry);\n#else\n		const uint3 tri = prim.tri();\n#endif\n", "surfaceHF")
     for a, b, c, late in (("P0", "P1", "P2", 0), ("pre0", "pre1", "pre2", 1)):
         end = f"\t\t\t{c} += sample_wind{'_prev' if late else ''}({c}, data2.w);\n\t\t}}\n"
         moved = "".join(f"\t\tAraMovePoint(material, {n}, data{i}.w, {late});\n" for i, n in enumerate((a, b, c)))
@@ -95,7 +110,7 @@ def ray_surface(text):
 			float3 ara_py = cross(facenormal, ara_px);
 			float2 ara_ux = float2(ara_size, 0), ara_uy = float2(0, ara_size);
 #endif
-			AraApply(material, inst.transformRaw.GetMatrix(), inst.uid, P, V, length(P - GetCamera().position), facenormal, uvsets.xy, ara_px, ara_py, ara_ux, ara_uy, simple_lighting ? 2 : 1,
+			AraApply(material, inst.transformRaw.GetMatrix(), inst.uid, P, V, length(P - GetCamera().position), facenormal, uvsets.xy, ara_px, ara_py, ara_ux, ara_uy, simple_lighting ? 2 : ARA_KIND,
 				baseColor, surfaceMap, N, emissiveColor);
 		}
 
@@ -152,6 +167,7 @@ def emission_once(text):
 def probe_shells(text):
     """Three grids of probes around the camera in place of one over the whole world, see araProbes.hlsli."""
     text = replace(text, "DDGI_MAX_RAYCOUNT = 512;", "DDGI_MAX_RAYCOUNT = 128;", "ddgi")  # see also probe_shells in renderer.py
+    text = replace(text, "	float blendSpeed;\n", "	float blendSpeed;\n	uint newTurns; // see probes_in_turn in renderer.py\n", "ddgi")
     # The long average moves by about a hundredth at a time. Small floats of six bits would round that away, and light would stay for seconds after its lamp is off.
     a, b = text.index("		data.x = Pack_R11G11B10_FLOAT(varianceData.mean);"), text.index("		return varianceData;")
     text = text[:a]+"""		data.xy = pack_half4(half4(varianceData.mean, varianceData.variance.x));
@@ -203,11 +219,12 @@ def probe_rays(text):
 
 
 def probe_pace(text):
-    """Half of the probes in the innermost grid and an eighth of the others have their turn in a frame, see ara_turns. One that is new or looks for its place gets all the rays there are, at once."""
+    """Half of the probes in the innermost grid and an eighth of the others have their turn in a frame, see ara_turns. One that is new or looks for its place gets all the rays there are, and waits for its turn only on a slow card, see probes_in_turn in renderer.py."""
     text = replace(text, "	const float3 probePos = ddgi_probe_position(probeCoord);\n", """	const float3 probePos = ddgi_probe_position(probeCoord);
 	StructuredBuffer<DDGIProbe> probe_buffer = bindless_structured_ddgi_probes[descriptor_index(GetScene().ddgi.probe_buffer)];
 	const uint age = push.frameIndex == 0 ? 0 : ara_age(probe_buffer[probeIndex], probeCoord);
-	if (age >= 32 && ((probeIndex + push.frameIndex) & (ara_turns(push.rayCount) - 1)))
+	const uint turns = age >= 32 ? ara_turns(push.rayCount) : age >= 2 ? push.newTurns : 1;
+	if ((probeIndex + push.frameIndex) & (turns - 1))
 	{
 		if (groupIndex == 0)
 			raycountBuffer[probeIndex] = 0;
@@ -430,7 +447,17 @@ def soft_lamps(text):
     for name, size in (("light_spot", "light.GetRadius() * 2"), ("light_rect", "float2(light_length, light_height)")):
         i = text.index(f"inline void {name}("); j = text.index(ask, i)
         text = text[:j]+f"AraSoftShadow(light, surface, {size}, ara_map, shadow_pos.xyz, shadow_uv, shadow_pos.w)"+text[j+len(ask):]
+    # What a shadow leaves of the light may have a colour, see araLight.hlsli
+    text = replace(text, "in half shadow_mask = 1)", "in half3 shadow_mask = 1)", "lightingHF", 4)
+    text = replace(text, "	if (shadow_mask <= 0.001)\n", "	if (all(shadow_mask <= 0.001))\n", "lightingHF", 4)
     return replace(text, "inline void light_point(", '#include "araSoft.hlsli"\ninline void light_point(', "lightingHF")
+
+
+def shared_lamps(text):
+    """The light of the picture itself has a loop over the lamps of its own, see araLight.hlsli."""
+    text = replace(text, "inline void TiledLighting(", '#ifdef ARA_TOGETHER\n#include "araLight.hlsli"\n#endif\ninline void TiledLighting(', "shadingHF")
+    text = replace(text, "	[branch]\n	if (!directional_lights().empty())\n", "#ifdef ARA_TOGETHER\n	AraLamps(surface, lighting, flatTileIndex, camera);\n#else\n	[branch]\n	if (!directional_lights().empty())\n", "shadingHF")
+    return replace(text, "	// Capsule shadows and capsule reflection blockers:\n", "#endif // ARA_TOGETHER\n	// Capsule shadows and capsule reflection blockers:\n", "shadingHF")
 
 
 def panel_power(text):
@@ -972,7 +999,7 @@ patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_fi
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
            "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: shown("tonemap")(film(dithering(t))), "volumetricCloud_reprojectCS.hlsl": clouds,
-           "fogHF.hlsli": lambda t: shown("fogHF")(open_fog(fog(t))), "lightingHF.hlsli": lambda t: shown("lightingHF")(soft_lamps(open_sky(lamp_size(mirrored_once(panel_power(far_lights(glow_in_gas(sky_light(panel_shadow(sun_shadow(t))))))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: open_bounce(figure_shade(t)), "globals.hlsli": lambda t: seen_clusters(mirrored(t)), "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: probe_edge(sky_detail(emission_once(t)))}
+           "fogHF.hlsli": lambda t: shown("fogHF")(open_fog(fog(t))), "lightingHF.hlsli": lambda t: shown("lightingHF")(soft_lamps(open_sky(lamp_size(mirrored_once(panel_power(far_lights(glow_in_gas(sky_light(panel_shadow(sun_shadow(t))))))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: shared_lamps(open_bounce(figure_shade(t))), "globals.hlsli": lambda t: seen_clusters(mirrored(t)), "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: probe_edge(sky_detail(emission_once(t)))}
 for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "rtdiffuseCS", "raytraceCS", "raytraceCS_rtapi",
              "renderlightmapPS", "renderlightmapPS_rtapi"):
     patches[name+".hlsl"] = (lambda first: lambda text: every_surface(first(text) if first else text))(patches.get(name+".hlsl"))

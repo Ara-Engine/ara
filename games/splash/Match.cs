@@ -52,9 +52,12 @@ public sealed class Match : Component
     {
         var there = Robots.ToList(); foreach (var r in there.Where(r => !r.Bot && (Net.Who(r.Node.Get<Shared>()!.Owner) == null || r.Mine && !Playing)).ToArray()) { r.Node.Destroy(); there.Remove(r); }
         foreach (var p in Net.Peers) if (!p.Me || Playing)
-                for (int k = 1; k <= sitting[p.Number]; ++k) if (there.Count(r => !r.Bot) < Most && !there.Exists(r => !r.Bot && r.Player == k && r.Node.Get<Shared>()!.Owner == p.Number)) Enter(there, k == 1 ? p.Name : $"{p.Name} {k}", k, p.Number);
-        int want = Math.Max(Places, there.Count(r => !r.Bot)); while (there.Count > want && there.FindLast(r => r.Bot) is { } extra) { extra.Node.Destroy(); there.Remove(extra); }
-        while (there.Count < want) Enter(there, names[(Round * 3 + there.Count) % names.Length], 0, 0);
+                for (int k = 1; k <= sitting[p.Number]; ++k) if (there.Count(r => !r.Bot) < Most && !there.Exists(r => !r.Bot && r.Player == k && r.Node.Get<Shared>()!.Owner == p.Number))
+                    {
+                        if (there.Count >= Places && there.FindLast(r => r.Bot) is { } makesRoom) { makesRoom.Node.Destroy(); there.Remove(makesRoom); }
+                        Enter(there, k == 1 ? p.Name : $"{p.Name} {k}", k, p.Number);
+                    }
+        while (there.Count < Places) Enter(there, names[(Round * 3 + there.Count) % names.Length], 0, 0);
     }
     static readonly string[] names = ["Bolt", "Pixel", "Rusty", "Gizmo", "Sprocket", "Dot", "Widget", "Fuse", "Cog", "Nib", "Tock"];
     static void Enter(List<Robot> there, string name, int player, int owner)

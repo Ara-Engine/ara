@@ -1,0 +1,266 @@
+// The picture itself, each pixel once: first what it is made of, then the light on it, see araOnce.hlsli. The renderer's own way shades every triangle in squares of
+// two by two pixels, so grass, leaves and dense models pay up to four times for each pixel, and works out the same materials twice more for reflections and movement.
+// Every surface function has a shader of its own here, which is asked for when a material with it comes into the scene. Until it is ready the plain look stands in.
+// A few kinds of material still go the old way on top of this: mirrors, brushed metal, cloth, water, drawings and what blends into the ground.
+#include "once.hpp"
+#include "shaders/ShaderInterop_Renderer.h"
+#include <algorithm>
+using namespace wi::graphics;
+using wi::scene::MaterialComponent;
+
+namespace wi::renderer {bool LoadSurfaceMatter(int id,bool coat,Shader& shader);GPUBuffer& SeenClustersBuffer();int SurfaceFunctionCount();}
+
+namespace ara {
+constexpr uint32_t keys=1024,most_lists=256,at_light=most_lists*12,counts_size=at_light+24+most_lists*8;   // as in araOnce.hlsli
+struct Push {uint32_t tiles,list,lists,material;float front;};
+
+static Shader sort_pixels,starts,spread,plain_matter[2],shade[2];
+struct Matter {std::shared_ptr<Shader> shader;std::atomic<int> state{0};};  // 0 wanted, 1 on its way, 2 ready, 3 does not compile
+static std::unique_ptr<Matter> matters[keys];
+static wi::jobsystem::context built_in,own;
+static std::mutex swap_lock;
+
+void init_once() {
+    auto load=[](Shader& shader,const char* file,wi::vector<std::string> defines={}) {
+        wi::jobsystem::Execute(built_in,[&shader,file,defines](wi::jobsystem::JobArgs) {wi::renderer::LoadShader(ShaderStage::CS,shader,file,ShaderModel::SM_6_0,defines);});
+    };
+    load(sort_pixels,"araSortCS.cso");load(starts,"araSpreadCS.cso",{"STARTS"});load(spread,"araSpreadCS.cso");
+    load(plain_matter[0],"araMatterCS.cso");load(plain_matter[1],"araMatterCS.cso",{"CLEARCOAT"});
+    load(shade[0],"araShadeCS.cso");load(shade[1],"araShadeCS.cso",{"CLEARCOAT"});
+    own.priority=wi::jobsystem::Priority::Low;
+}
+bool once_pending() {return wi::jobsystem::IsBusy(built_in) || wi::jobsystem::IsBusy(own);}
+void end_once() {wi::jobsystem::Wait(built_in);wi::jobsystem::Wait(own);for (auto& m:matters) m.reset();}
+
+static uint32_t key_of(const MaterialComponent& m) {return std::min(m.userdata.x*2+(m.shaderType==MaterialComponent::SHADERTYPE_PBR_CLEARCOAT?1:0),keys-1);}
+bool lit_once(const MaterialComponent& m) {
+    return (m.shaderType==MaterialComponent::SHADERTYPE_PBR || m.shaderType==MaterialComponent::SHADERTYPE_PBR_CLEARCOAT || m.shaderType==MaterialComponent::SHADERTYPE_UNLIT)
+        && !m.IsCoplanarBlending() && m.customShaderID<0;
+}
+
+static void ask(uint32_t key) {
+    auto& m=matters[key];
+    if (!m) m=std::make_unique<Matter>();
+    if (m->state!=0) return;
+    m->state=1;
+    wi::jobsystem::Execute(own,[key](wi::jobsystem::JobArgs) {
+        auto shader=std::make_shared<Shader>();
+        const bool good=wi::renderer::LoadSurfaceMatter(int(key/2),key&1,*shader);
+        std::scoped_lock hold(swap_lock);
+        if (good) matters[key]->shader=shader;   // a function that no longer compiles keeps its last look
+        matters[key]->state=good || matters[key]->shader ? 2 : 3;
+    });
+}
+// The function changed on the disk
+void once_again(int surface) {
+    for (uint32_t key:{uint32_t(surface)*2,uint32_t(surface)*2+1}) if (key<keys && matters[key] && matters[key]->state>1) {matters[key]->state=0;ask(key);}
+}
+
+// Which materials the scene has, and the list that the pixels of each go into. Every material has a list of its own, so that the card fetches it once for many pixels and not
+// for each. With more materials than lists, some with the same function share one, which is then gone through for each of them.
+void Once::look(const wi::scene::Scene& around) {
+    constexpr uint32_t coated=1<<8,later=1<<9;   // as in araOnce.hlsli
+    struct Use {uint32_t key,material;};
+    static thread_local std::vector<Use> uses;
+    uses.clear();
+    list_of.assign(std::max<size_t>(around.materials.GetCount(),1),0);
+    coats=false;
+    for (size_t i=0;i<around.materials.GetCount();++i) {
+        auto& m=around.materials[i];
+        if (!(m.GetFilterMask()&wi::enums::FILTER_OPAQUE)) continue;
+        const uint32_t key=key_of(m);
+        coats|=key&1;
+        list_of[i]=(key&1?coated:0)|(lit_once(m)?0:later);
+        uses.push_back({key,uint32_t(i)});
+    }
+    std::sort(uses.begin(),uses.end(),[](const Use& a,const Use& b) {return a.key!=b.key?a.key<b.key:a.material<b.material;});
+    steps.clear();
+    lists=1;
+    constexpr size_t room=most_lists-1;
+    for (size_t first=0,end;first<uses.size();first=end) {
+        const uint32_t key=uses[first].key;
+        for (end=first;end<uses.size() && uses[end].key==key;) ++end;
+        Step step{&plain_matter[key&1],nullptr};
+        if (key>1 && int(key/2)<=wi::renderer::SurfaceFunctionCount()) {
+            ask(key);
+            std::scoped_lock hold(swap_lock);
+            if (matters[key]->shader) step={matters[key]->shader.get(),matters[key]->shader};
+        }
+        const size_t many=end-first,own=uses.size()<=room?many:std::max<size_t>(many*room/uses.size(),1);
+        for (size_t j=0;j<many;++j) {
+            step.material=uses[first+j].material;
+            step.list=uint32_t(std::min(lists+j*own/many,room));
+            list_of[step.material]|=step.list;
+            steps.push_back(step);
+        }
+        lists=uint32_t(std::min(lists+own,room));
+    }
+    ++lists;
+}
+
+void Once::make(const Texture& like) {
+    auto* gpu=GetDevice();
+    TextureDesc desc;
+    desc.width=like.desc.width;desc.height=like.desc.height;
+    desc.bind_flags=BindFlag::SHADER_RESOURCE|BindFlag::UNORDERED_ACCESS;
+    desc.layout=ResourceState::SHADER_RESOURCE_COMPUTE;
+    const bool resized=colour.desc.width!=desc.width || colour.desc.height!=desc.height;
+    if (resized) {
+        desc.format=Format::R8G8B8A8_UNORM;
+        gpu->CreateTexture(&desc,nullptr,&colour);gpu->SetName(&colour,"ara_once.colour");
+        gpu->CreateTexture(&desc,nullptr,&shine);gpu->SetName(&shine,"ara_once.shine");
+        desc.format=Format::R8_UINT;
+        gpu->CreateTexture(&desc,nullptr,&chosen);gpu->SetName(&chosen,"ara_once.chosen");
+        under={};
+        tiles={(desc.width+7)/8,(desc.height+7)/8};
+        GPUBufferDesc b;
+        b.usage=Usage::DEFAULT;b.bind_flags=BindFlag::SHADER_RESOURCE|BindFlag::UNORDERED_ACCESS;b.misc_flags=ResourceMiscFlag::BUFFER_STRUCTURED;b.stride=sizeof(uint32_t);
+        b.size=uint64_t(tiles.x*tiles.y)*64*b.stride;   // four materials in every four pixels, at worst
+        gpu->CreateBuffer(&b,nullptr,&groups);gpu->SetName(&groups,"ara_once.groups");
+        b.size=uint64_t(tiles.x*tiles.y)*2*b.stride;
+        gpu->CreateBuffer(&b,nullptr,&squares);gpu->SetName(&squares,"ara_once.squares");
+    }
+    if (coats && !under.IsValid()) {
+        desc.format=Format::R16G16B16A16_UNORM;
+        gpu->CreateTexture(&desc,nullptr,&under);gpu->SetName(&under,"ara_once.under");
+    }
+    if (table.desc.size<list_of.size()*sizeof(uint32_t)) {
+        GPUBufferDesc b;
+        b.usage=Usage::DEFAULT;b.bind_flags=BindFlag::SHADER_RESOURCE;b.misc_flags=ResourceMiscFlag::BUFFER_STRUCTURED;b.stride=sizeof(uint32_t);
+        b.size=(list_of.size()*3/2+64)*b.stride;
+        gpu->CreateBuffer(&b,nullptr,&table);gpu->SetName(&table,"ara_once.table");
+    }
+    if (!counts.IsValid()) {
+        GPUBufferDesc b;
+        b.usage=Usage::DEFAULT;
+        b.bind_flags=BindFlag::SHADER_RESOURCE|BindFlag::UNORDERED_ACCESS;b.misc_flags=ResourceMiscFlag::BUFFER_RAW|ResourceMiscFlag::INDIRECT_ARGS;b.stride=0;b.size=counts_size;
+        gpu->CreateBuffer(&b,nullptr,&counts);gpu->SetName(&counts,"ara_once.counts");
+    }
+}
+
+// Before the steps, which are written down on several threads
+void Once::prepare(const wi::scene::Scene& around,const Texture& light) {
+    look(around);
+    make(light);
+}
+
+// After everything has been drawn into the depth, in the same list of commands
+void Once::sort(const Frame& f,float front,CommandList cmd) {
+    auto* gpu=GetDevice();
+    gpu->EventBegin("Sort by material",cmd);
+    auto range=wi::profiler::BeginRangeGPU("Sort by material",cmd);
+    wi::renderer::BindCommonResources(cmd);
+    static const auto none=[] {std::array<uint32_t,counts_size/4> all{};for (uint32_t i=0;i<most_lists+2;++i) all[i*3+1]=all[i*3+2]=1;return all;}();
+    gpu->UpdateBuffer(&counts,none.data(),cmd,counts_size);
+    gpu->UpdateBuffer(&table,list_of.data(),cmd,list_of.size()*sizeof(uint32_t));
+    auto& seen=wi::renderer::SeenClustersBuffer();
+    GPUBarrier before[]={
+        GPUBarrier::Buffer(&counts,ResourceState::COPY_DST,ResourceState::UNORDERED_ACCESS),
+        GPUBarrier::Buffer(&table,ResourceState::COPY_DST,ResourceState::SHADER_RESOURCE_COMPUTE),
+        GPUBarrier::Buffer(&squares,ResourceState::SHADER_RESOURCE_COMPUTE,ResourceState::UNORDERED_ACCESS),
+        GPUBarrier::Image(f.drawn,f.drawn->desc.layout,ResourceState::SHADER_RESOURCE_COMPUTE),
+        GPUBarrier::Image(f.depth,f.depth->desc.layout,ResourceState::UNORDERED_ACCESS),
+        GPUBarrier::Image(f.velocity,ResourceState::UNDEFINED,ResourceState::UNORDERED_ACCESS),
+        GPUBarrier::Image(f.light,ResourceState::UNDEFINED,ResourceState::UNORDERED_ACCESS),
+        GPUBarrier::Image(f.normal,ResourceState::UNDEFINED,ResourceState::UNORDERED_ACCESS),
+        GPUBarrier::Image(&chosen,ResourceState::UNDEFINED,ResourceState::UNORDERED_ACCESS),
+        GPUBarrier::Buffer(&groups,ResourceState::SHADER_RESOURCE_COMPUTE,ResourceState::UNORDERED_ACCESS),
+    };
+    gpu->Barrier(before,arraysize(before),cmd);
+    if (seen.IsValid()) gpu->Barrier(GPUBarrier::Buffer(&seen,ResourceState::SHADER_RESOURCE_COMPUTE,ResourceState::UNORDERED_ACCESS),cmd);
+    gpu->BindComputeShader(&sort_pixels,cmd);
+    gpu->BindResource(f.drawn,0,cmd);
+    gpu->BindResource(&table,1,cmd);
+    gpu->BindUAV(&counts,0,cmd);
+    gpu->BindUAV(&squares,1,cmd);
+    gpu->BindUAV(f.velocity,2,cmd);
+    for (int i=0;i<5;++i) gpu->BindUAV(f.depth,3+i,cmd,i);
+    GPUResource nothing;
+    gpu->BindUAV(seen.IsValid()?&seen:&nothing,8,cmd);
+    gpu->BindUAV(f.light,9,cmd);
+    gpu->BindUAV(f.normal,10,cmd);
+    gpu->BindUAV(&chosen,11,cmd);
+    const Push push{tiles.x*tiles.y,0,lists,0,front};
+    gpu->PushConstants(&push,sizeof push,cmd);
+    gpu->Dispatch(tiles.x,tiles.y,1,cmd);
+
+    gpu->Barrier(GPUBarrier::Memory(&counts),cmd);
+    gpu->Barrier(GPUBarrier::Image(&chosen,ResourceState::UNORDERED_ACCESS,chosen.desc.layout),cmd);
+    gpu->BindComputeShader(&starts,cmd);
+    gpu->PushConstants(&push,sizeof push,cmd);
+    gpu->Dispatch(1,1,1,cmd);
+    gpu->Barrier(GPUBarrier::Memory(&counts),cmd);
+    gpu->BindComputeShader(&spread,cmd);
+    gpu->BindResource(&chosen,0,cmd);
+    gpu->BindUAV(&groups,1,cmd);
+    gpu->PushConstants(&push,sizeof push,cmd);
+    gpu->Dispatch(tiles.x,tiles.y,1,cmd);
+    GPUBarrier after[]={
+        GPUBarrier::Buffer(&counts,ResourceState::UNORDERED_ACCESS,ResourceState::INDIRECT_ARGUMENT|ResourceState::SHADER_RESOURCE_COMPUTE),
+        GPUBarrier::Buffer(&groups,ResourceState::UNORDERED_ACCESS,ResourceState::SHADER_RESOURCE_COMPUTE),
+        GPUBarrier::Buffer(&squares,ResourceState::UNORDERED_ACCESS,ResourceState::SHADER_RESOURCE_COMPUTE),
+        GPUBarrier::Image(f.drawn,ResourceState::SHADER_RESOURCE_COMPUTE,f.drawn->desc.layout),
+        GPUBarrier::Image(f.depth,ResourceState::UNORDERED_ACCESS,f.depth->desc.layout),
+    };
+    gpu->Barrier(after,arraysize(after),cmd);
+    if (seen.IsValid()) gpu->Barrier(GPUBarrier::Buffer(&seen,ResourceState::UNORDERED_ACCESS,ResourceState::SHADER_RESOURCE_COMPUTE),cmd);
+    wi::profiler::EndRange(range);
+    gpu->EventEnd(cmd);
+}
+
+// When it is known which decals lie where
+void Once::matter(const Frame& f,CommandList cmd) {
+    auto* gpu=GetDevice();
+    gpu->EventBegin("Materials",cmd);
+    auto range=wi::profiler::BeginRangeGPU("Materials",cmd);
+    wi::renderer::BindCommonResources(cmd);
+    gpu->Barrier(GPUBarrier::Image(&colour,colour.desc.layout,ResourceState::UNORDERED_ACCESS),cmd);
+    gpu->Barrier(GPUBarrier::Image(&shine,shine.desc.layout,ResourceState::UNORDERED_ACCESS),cmd);
+    if (coats) gpu->Barrier(GPUBarrier::Image(&under,under.desc.layout,ResourceState::UNORDERED_ACCESS),cmd);
+    gpu->BindResource(&groups,0,cmd);
+    gpu->BindResource(&chosen,1,cmd);
+    gpu->BindResource(&counts,2,cmd);
+    gpu->BindUAV(f.normal,0,cmd);
+    gpu->BindUAV(&colour,1,cmd);
+    gpu->BindUAV(&shine,2,cmd);
+    gpu->BindUAV(f.light,3,cmd);
+    gpu->BindUAV(f.velocity,4,cmd);
+    if (coats) gpu->BindUAV(&under,5,cmd);
+    for (uint32_t i=0;i<steps.size();++i) {
+        if (i==0 || steps[i].shader!=steps[i-1].shader) gpu->BindComputeShader(steps[i].shader,cmd);
+        const Push push{tiles.x*tiles.y,steps[i].list,0,steps[i].material,0};
+        gpu->PushConstants(&push,sizeof push,cmd);
+        gpu->DispatchIndirect(&counts,push.list*sizeof(IndirectDispatchArgs),cmd);
+    }
+    gpu->Barrier(GPUBarrier::Image(&colour,ResourceState::UNORDERED_ACCESS,colour.desc.layout),cmd);
+    gpu->Barrier(GPUBarrier::Image(&shine,ResourceState::UNORDERED_ACCESS,shine.desc.layout),cmd);
+    if (coats) gpu->Barrier(GPUBarrier::Image(&under,ResourceState::UNORDERED_ACCESS,under.desc.layout),cmd);
+    gpu->Barrier(GPUBarrier::Image(f.normal,ResourceState::UNORDERED_ACCESS,f.normal->desc.layout),cmd);
+    gpu->Barrier(GPUBarrier::Image(f.velocity,ResourceState::UNORDERED_ACCESS,f.velocity->desc.layout),cmd);
+    gpu->Barrier(GPUBarrier::Memory(f.light),cmd);
+    wi::profiler::EndRange(range);
+    gpu->EventEnd(cmd);
+}
+
+void Once::light(const Frame& f,CommandList cmd) {
+    auto* gpu=GetDevice();
+    gpu->EventBegin("Light",cmd);
+    auto range=wi::profiler::BeginRangeGPU("Light",cmd);
+    wi::renderer::BindCommonResources(cmd);
+    gpu->BindResource(&squares,0,cmd);
+    gpu->BindResource(f.normal,1,cmd);
+    gpu->BindResource(&colour,2,cmd);
+    gpu->BindResource(&shine,3,cmd);
+    if (coats) gpu->BindResource(&under,4,cmd);
+    gpu->BindUAV(f.light,0,cmd);
+    for (uint32_t i=0;i<(coats?2u:1u);++i) {
+        gpu->BindComputeShader(&shade[i],cmd);
+        const Push push{tiles.x*tiles.y,i,0,0,0};
+        gpu->PushConstants(&push,sizeof push,cmd);
+        gpu->DispatchIndirect(&counts,at_light+i*sizeof(IndirectDispatchArgs),cmd);
+    }
+    gpu->Barrier(GPUBarrier::Image(f.light,ResourceState::UNORDERED_ACCESS,f.light->desc.layout),cmd);
+    wi::profiler::EndRange(range);
+    gpu->EventEnd(cmd);
+}
+}

@@ -1,7 +1,9 @@
 // Runs the Keep function of one surface for every direction and stores it as an unfolded octahedron, which Kept(way) reads
-#include "araSurface.hlsli"
-struct AraKeep { uint block, size; int buffer; };
+#include "globals.hlsli"
+struct AraKeep { uint block, size; int buffer, grid; };
 PUSHCONSTANT(push, AraKeep);
+#define ARA_GRID bindless_textures[descriptor_index(push.grid)] // this runs before the frame has its numbers
+#include "araSurface.hlsli"
 RWTexture2D<float4> output : register(u0);
 
 [numthreads(8, 8, 1)]
