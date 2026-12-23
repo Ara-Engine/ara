@@ -53,7 +53,7 @@ public sealed unsafe class Feet : Component
     {
         if (of != model) Learn(model); if (legs == 0) return;
         var root = view.Root; float dt = Time.Delta, size = MathF.Max(.01f, new Vector3(Node.Matrix.M21, Node.Matrix.M22, Node.Matrix.M23).Length());
-        bool near = Vector3.DistanceSquared(Camera.Eye.at, Node.Position) < Distance * Distance * MathF.Max(1, size * size);
+        bool near = Camera.Away(Node.Position) < Distance * Distance * MathF.Max(1, size * size);
         bool stands = Enabled && !Off && figure.Grounded && near && Get<Ragdoll>()?.Limp != true; if (!stands && (on <= .01f || !near)) { Release(root); return; }
         if (dt <= 0 && active) return;
         var here = Node.Position; var body = Node.Above<Character>(); float reach = leg * size;

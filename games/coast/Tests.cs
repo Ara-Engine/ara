@@ -12,14 +12,15 @@ public static class Tests
         }
         Check.That(bad == 0, $"{bad} places are covered, up to {worst:0.00} m deep");
     }
-    [Test] static void EveryoneFinishesALapInTheDry() => Lap(0);
+    [Test] static void TwoAtOneScreenFinishALapInTheDry() => Lap(0, 2);
     [Test] static void EveryoneFinishesALapInTheRain() => Lap(2);
     [Test] static void EveryoneFinishesALapInAStorm() => Lap(3);
-    static void Lap(int weather)
+    static void Lap(int weather, int people = 1)
     {
-        var track = World.Spawn<Track>().Ready(); var race = World.Spawn<Race>(default, r => { r.Track = track; r.Demo = true; r.Settings = new() { Weather = weather }; }); App.Simulate(.1f);
+        var track = World.Spawn<Track>().Ready(); var race = World.Spawn<Race>(default, r => { r.Track = track; r.Demo = true; r.Settings = new() { Weather = weather, People = people, Laps = people > 1 ? 1 : 3 }; }); App.Simulate(.1f);
         var off = new Dictionary<Racer, float>(); const float step = .25f;
         for (float t = 0; t < 150; t += step) { App.Simulate(step); foreach (var r in race.Racers) if (r.Car.Vehicle.Wheels.Count(w => w.Grounded && w.Ground.Rolling > .03f) >= 2) off[r] = off.GetValueOrDefault(r) + step; }
+        Check.That(race.Players.Count == people && (people == 1 || race.Phase == Phase.Finished && race.Players.TrueForAll(p => p.Finished > 0)), "The race ends when all of its people are through");
         foreach (var r in race.Racers) Log.Info($"{r.Place} {r.Name,-10} best lap {Race.Clocked(r.Best)}, {off.GetValueOrDefault(r):0.0} s beside the road");
         foreach (var r in race.Racers) { Check.That(r.Best is > 90 and < 145, $"{r.Name} needed {r.Best:0} s for a lap"); Check.That(off.GetValueOrDefault(r) < 10, $"{r.Name} spent {off.GetValueOrDefault(r):0} s beside the road"); }
     }

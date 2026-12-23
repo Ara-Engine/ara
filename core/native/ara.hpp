@@ -64,6 +64,7 @@ extern SurfaceGlobals globals;
 void init_materials();
 int surface_blocks();       // the buffer with the globals and every material, for shaders
 void upload_materials(gpu::CommandList cmd);
+void upload_globals(gpu::CommandList cmd);
 void copy_material(Entity from,wi::scene::MaterialComponent& to);
 void keep_again(int surface); // its Keep function changed
 

@@ -105,7 +105,7 @@ public sealed unsafe class Face : Component
     public override void LateFrame()
     {
         if (Get<ModelView>() is not { Root: not 0, Model: { } model } view) return; float dt = Time.Delta; if (dt <= 0) return;
-        if (Vector3.DistanceSquared(Camera.Eye.at, Node.Position) > Distance * Distance || Get<Ragdoll>()?.Limp == true) { if (on) Rest(view, model); return; }
+        if (Camera.Away(Node.Position) > Distance * Distance || Get<Ragdoll>()?.Limp == true) { if (on) Rest(view, model); return; }
         on = true; mouth = Maths.Damp(mouth, Mouth(), 22, dt); var (s1, b1, w1) = Mood.ToLowerInvariant() switch { "happy" or "glad" or "amused" => (.9f, .15f, 0f), "sad" or "tired" => (-.7f, .05f, -.2f), "angry" or "stern" => (-.35f, -.85f, -.08f), "afraid" or "worried" => (-.5f, .65f, .5f), "surprised" => (.05f, 1f, .8f), _ => (.06f, 0f, 0f) };
         wide = Maths.Damp(wide, w1, 6, dt); smile = Maths.Damp(smile, Math.Clamp(Smile + s1, -1, 1), 6, dt); brows = Maths.Damp(brows, Math.Clamp(Brows + b1, -1, 1) + (Talking || Lips is { X: > .02f } ? MathF.Max(0, Noise.At(new Vector3((float)Time.Now * 1.3f, 3, 0))) * .5f : 0), 7, dt);
         // A blink closes in a twentieth of a second and opens in a tenth. Some come in pairs

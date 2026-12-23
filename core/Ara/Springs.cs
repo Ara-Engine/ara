@@ -67,7 +67,7 @@ public sealed unsafe class Springs : Component
     {
         view ??= Get<ModelView>(); if (view is not { Root: not 0, Model: { } model }) return;
         if (of != model || root != view.Root) { Rest(); of = model; root = view.Root; }
-        float size = MathF.Max(1, model.Bounds.Size.Y), far = Vector3.Distance(Camera.Eye.at, Node.Position) / size * 1.8f; bool near = far < Distance * (on ? 1.1f : 1); // no switching to and fro at the edge
+        float size = MathF.Max(1, model.Bounds.Size.Y), far = MathF.Sqrt(Camera.Away(Node.Position)) / size * 1.8f; bool near = far < Distance * (on ? 1.1f : 1); // no switching to and fro at the edge
         if (!near) { Rest(); return; }
         if (!on) { Hang(model); on = true; }
         var w = World.Weather; gust = w.Wind == default || Wind <= 0 ? 0 : Wind * (1 + w.Gusts * .6f * Noise.At(new Vector3((float)Time.Now * .9f, Node.Position.X * .1f, Node.Position.Z * .1f)));

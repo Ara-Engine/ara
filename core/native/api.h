@@ -211,7 +211,7 @@ struct AraObject {
     float draw_distance;    // 0 = unlimited
     float lod_bias;
     float fade;             // 0 solid, 1 invisible, dithered
-    uint32_t flags;         // 1 hidden, 2 no shadow, 4 foreground (weapons), 8 hidden from reflections, 32 only shadows, 64 part of the sky
+    uint32_t flags;         // 1 hidden, 2 no shadow, 4 foreground (weapons), 8 hidden from reflections, 32 only shadows, 64 part of the sky, bits 8 and 9 the seat that 4 and 32 are about
     int stencil;
 };
 ARA uint64_t ara_object_create(uint64_t mesh);
@@ -297,6 +297,9 @@ struct AraCamera {
     int cut;                // forget the previous frame after a teleport
 };
 ARA void ara_camera(const AraCamera* value);
+// Several people at one window. Every one of them has a part of it: x, y, width and height as shares of the whole. Count 1 is one picture.
+ARA void ara_seats(int count,const vec4* parts);
+ARA void ara_seat(int index);   // whose view ara_camera, ara_project and ara_unproject mean from here on, 0 the first
 // A second camera that draws into an image: mirrors, monitors, maps, portals.
 struct AraEye {
     uint32_t canvas;        // from ara_texture_canvas with hdr, 0 pauses it
@@ -563,7 +566,7 @@ ARA float ara_voice_wall(uint32_t id);          // 0 in the open, 1 behind somet
 ARA void ara_bus(int bus,float gain,float lowpass);
 ARA void ara_bus_effects(int bus,const AraEffects* effects);
 ARA void ara_duck(int bus,int under,float by,float above); // turn one group down by this many dB while another is louder than that
-ARA void ara_listener(vec3 position,quat rotation,vec3 velocity);
+ARA void ara_listener(int index,int count,vec3 position,quat rotation,vec3 velocity); // of several listeners the nearest hears a sound
 ARA void ara_walls(uint32_t mask);              // look for what stands between the ear and the voices, once per frame
 ARA void ara_reverb(float seconds,float size,float damping,float wet);
 ARA void ara_audio_comfort(int mode);           // 0 as it is, 1 never loud for long, 2 for the night

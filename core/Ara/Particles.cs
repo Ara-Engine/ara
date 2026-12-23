@@ -106,10 +106,10 @@ public sealed unsafe class Trail : Component
 /// <summary>Falling snow around the camera, driven by the weather.</summary>
 static class Snowfall
 {
-    static Particles? flakes;
-    public static void Update()
+    static readonly Particles?[] all = new Particles?[Seats.Most];
+    public static void Update() { for (int i = 0; i < Seats.Most; ++i) Update(ref all[i], i < Camera.Eyes.Count ? World.Weather.Snowfall : 0, i + 1); }
+    static void Update(ref Particles? flakes, float amount, int seat)
     {
-        float amount = World.Weather.Snowfall;
         if (flakes is { Alive: false }) flakes = null;
         if (amount <= 0 || !Camera.Seeing) { if (flakes != null) flakes.Rate = 0; return; }
         if (flakes == null)
@@ -125,6 +125,6 @@ static class Snowfall
         }
         flakes.Rate = amount * 2800;
         flakes.Velocity = World.Weather.Wind * .5f - Vector3.UnitY * 1.6f;
-        flakes.Node.LocalPosition = Camera.Eye.at + Vector3.UnitY * 4 + Vector3.Transform(Vector3.UnitZ, Camera.Eye.turn) * 6;
+        using var turn = Seats.As(Seats.Divided ? seat : 0); flakes.Node.LocalPosition = Camera.Eye.at + Vector3.UnitY * 4 + Vector3.Transform(Vector3.UnitZ, Camera.Eye.turn) * 6;
     }
 }

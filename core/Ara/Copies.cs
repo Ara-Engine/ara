@@ -51,7 +51,7 @@ public static partial class World
                 if (from != null && Known(from) is { } b)
                 {
                     var own = o; o = (JsonObject)b.Json.DeepClone(); if (own["changes"] is JsonObject changes) Merge(o, changes);
-                    foreach (var k in (string[])["name", "scale", "active", "tags"]) if (own[k] is { } v) o[k] = v.DeepClone();
+                    foreach (var k in (string[])["name", "scale", "active", "tags", "seat"]) if (own[k] is { } v) o[k] = v.DeepClone();
                 }
                 if (file["materials"] is JsonObject shared) Merge(o, new() { ["materials"] = shared.DeepClone() });
                 Added(o);

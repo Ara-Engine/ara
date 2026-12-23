@@ -54,7 +54,7 @@ public sealed unsafe class MeshView : Component
         var o = new AraObject
         {
             color = Tint.Linear, emissive = Glow.Linear with { W = 1 }, rim = Flash.Linear with { W = Rim ? 3 : .01f }, draw_distance = DrawDistance, lod_bias = 0, fade = Fade,
-            flags = (running ? 0u : 1u) | (Shadows ? 0 : 2u) | (Foreground ? 4u : 0) | (Sky ? 64u : 0)
+            flags = (running ? 0u : 1u) | (Shadows ? 0 : 2u) | (Foreground ? 4u : 0) | (Sky ? 64u : 0) | (uint)Math.Max(0, Node.Seat - 1) << 8
         };
         Native.ara_object_set(id, &o);
     }
@@ -172,7 +172,7 @@ public sealed unsafe class ModelView : Component
         var o = new AraObject
         {
             color = Tint.Linear, emissive = Glow.Linear with { W = 1 }, rim = Flash.Linear with { W = Rim ? 3 : .01f }, draw_distance = DrawDistance, fade = Fade,
-            flags = (running ? 0u : 1u) | (Shadows ? 0 : 2u) | (Foreground ? 4u : 0) | (OnlyShadow ? 32u : 0)
+            flags = (running ? 0u : 1u) | (Shadows ? 0 : 2u) | (Foreground ? 4u : 0) | (OnlyShadow ? 32u : 0) | (uint)Math.Max(0, Node.Seat - 1) << 8
         };
         foreach (var id in objects) Native.ara_object_set(id, &o);
     }
@@ -232,7 +232,7 @@ public sealed unsafe class Light : Component
         if (++turn < 12 || !Camera.Seeing) return;
         turn = 0; bool any = World.Picture.Shadows != Ara.Shadows.Off; int left = any ? World.Picture.LampShadows : 0;
         // A lamp that has a map already keeps it a little longer, or two of the same strength would take turns
-        foreach (var l in World.All<Light>().Where(l => l.Kind != LightKind.Sun && l.Shadows).OrderByDescending(l => l.Power / MathF.Max(9, Vector3.DistanceSquared(l.Position, Camera.Eye.at)) * (l.casts ? 1.3f : 1)).ToList()) l.Give(l.running && left-- > 0);
+        foreach (var l in World.All<Light>().Where(l => l.Kind != LightKind.Sun && l.Shadows).OrderByDescending(l => l.Power / MathF.Max(9, Camera.Away(l.Position)) * (l.casts ? 1.3f : 1)).ToList()) l.Give(l.running && left-- > 0);
         foreach (var l in World.All<Light>()) if (l.Kind == LightKind.Sun) l.Give(any); else if (!l.Shadows) l.Give(false);
     }
     void Give(bool map) { if (casts != map) { casts = map; Changed(); } }
@@ -334,56 +334,73 @@ public sealed unsafe class Camera : Component
         Native.ara_eye_set(eye, &v);
     }
     public override void Stop() { if (eye != 0) Native.ara_remove(eye); eye = 0; }
-    /// <summary>The camera that shows now.</summary>
-    public static Camera? Main { get; private set; }
+    // With several people at one screen there is one for each of them. The first is for nobody in particular, and that of the first player then.
+    static readonly Camera?[] mains = new Camera?[Seats.Most + 1], lasts = new Camera?[Seats.Most + 1];
+    static readonly (Vector3 at, Quaternion turn)[] eyes = [.. Enumerable.Repeat((default(Vector3), Quaternion.Identity), Seats.Most + 1)];
+    static int Whose => Seats.Divided ? Seats.Now : 0;
+    /// <summary>The camera that shows now. For code of one of several players at one screen, that player's.</summary>
+    public static Camera? Main => mains[Whose];
     float shake;
     bool cut = true;
     /// <summary>Shake with the strength of an event: .2 footstep, .5 shot, 1 explosion.</summary>
-    public static void Shake(float strength) { if (Main is { } c) c.shake = MathF.Min(1.5f, c.shake + strength); }
+    public static void Shake(float strength) { foreach (var c in Shown(Whose)) c.shake = MathF.Min(1.5f, c.shake + strength); }
     /// <summary>Shake that fades with distance from the event.</summary>
-    public static void Shake(float strength, Vector3 at, float reach) { if (Main is { } c) Shake(strength * (1 - Maths.Clamp01(Vector3.Distance(at, c.Position) / reach))); }
+    public static void Shake(float strength, Vector3 at, float reach) { foreach (var c in Shown(0)) c.shake = MathF.Min(1.5f, c.shake + strength * (1 - Maths.Clamp01(Vector3.Distance(at, c.Position) / reach))); }
+    static IEnumerable<Camera> Shown(int whose) => (Seats.Divided && whose == 0 ? mains[1..(Seats.Count + 1)] : [mains[whose]]).OfType<Camera>();
     /// <summary>Call after jumping somewhere else, so nothing smears across the cut.</summary>
     public void Cut() => cut = true;
     internal override void Teleported() => cut = true;
 
-    internal static Camera? last;
     /// <summary>Place of the eye in this frame.</summary>
-    internal static (Vector3 at, Quaternion turn) Eye { get; private set; } = (default, Quaternion.Identity);
+    internal static (Vector3 at, Quaternion turn) Eye => eyes[Whose];
+    /// <summary>The eyes of everybody at this window.</summary>
+    internal static readonly List<Vector3> Eyes = [];
+    /// <summary>The square of the distance to the nearest eye.</summary>
+    internal static float Away(Vector3 at) { float d = float.MaxValue; foreach (var e in Eyes) d = MathF.Min(d, Vector3.DistanceSquared(e, at)); return d; }
     /// <summary>There was a frame, so Eye says something. The editor has one without any camera in the scene.</summary>
     internal static bool Seeing { get; private set; }
     internal static float Reach { get; private set; } = 1000;
+    static Camera? Best(int seat)
+    {
+        Camera? best = null; foreach (var c in World.All<Camera>()) if (c.running && c.started && c.Into == null && (seat == 0 || c.Node.Seat == seat) && (best == null || c.Priority > best.Priority)) best = c;
+        return best;
+    }
     internal static void Send(float dt)
     {
-        Camera? best = null;
-        foreach (var c in World.All<Camera>()) if (c.running && c.started && c.Into == null && (best == null || c.Priority > best.Priority)) best = c;
-        Main = best;
-        if (best?.Get<FlatCamera>() is { } flat) { best.shake = MathF.Max(0, best.shake - dt * 1.6f); flat.Send(best.shake, dt, best.cut || last != best); best.cut = false; last = best; return; }
+        var best = mains[0] = Best(0); bool each = Seats.Count > 1 && best is { Node.Seat: > 0 } && best.Get<FlatCamera>() == null;
+        for (int i = 1; i <= Seats.Most; ++i) { mains[i] = each && i <= Seats.Count ? Best(i) : null; each &= i > Seats.Count || mains[i] != null; }
+        Seats.Divide(each);
+        if (each) { mains[0] = mains[1]; Flat.Off(); Eyes.Clear(); for (int i = 1; i <= Seats.Count; ++i) { Native.ara_seat(i - 1); mains[i]!.Show(i, dt); } Native.ara_seat(0); eyes[0] = eyes[1]; return; }
+        if (best?.Get<FlatCamera>() is { } flat) { best.shake = MathF.Max(0, best.shake - dt * 1.6f); flat.Send(best.shake, dt, best.cut || lasts[0] != best); best.cut = false; lasts[0] = best; return; }
         Flat.Off();
-        if (best == null) { Send(new(0, 2, -8), Quaternion.Identity, 57, .1f, 1000, 0, 10, 0, false); return; }
-        var node = best.Node;
-        Matrix4x4.Decompose(node.Matrix, out _, out var r, out var p);
-        if (best.shake > .001f)
+        if (best == null) Send(new(0, 2, -8), Quaternion.Identity, 57, .1f, 1000, 0, 10, 0, false); else best.Show(0, dt);
+    }
+    void Show(int seat, float dt)
+    {
+        Matrix4x4.Decompose(Node.Matrix, out _, out var r, out var p);
+        if (shake > .001f)
         {
-            float t = (float)Time.Now * 24, k = best.shake * best.shake;
+            float t = (float)Time.Now * 24, k = shake * shake;
             r *= Maths.Angles(Noise.At(t, 0, 1) * 3 * k, Noise.At(t, 0, 2) * 3 * k, Noise.At(t, 0, 3) * 4 * k);
             p += Vector3.Transform(new(Noise.At(t, 0, 4) * .12f * k, Noise.At(t, 0, 5) * .12f * k, 0), r);
-            best.shake = MathF.Max(0, best.shake - dt * 1.6f);
+            shake = MathF.Max(0, shake - dt * 1.6f);
         }
-        Send(p, r, best.Fov, best.Near, best.Far, best.Ortho, best.Focus, best.Aperture, best.cut || last != best);
-        if (best.Ears is { } ears) Audio.Listener(ears, r);
-        best.cut = false; last = best;
+        Send(p, r, seat > 0 ? Seats.Fov(Fov, seat) : Fov, Near, Far, Ortho, Focus, Aperture, cut || lasts[seat] != this, seat);
+        if (Ears is { } ears) Audio.Listener(ears, r, seat);
+        cut = false; lasts[seat] = this;
     }
-    internal static void Send(Vector3 p, Quaternion r, float fov, float near, float far, float ortho, float focus, float aperture, bool cut)
+    internal static void Send(Vector3 p, Quaternion r, float fov, float near, float far, float ortho, float focus, float aperture, bool cut, int seat = 0)
     {
         var v = new AraCamera { position = p, rotation = r, fov = fov * Maths.Degrees, near_plane = near, far_plane = far, ortho = ortho, focus = focus, aperture = aperture, cut = cut ? 1 : 0 };
-        Native.ara_camera(&v);
-        Eye = (p, r); Reach = far; Seeing = true;
-        Audio.Listener(p, r);
+        if (seat == 0) { Seats.Divide(false); Eyes.Clear(); }
+        Native.ara_camera(&v); Eyes.Add(p);
+        eyes[seat] = (p, r); Reach = far; Seeing = true;
+        Audio.Listener(p, r, seat);
     }
     /// <summary>Where a world point appears, in interface units. Z is the distance ahead, negative behind the camera.</summary>
-    public static Vector3 ToScreen(Vector3 world) { Vector3 s; Native.ara_project(1, &world, &s); var u = Ui.FromPixels(new(s.X, s.Y)); return new(u.X, u.Y, s.Z); }
+    public static Vector3 ToScreen(Vector3 world) { Vector3 s; Native.ara_seat(Math.Max(0, Whose - 1)); Native.ara_project(1, &world, &s); var u = Ui.FromPixels(new(s.X, s.Y)); return new(u.X, u.Y, s.Z); }
     /// <summary>The ray under a point of the interface, such as Ui.Mouse.</summary>
-    public static (Vector3 from, Vector3 direction) Ray(Vector2 at) { Vector3 o, d; Native.ara_unproject(Ui.ToPixels(at), &o, &d); return (o, d); }
+    public static (Vector3 from, Vector3 direction) Ray(Vector2 at) { Vector3 o, d; Native.ara_seat(Math.Max(0, Whose - 1)); Native.ara_unproject(Ui.ToPixels(at), &o, &d); return (o, d); }
 }
 
 /// <summary>Reflections and ambient light for a room or area.</summary>

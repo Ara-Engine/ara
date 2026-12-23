@@ -290,6 +290,7 @@ public static partial class World
         }
         if (live && n.Prefab != null) b.Append($", \"copy\": {Serial.Value(n.Prefab, c, 0)}");
         if (!n.Active) b.Append(", \"active\": false");
+        if (n.Seated) b.Append($", \"seat\": {n.Seat}");
         if (n.Tags.Count > 0) b.Append($", \"tags\": [{string.Join(", ", n.Tags.Order().Select(t => Serial.Value(t, c, 0)))}]");
         if (n.components.Count > 0)
         {
@@ -412,6 +413,7 @@ public static partial class World
         else { n = parent != null ? parent.Spawn(name) : Spawn(name); n.Pose(at, turn); }
         if (j.TryGetProperty("scale", out _)) n.LocalScale = Get("scale", Vector3.One);
         if (j.TryGetProperty("id", out var id)) { c.nodes[id.GetInt32()] = n; if (c.live != null && !c.fresh) n.Id = id.GetInt32(); }
+        if (j.TryGetProperty("seat", out var seat)) n.Seat = seat.GetInt32();
         if (j.TryGetProperty("tags", out var tags)) foreach (var t in tags.EnumerateArray()) n.Tags.Add(t.GetString()!);
         if (j.TryGetProperty("active", out _)) n.Active = Get("active", true);
         n.Origin = key ?? Get<string?>("origin", null);

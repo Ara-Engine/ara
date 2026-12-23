@@ -432,9 +432,32 @@ def figures(text):
 
 def figure_levels(text):
     where = "wiScene.cpp"
-    text = replace(text, "namespace wi::scene\n{\n", "namespace ara { uint32_t figure_level(wi::ecs::Entity id, const wi::scene::MeshComponent& mesh, const wi::primitive::AABB& box, const wi::scene::CameraComponent& camera, float bias); }\nnamespace wi::scene\n{\n", where)
+    text = replace(text, "namespace wi::scene\n{\n", "namespace ara { uint32_t figure_level(wi::ecs::Entity id, const wi::scene::MeshComponent& mesh, const wi::primitive::AABB& box, const wi::scene::CameraComponent& camera, float bias); extern std::vector<const wi::scene::CameraComponent*> other_eyes; }\nnamespace wi::scene\n{\n", where)
     return replace(text, "object.lod = ComputeObjectLODForView(object, aabb, mesh, camera.GetViewProjection());",
-                   "object.lod = mesh.IsSkinned() ? (uint16_t)ara::figure_level(object.meshID, mesh, aabb, camera, object.lod_bias) : (uint16_t)ComputeObjectLODForView(object, aabb, mesh, camera.GetViewProjection());", where)
+                   """auto level = [&](const CameraComponent& of) { return mesh.IsSkinned() ? (uint16_t)ara::figure_level(object.meshID, mesh, aabb, of, object.lod_bias) : (uint16_t)ComputeObjectLODForView(object, aabb, mesh, of.GetViewProjection()); };
+					uint16_t finest = level(camera);
+					for (auto* other : ara::other_eyes) finest = std::min(finest, level(*other));
+					object.lod = finest;""", where)
+
+
+def seats(text):
+    """Several people at one window, see Seat in view.cpp: the arms of one are not in the picture of another, the body that is only a shadow for one stands there for the others,
+    and particles move on once in a frame, not once for everybody who sees them."""
+    where = "wiRenderer.cpp"
+    text = replace(text, "namespace wi::renderer\n{\n", "namespace ara { extern int viewer; }\nnamespace wi::renderer\n{\n", where)
+    text = replace(text, "			if (maincamera && object.IsNotVisibleInMainCamera())\n				continue;\n", """			if (maincamera && object.IsNotVisibleInMainCamera() && int(object._flags >> 30) == ara::viewer)
+				continue;
+			if (foreground && int(object._flags >> 30) != ara::viewer)
+				continue;
+""", where)
+    return replace(text, "			const wi::EmittedParticleSystem& emitter = vis.scene->emitters[emitterIndex];\n			Entity entity", """			static wi::vector<bool> moved;
+			static uint64_t frame = ~0ull;
+			if (frame != device->GetFrameCount()) { frame = device->GetFrameCount(); moved.clear(); }
+			if (moved.size() <= emitterIndex) moved.resize(emitterIndex + 1);
+			if (moved[emitterIndex]) continue;
+			moved[emitterIndex] = true;
+			const wi::EmittedParticleSystem& emitter = vis.scene->emitters[emitterIndex];
+			Entity entity""", where)
 
 
 def bent_levels(text):
@@ -756,7 +779,7 @@ def true_sea(text):
 """, "wiOcean")
 
 
-patches = {"wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::")), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: own_pass_order(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_ghosts(no_rain_particles(text)))))))}
+patches = {"wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiGraphicsDevice_Vulkan.cpp": lambda text: spoken_checks(clear_in_turn(lent_scratch(device(text)))), "wiRenderPath3D.cpp": lambda text: camera_images(dry_eyes(fine_colour(text)).replace("wi::renderer::wi::", "wi::")), "wiScene_Components.cpp": light_ray_mesh, "wiRenderer.cpp": lambda text: seats(own_pass_order(far_lights(large(steady_rays(sky_pace(sky_probe(figures(lamp_maps(far_pictures(lasting_shelter(light_rays(on_demand_pipelines(fine_colour(text)))))))))))))), "wiScene.cpp": lambda text: sky_probe_store(far_picture_store(bent_levels(figure_levels(light_ray_scene(no_ghosts(no_rain_particles(text)))))))}
 
 
 def run(sdk, out):

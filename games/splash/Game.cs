@@ -1,7 +1,7 @@
 // Robots push each other off a platform that sinks into the sea. Alone against robots, or with friends over the network: everything here works the same way.
 return App.Run(args, "Splash", () =>
 {
-    Stage.Make(); World.Spawn("Menu").Add<Menu>(m => m.Begin = App.Arguments.FirstOrDefault(a => a is "play" or "host" || a.StartsWith("join")) ?? "");
+    Stage.Make(); World.Spawn("Menu").Add<Menu>(m => m.Into = App.Arguments.FirstOrDefault(a => a is "play" or "host" || a.StartsWith("join")) ?? "");
 });
 
 /// <summary>The sea, the platform and the rules, and how to make what appears later.</summary>

@@ -436,11 +436,11 @@ public sealed class Driver : Component
         if (Get<Vehicle>() is not { } v) return;
         var move = Input.Move; var triggers = Input.Triggers();
         v.Throttle = MathF.Max(triggers.Y, Input.LeftStick().Y != 0 && triggers.Y == 0 && Input.UsingPad ? 0 : MathF.Max(0, move.Y)); v.Brake = MathF.Max(triggers.X, Input.UsingPad ? 0 : MathF.Max(0, -move.Y));
-        v.Handbrake = Input.Down(Key.Space) || Input.Down(Pad.A);
+        v.Handbrake = Input.Down("Handbrake");
         // Keys are all or nothing, so the wheel follows them at the pace of a hand and turns less at speed
         float most = v.Drive == Drive.Tracks || Input.UsingPad ? 1 : 1 / (1 + MathF.Pow(MathF.Max(0, v.Speed) / 26, 1.6f)), want = move.X * MathF.Max(.12f, most);
         steer = Maths.Toward(steer, want, (MathF.Abs(want) < MathF.Abs(steer) ? 5.5f : 3.2f) * Time.Delta); v.Steer = steer;
-        if (Input.Pressed(Key.E) || Input.Pressed(Pad.RightShoulder)) v.Shift(v.Gear + 1);
-        if (Input.Pressed(Key.Q) || Input.Pressed(Pad.LeftShoulder)) v.Shift(Math.Max(1, v.Gear - 1));
+        if (Input.Pressed("Gear up")) v.Shift(v.Gear + 1);
+        if (Input.Pressed("Gear down")) v.Shift(Math.Max(1, v.Gear - 1));
     }
 }

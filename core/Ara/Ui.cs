@@ -53,7 +53,7 @@ public readonly struct Act
 
 /// <summary>
 /// Everything flat: drawing, text and controls. Call it from Component.Draw, every frame.
-/// The screen is always 1080 units high, from the top left, whatever the window size.
+/// The screen is always 1080 units high, from the top left, whatever the window size. When several people share it, Width and Height are those of the player's part, see Seats.
 /// </summary>
 public static unsafe class Ui
 {
@@ -83,6 +83,12 @@ public static unsafe class Ui
 
     /// <summary>Know how big things are without drawing.</summary>
     internal static void Fit() { var d = Dock ?? new Rect(0, 0, App.Width, App.Height); gameScale = Unit(d); gameWide = d.W / gameScale; gameOrigin = new(d.X, d.Y); Use(gameOrigin, new(d.W, d.H), gameScale, true); }
+    /// <summary>Draw and measure in somebody's part of the window from here on, 0 for all of it.</summary>
+    internal static void Sit(int seat)
+    {
+        var d = Seats.Pixels(seat); gameScale = seat == 0 || !Seats.Divided ? Unit(d) : MathF.Min(d.W / 1440, d.H / 810); gameWide = d.W / gameScale; gameOrigin = new(d.X, d.Y);
+        if (!onCanvas) Use(gameOrigin, new(d.W, d.H), gameScale, true);
+    }
     static float Unit(Rect d) => App.tool == null ? d.H / 1080 : App.Headless ? 1 : Native.ara_density();
     internal static void Begin(int width, int height)
     {

@@ -197,6 +197,14 @@ static int kept_map(Entity id,const AraMaterial& v) {
     return GetDevice()->GetDescriptorIndex(&k.map,SubresourceType::SRV);
 }
 
+// The part that is not about materials, for another view in the same frame.
+void upload_globals(CommandList cmd) {
+    auto* device=GetDevice();
+    device->Barrier(GPUBarrier::Buffer(&block_buffer,ResourceState::SHADER_RESOURCE,ResourceState::COPY_DST),cmd);
+    device->UpdateBuffer(&block_buffer,&globals,cmd,sizeof globals,0);
+    device->Barrier(GPUBarrier::Buffer(&block_buffer,ResourceState::COPY_DST,ResourceState::SHADER_RESOURCE),cmd);
+}
+
 void upload_materials(CommandList cmd) {
     auto* device=GetDevice();
     device->Barrier(GPUBarrier::Buffer(&block_buffer,ResourceState::SHADER_RESOURCE,ResourceState::COPY_DST),cmd);

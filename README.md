@@ -17,9 +17,9 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 | `start` | The least you need: a character, grass, things to push |
 | `wilds` | An open world. A valley with a river, lakes, a village, day and night, riding, sailing, gliding, swimming, footprints in the snow |
 | `breach` | First person shooter. Guards that take cover, walls that break where they are hit, buildings that fall |
-| `coast` | A seafront road in sun, rain and storm: rivals, tyres, spray, standing water, dents |
+| `coast` | A seafront road in sun, rain and storm, for up to four at one screen: rivals, tyres, spray, standing water, dents |
 | `void` | A fleet battle in space with pilots, capital ships that come apart, planets |
-| `splash` | A party game for one to eight over the network: robots shove each other off a platform that sinks into the sea |
+| `splash` | A party game for one to eight, at one screen, over the network or both: robots shove each other off a platform that sinks into the sea |
 | `bastion` | Tower defence seen from above: a castle, three kinds of towers, a hundred and more attackers on the road at once |
 | `lantern` | 2D. A platformer in a dark wood with pixel art, soft light and shadows, water, enemies and a last fight |
 
@@ -67,7 +67,7 @@ Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with
 - **Sound.** Steps, knocks, engines, rain and wind come from what things are made of. Walls muffle, rooms echo, groups duck each other, music has layers.
 - **Stories.** Conversations with conditions and choices in plain text files, films with a timeline, videos, subtitles, interface texts in 21 languages, with their own scripts and from right to left.
 - **2D.** Pixel art from Aseprite and Tiled, tile maps with rules, soft light with shadows, water, particles, platform movement that forgives.
-- **Together.** Up to eight players over a network. Each machine moves what is its own, the others see it smoothly, and the same game plays alone. Vehicles, health, shots and broken walls are shared already.
+- **Together.** Up to four people at one screen and eight over a network, with code written for one. Each machine moves what is its own, the others see it smoothly, and the same game plays alone. Vehicles, health, shots and broken walls are shared already.
 - **For players.** Settings, moved keys, gamepads, a pause menu, saves, a console, mods.
 
 ## The editor
@@ -117,7 +117,6 @@ A window picks a quality for the card by itself, and players can change it. Star
 ## What it does not do
 
 - Network games need a host the others can reach: no relay server, no matchmaking, no protection against cheating.
-- No split screen. Several gamepads on one machine are read apart.
 - Windows and Linux on PCs only. No consoles, phones, browsers or macOS.
 - No visual scripting. Logic is C#.
 

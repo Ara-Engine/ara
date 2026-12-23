@@ -111,17 +111,16 @@ public sealed unsafe class Scatter : Component
     public override void Frame()
     {
         if (!Ara.Camera.Seeing) return;
-        var eye = Ara.Camera.Eye.at;
-        foreach (var f in fields)
+        foreach (var f in fields) foreach (var (key, cell) in f.cells)
+        {
+            float far = Gap(key, f.side);
+            if (far > f.reach + f.side) { Drop(cell); f.cells.Remove(key); continue; }
+            if (cell.ready) Level(f, cell, far);
+        }
+        foreach (var eye in Ara.Camera.Eyes) foreach (var f in fields)
         {
             float side = f.side, reach = f.reach; int r = (int)MathF.Ceiling(reach / side);
             int cx = (int)MathF.Floor(eye.X / side), cz = (int)MathF.Floor(eye.Z / side);
-            foreach (var (key, cell) in f.cells)
-            {
-                float far = Gap(key, side, eye);
-                if (far > reach + side) { Drop(cell); f.cells.Remove(key); continue; }
-                if (cell.ready) Level(f, cell, far);
-            }
             for (int z = -r; z <= r; ++z) for (int x = -r; x <= r; ++x)
             {
                 var key = (cx + x, cz + z);
@@ -134,7 +133,7 @@ public sealed unsafe class Scatter : Component
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
                         try { Grow(f, key, cell, (x, z) => land.Covers(x, z) ? (land.Height(x, z), land.Normal(x, z)) : null, land); } catch (Exception e) { Log.Error($"Scatter: {e.Message}"); }
-                        Assets.Arrivals.Enqueue(() => { if (cell.wanted) Show(f, cell, Gap(key, side, Ara.Camera.Eye.at)); });
+                        Assets.Arrivals.Enqueue(() => { if (cell.wanted) Show(f, cell, Gap(key, side)); });
                         Interlocked.Decrement(ref Assets.Loading);
                     });
                 }
@@ -142,6 +141,7 @@ public sealed unsafe class Scatter : Component
             }
         }
     }
+    static float Gap((int x, int z) key, float side) { float least = float.MaxValue; foreach (var eye in Ara.Camera.Eyes) least = MathF.Min(least, Gap(key, side, eye)); return least; }
     static float Gap((int x, int z) key, float side, Vector3 eye)
     {
         float dx = MathF.Max(0, MathF.Max(key.x * side - eye.X, eye.X - (key.x + 1) * side)), dz = MathF.Max(0, MathF.Max(key.z * side - eye.Z, eye.Z - (key.z + 1) * side));

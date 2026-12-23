@@ -170,7 +170,7 @@ public static unsafe class Physics
         foreach (var x in node.components.ToArray())
         {
             if (!x.running || !x.started) continue;
-            try { using (new App.Timed(x)) if (c.phase == 0) x.Touch(contact); else x.Leave(contact); } catch (Exception e) { World.Failed(x, e); }
+            try { using var turn = Seats.As(x.node?.seat ?? 0); using (new App.Timed(x)) if (c.phase == 0) x.Touch(contact); else x.Leave(contact); } catch (Exception e) { World.Failed(x, e); }
         }
     }
 

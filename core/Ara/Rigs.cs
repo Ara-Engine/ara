@@ -106,7 +106,7 @@ public sealed class ThirdPerson : Component
     Camera Eye() { var n = World.Spawn("Camera"); n.Helper = true; return n.Add<Camera>(c => { c.Fov = Fov; c.Priority = 1; }); }
     public override void Start()
     {
-        Yaw = heading = Node.Angles.Y; distance = Distance; focus = Position + Vector3.UnitY * Height; Camera.Fov = Fov;
+        Camera.Node.Seat = Node.Seat; Yaw = heading = Node.Angles.Y; distance = Distance; focus = Position + Vector3.UnitY * Height; Camera.Fov = Fov;
         App.MouseLook = true;
     }
     public override void Stop() { if (Camera.Alive) Camera.Node.Destroy(); }
@@ -127,6 +127,7 @@ public sealed class ThirdPerson : Component
     public override void LateFrame()
     {
         if (Control) { var look = Input.Look; Yaw += look.X; Pitch = Math.Clamp(Pitch + look.Y, -60, 80); }
+        if (Control && Seats.Now == 2 && Seats.Together) Yaw += Input.Move.X * 100 * Time.Delta; // the second at one keyboard has nothing to turn it with
         var at = Position + Vector3.UnitY * Height;
         // Small steps and stairs must not shake the view
         focus = new(at.X, Maths.Damp(focus.Y, at.Y, 12, Time.Delta), at.Z);

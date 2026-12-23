@@ -65,7 +65,7 @@ public static partial class World
     }
     public static void ResetClock() { Time.Tick = 0; Time.Now = 0; Time.Scale = 1; }
     /// <summary>As it is before a program puts anything into it.</summary>
-    internal static void Fresh() { Clear(); ResetClock(); Weather = Weather.Clear; to = null; }
+    internal static void Fresh() { Clear(); ResetClock(); Seats.Fresh(); Weather = Weather.Clear; to = null; }
 
     // ---- registration
     internal static void Register(Component c)
@@ -118,7 +118,7 @@ public static partial class World
         for (int i = 0; i < touched.Count; ++i) if (touched[i].touched) Guard(touched[i], touched[i].ApplyNow);
         touched.Clear();
     }
-    internal static void Guard(Component c, Action action) { try { action(); } catch (Exception e) { Failed(c, e); } }
+    internal static void Guard(Component c, Action action) { using var turn = Seats.As(c.node?.seat ?? Seats.Now); try { action(); } catch (Exception e) { Failed(c, e); } }
     internal static void Failed(Component c, Exception e)
     {
         c.failures++;
@@ -215,7 +215,7 @@ public static partial class World
         StartPending();
         ApplyTouched();
     }
-    internal static void RunDraw() { if (Film.Showing) draw.Run(static c => { if (c is Cinema or PauseMenu or Video) c.Draw(); }); else draw.Run(static c => c.Draw()); }
+    internal static void RunDraw() { Seats.Lines(); if (Film.Showing) draw.Run(static c => { if (c is Cinema or PauseMenu or Video) c.Draw(); }); else draw.Run(static c => c.Draw()); }
 
     static ulong[] ids = new ulong[1024];
     static Matrix4x4[] matrices = new Matrix4x4[1024];
@@ -238,12 +238,12 @@ public static partial class World
     }
 
     // ---- timers and tweens
-    struct Timer { public double at; public Action action; public Node? node; public Component? owner; }
+    struct Timer { public double at; public Action action; public Node? node; public Component? owner; public int seat; }
     static readonly List<Timer> timers = [];
     /// <summary>Run something after some seconds of game time.</summary>
     public static void After(float seconds, Action action, Node? node = null) => After(seconds, action, node, null);
     internal static void After(float seconds, Action action, Node? node, Component? owner) =>
-        timers.Add(new() { at = Time.Now + seconds, action = action, node = node, owner = owner });
+        timers.Add(new() { at = Time.Now + seconds, action = action, node = node, owner = owner, seat = Seats.Now });
     static void RunTimers()
     {
         for (int i = 0; i < timers.Count; ++i)
@@ -252,7 +252,7 @@ public static partial class World
             if (t.at > Time.Now) continue;
             timers.RemoveAt(i--);
             if (t.node is { Alive: false } || t.owner is { Alive: false }) continue;
-            try { using (new App.Timed("World.After")) t.action(); } catch (Exception e) { Log.Error($"Timer: {e}"); App.Failures++; }
+            using var turn = Seats.As(t.seat); try { using (new App.Timed("World.After")) t.action(); } catch (Exception e) { Log.Error($"Timer: {e}"); App.Failures++; }
         }
     }
     static readonly List<Sequence> sequences = [];
@@ -263,19 +263,19 @@ public static partial class World
     public static Sequence Begin(IEnumerable<Wait> steps, Node? node = null) => Begin(steps, null, node);
     internal static Sequence Begin(IEnumerable<Wait> steps, Component? owner, Node? node) { var s = new Sequence(steps, owner, node); if (s.Step()) sequences.Add(s); return s; }
     static void RunSequences() { int n = sequences.Count; for (int i = 0; i < n && i < sequences.Count; ++i) if (!sequences[i].Step()) { sequences.RemoveAt(i--); --n; } }
-    struct Tweening { public float time, seconds; public Action<float> step; public Ease ease; public Action? done; public Component? owner; }
+    struct Tweening { public int seat; public float time, seconds; public Action<float> step; public Ease ease; public Action? done; public Component? owner; }
     static readonly List<Tweening> tweens = [];
     /// <summary>Drive a value from 0 to 1 over some seconds.</summary>
     public static void Tween(float seconds, Action<float> step, Ease ease = Ease.InOut, Action? done = null) => Tween(seconds, step, ease, done, null);
     internal static void Tween(float seconds, Action<float> step, Ease ease, Action? done, Component? owner) =>
-        tweens.Add(new() { seconds = MathF.Max(1e-4f, seconds), step = step, ease = ease, done = done, owner = owner });
+        tweens.Add(new() { seat = Seats.Now, seconds = MathF.Max(1e-4f, seconds), step = step, ease = ease, done = done, owner = owner });
     static void RunTweens(float dt)
     {
         for (int i = 0; i < tweens.Count; ++i)
         {
             var t = tweens[i];
             if (t.owner is { Alive: false }) { tweens.RemoveAt(i--); continue; }
-            t.time += dt;
+            t.time += dt; using var turn = Seats.As(t.seat);
             float k = MathF.Min(1, t.time / t.seconds);
             using (new App.Timed("World.Tween")) t.step(t.ease.At(k));
             if (k >= 1) { tweens.RemoveAt(i--); t.done?.Invoke(); }

@@ -25,7 +25,7 @@ public readonly struct Wait
 /// <summary>Something that happens step by step. Started with Begin in a component, or World.Begin.</summary>
 public sealed class Sequence
 {
-    readonly Stack<IEnumerator<Wait>> stack = []; readonly Component? owner; readonly Node? node; double at = Time.Now; Func<bool>? until; bool inside;
+    readonly Stack<IEnumerator<Wait>> stack = []; readonly Component? owner; readonly Node? node; double at = Time.Now; Func<bool>? until; bool inside; readonly int seat = Seats.Now;
     internal Sequence(IEnumerable<Wait> steps, Component? owner, Node? node) { this.owner = owner; this.node = node; stack.Push(steps.GetEnumerator()); }
     /// <summary>False once it came to its end, was stopped, or what it belongs to is gone.</summary>
     public bool Running { get; private set; } = true;
@@ -37,7 +37,7 @@ public sealed class Sequence
     {
         if (owner is { Alive: false } || node is { Alive: false }) Stop(); if (!Running) return false;
         if (owner is { started: true, running: false }) { at += Time.Step; return true; } // switched off, so it stands still
-        inside = true;
+        inside = true; using var turn = Seats.As(seat);
         try
         {
             for (int n = 0; Running; ++n)

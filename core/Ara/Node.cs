@@ -17,7 +17,7 @@ public sealed class Node
     internal readonly long born = World.phase == World.Phase.Tick ? Time.Tick : -1;
     static int nextId = 1;
 
-    internal Node(string name) { Name = name; Id = nextId++; }
+    internal Node(string name) { Name = name; Id = nextId++; seat = (byte)Seats.Now; }
 
     public int Id { get; internal set; }
     public string Name { get; set; }
@@ -36,6 +36,17 @@ public sealed class Node
     internal string? Origin;
     /// <summary>Made by a component while running. Left out of scene files and of the editor's tree.</summary>
     public bool Helper { get; set; }
+
+    internal byte seat; bool seated;
+    /// <summary>It was given a seat itself, and has it not just from the node above.</summary>
+    internal bool Seated => seated && seat > 0;
+    /// <summary>Whose it is when several people play at one screen, see Seats: 1 to 4, 0 for nobody's. Everything below it belongs to the same player, unless it says otherwise.</summary>
+    public int Seat { get => seat; set { seated = true; Sit((byte)Math.Clamp(value, 0, Seats.Most)); } }
+    void Sit(byte to)
+    {
+        if (seat == to) return; seat = to; foreach (var c in components) if (c is MeshView or ModelView) c.Touched();
+        foreach (var n in children) if (!n.seated) n.Sit(to);
+    }
 
     bool active = true;
     /// <summary>Inactive nodes neither run nor render, and neither do their children.</summary>
@@ -131,7 +142,7 @@ public sealed class Node
         var (at, turn) = (Position, Rotation); if (to != parent) Origin = null;
         (Parent?.children ?? World.roots).Remove(this);
         parent = to;
-        (Parent?.children ?? World.roots).Add(this);
+        (Parent?.children ?? World.roots).Add(this); if (!seated && to != null) Sit(to.seat);
         if (keepWorld) { Position = at; Rotation = turn; }
         Stale();
         RefreshActive();
@@ -146,7 +157,7 @@ public sealed class Node
     /// <summary>A new node under this one, placed relative to it.</summary>
     public Node Spawn(string name = "Node", Vector3 local = default, Quaternion? turn = null)
     {
-        var n = new Node(name) { parent = this, position = local, rotation = turn ?? Quaternion.Identity, worldStale = true };
+        var n = new Node(name) { parent = this, position = local, rotation = turn ?? Quaternion.Identity, worldStale = true, seat = seat };
         children.Add(n);
         return n;
     }
@@ -326,7 +337,8 @@ internal sealed class Roster
     {
         for (int i = 0, n = items.Count; i < n; ++i)
             if (items[i] is { running: true, started: true } c)
-                try { using (new App.Timed(c)) action(c); } catch (Exception e) { World.Failed(c, e); }
+                try { Seats.Act(c.node!.seat); using (new App.Timed(c)) action(c); } catch (Exception e) { World.Failed(c, e); }
+        Seats.Act(0);
         if (holes > 16 && holes * 4 > items.Count) { items.RemoveAll(c => c == null); holes = 0; }
     }
     public int Count => items.Count - holes;

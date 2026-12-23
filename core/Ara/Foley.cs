@@ -53,7 +53,7 @@ public static class Foley
     /// <summary>A blast of about this radius in metres. Far away only its rumble arrives, and late.</summary>
     public static void Blast(Vector3 at, float radius = 4)
     {
-        float far = Vector3.Distance(at, Audio.Ears), size = Math.Clamp(radius / 4, .4f, 3);
+        float far = Audio.Far(at), size = Math.Clamp(radius / 4, .4f, 3);
         World.After(Physics.Gravity == default ? 0 : MathF.Min(3, far / 343), () => // space battles in films are heard at once
         {
             float near = 1 - Maths.Smooth(40, 220, far);
@@ -63,7 +63,7 @@ public static class Foley
     }
     static void Play(string family, Vector3 at, float gain, float pitch, float range, float near = 1.5f)
     {
-        gain *= Volume; if (gain < .015f || Vector3.DistanceSquared(at, Audio.Ears) > range * range) return;
+        gain *= Volume; if (gain < .015f || Audio.Far(at) > range) return;
         Sound.Pick("engine/sounds/" + family)?.Play(at, gain, pitch, range, Bus.Effects, near);
     }
     internal static SoundSource Loop(Node n, string name, float gain, float range, float near, float pitch = 1)
@@ -110,7 +110,7 @@ public sealed class Steps : Component
             }
             feet = [.. found.Select(f => new Foot { at = f.at })];
         }
-        if (Vector3.DistanceSquared(Position, Audio.Ears) > 40 * 40) return;
+        if (Audio.Far(Position) > 40) return;
         bool grounded = Body?.Grounded ?? true;
         foreach (var f in feet)
         {

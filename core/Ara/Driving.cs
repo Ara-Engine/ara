@@ -157,8 +157,8 @@ public sealed class WheelFx : Component
     });
     public override void Frame()
     {
-        if (Get<Vehicle>() is not { } v || Camera.Main is not { } eye) return;
-        float far = Vector3.Distance(eye.Position, Position); if (far > 260) return;
+        if (Get<Vehicle>() is not { } v || !Camera.Seeing) return;
+        float far = MathF.Sqrt(Camera.Away(Position)); if (far > 260) return;
         if (owed.Length != v.Wheels.Count * 4) owed = new float[v.Wheels.Count * 4];
         for (int i = 0; i < v.Wheels.Count; ++i)
         {

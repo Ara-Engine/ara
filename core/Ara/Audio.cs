@@ -120,18 +120,26 @@ public static unsafe class Audio
     public static Vector3 Ears => at;
     public static void StopAll(float fade = .3f) => Native.ara_voice_stop(0, fade, 0);
     public static bool Paused { set => Native.ara_audio_pause(value ? 1 : 0); }
-    static Vector3 at, before; static Quaternion turn = Quaternion.Identity;
-    internal static void Listener(Vector3 p, Quaternion r) { at = p; turn = r; }
+    // One for each player at this screen
+    static readonly (Vector3 at, Vector3 before, Quaternion turn)[] ears = [.. Enumerable.Repeat((default(Vector3), default(Vector3), Quaternion.Identity), Seats.Most)];
+    static Vector3 at => ears[0].at;
+    internal static void Listener(Vector3 p, Quaternion r, int seat = 0) { ref var e = ref ears[Math.Max(0, seat - 1)]; e.at = p; e.turn = r; }
+    /// <summary>How far something is from the nearest listener.</summary>
+    internal static float Far(Vector3 from) { float d = Vector3.Distance(from, at); for (int i = 1; i < Listeners; ++i) d = MathF.Min(d, Vector3.Distance(from, ears[i].at)); return d; }
+    static int Listeners => Seats.Divided ? Seats.Count : 1;
     static bool set;
     // What stands in the way of a sound. People and flying things do not.
     static readonly uint solid = Layers.Only(Layers.World, Layers.Props, Layers.Doors);
     internal static void Update()
     {
         if (!set) { set = true; Duck(Bus.Music, Bus.Voices, 9, -44); Duck(Bus.Ambience, Bus.Voices, 5, -44); Duck(Bus.Music, Bus.Effects, 7, -21); }
-        var v = Time.Delta > 1e-5f ? (at - before) / Time.Delta : default;
-        if (v.Length() > 200) v = default; // a cut, not a movement
-        before = at;
-        Native.ara_listener(at, turn, v); Native.ara_walls(Walls ? solid : 0);
+        for (int i = 0; i < Listeners; ++i)
+        {
+            ref var e = ref ears[i]; var v = Time.Delta > 1e-5f ? (e.at - e.before) / Time.Delta : default;
+            if (v.Length() > 200) v = default; // a cut, not a movement
+            e.before = e.at; Native.ara_listener(i, Listeners, e.at, e.turn, v);
+        }
+        Native.ara_walls(Walls ? solid : 0);
         if (Camera.Main != null) Mix.Underwater.Blend(World.Playing && Water.Over(at) > .04f ? 1 : 0, .12f);
         AmbienceZone.Update(); Acoustics.Update(); Song.Update(); Mix.Update();
     }

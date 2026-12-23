@@ -7,19 +7,22 @@ public record struct Burst(Vector3 At);
 public sealed class Robot : Component
 {
     public static readonly Color[] Colors = ["#ff7a3c", "#2fb6ff", "#ffd23f", "#5fd068", "#c77dff", "#ff5d8f", "#f3f0ea", "#39e0c8"];
-    [Synced] public int Seat; [Synced] public string Name = ""; [Synced] public bool Bot;
+    [Synced] public int Place; [Synced] public string Name = "";
+    /// <summary>Which of the people at its owner's machine it belongs to, from 1 on. 0 is a robot that plays by itself.</summary>
+    [Synced] public int Player;
+    public bool Bot => Player == 0;
     /// <summary>How often it was hit in this round. The more, the further it flies.</summary>
     [Synced] public int Hits;
     [Synced] public bool Out = true;
     int round = -1; float stunned, tired, dashing; Vector3 dash; bool wet; public ModelView Look = null!; Animator figure = null!;
-    public Color Color => Colors[Seat % Colors.Length];
+    public Color Color => Colors[Place % Colors.Length];
     public Character Body => Get<Character>()!;
     public bool Ready => tired <= 0 && stunned <= 0 && !Out;
     public bool Stunned => stunned > 0;
 
     public override void Start()
     {
-        Look = World.Model("engine/models/lark.glb"); Look.Node.SetParent(Node, keepWorld: false); figure = Look.Node.Add<Animator>(); Look.Node.Add<Gait>();
+        if (Mine && Seats.Count > 1) Node.Seat = Player; Look = World.Model("engine/models/lark.glb"); Look.Node.SetParent(Node, keepWorld: false); figure = Look.Node.Add<Animator>(); Look.Node.Add<Gait>();
         Look.Tint = Color.Mix(Color.White, Color, .8f);
         Hear<Shove>((s, _) => { if (s.By == this) Swing(s); if (Mine && !Out && s.By != this && (Position + Vector3.UnitY * .8f - s.At) is var to && to.Length() < 2.3f && Vector3.Dot(to.Unit(), s.Way) > .25f) Fly((s.Way + to.Flat().Unit() * .6f).Unit(), 8.5f); });
         Hear<Burst>((b, _) => { var to = Position - b.At; if (Mine && !Out && to.Length() < 4.5f) Fly(to.Flat().Unit(Vector3.UnitZ), 12 * (1.2f - to.Length() / 4.5f)); });
@@ -41,18 +44,19 @@ public sealed class Robot : Component
         if (Position.Y < .1f != wet) { wet = !wet; if (wet && Match.Now.Phase == Phase.Fight) { Fx.Splash(Position with { Y = 0 }, 2.2f); if (Get<Pilot>() is { Enabled: true }) Sound.Play("engine/sounds/fail", .5f); } }
         if (!Mine) return;
         tired -= Time.Step; stunned -= Time.Step; dashing -= Time.Step; var body = Body;
-        if (round != Match.Now.Round && Match.Now.Phase == Phase.Ready) { round = Match.Now.Round; (Out, Hits, stunned, tired) = (false, 0, 0, 0); var at = Place(Seat); Node.Teleport(at, Maths.Look(-at.Flat())); Get<ThirdPerson>()!.Yaw = Get<ThirdPerson>()!.Heading = Maths.Look(-at.Flat()).ToAngles().Y; }
+        if (round != Match.Now.Round && Match.Now.Phase == Phase.Ready) { round = Match.Now.Round; (Out, Hits, stunned, tired) = (false, 0, 0, 0); var at = Spot(Place); Node.Teleport(at, Maths.Look(-at.Flat())); Get<ThirdPerson>()!.Yaw = Get<ThirdPerson>()!.Heading = Maths.Look(-at.Flat()).ToAngles().Y; }
         if (Stunned || Out || Match.Now.Phase == Phase.Ready) body.Wish = default;
         body.Grip = Stunned ? 5 : 60; body.AirControl = Stunned ? 0 : .35f; if (dashing > 0) body.Velocity = dash with { Y = MathF.Max(0, body.Velocity.Y) };
         if (!Out && Position.Y < 0) { Out = true; body.Velocity = default; }
-        if (Out) { body.Velocity = default; Node.Teleport(new(Seat * 3, -40, 0)); }
+        if (Out) { body.Velocity = default; Node.Teleport(new(Place * 3, -40, 0)); }
         else if (body.Wish.LengthSquared() > .02f && !Stunned) Node.Rotation = Quaternion.Slerp(Rotation, Maths.Look(body.Wish), 1 - MathF.Exp(-14 * Time.Step));
     }
-    public static Vector3 Place(int seat) => Vector3.Transform(new(0, Arena.Top + .1f, Arena.Size * 5.2f), Maths.Yaw(seat * 45 + 30));
+    public static Vector3 Spot(int place) => Vector3.Transform(new(0, Arena.Top + .1f, Arena.Size * 5.2f), Maths.Yaw(place * 45 + 30));
 
-    public override void Draw()
+    /// <summary>The name over its head, for whoever draws right now.</summary>
+    public void Tag()
     {
-        if (Out || Get<Pilot>() is { Enabled: true }) return; var at = Camera.ToScreen(Position + Vector3.UnitY * 2.15f); if (at.Z <= 0) return;
+        if (Out) return; var at = Camera.ToScreen(Position + Vector3.UnitY * 2.15f); if (at.Z <= 0) return;
         float size = Math.Clamp(260 / at.Z, 16, 24), wide = Ui.Measure(Name, size, Font.Strong) + 34; var r = new Rect(at.X - wide / 2, at.Y - size, wide, size * 1.5f);
         using var fade = Ui.Fade(Maths.Clamp01(3 - at.Z / 22)); Ui.Box(r, "#0c1418a0", r.H / 2); Ui.Circle(new(r.X + r.H / 2, r.Y + r.H / 2), size * .3f, Color); Ui.Text(Name, r.X + r.H * .95f, r.Y + size * .2f, size, font: Font.Strong);
     }

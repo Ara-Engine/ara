@@ -809,6 +809,8 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_ribbon(AraRibbonPoint* points, int count, uint texture, int additive, float soften, Vector4 uv);
     [DllImport(Library)] public static extern void ara_line(Vector3 a, Vector3 b, Vector4 color, int depth);
     [DllImport(Library)] public static extern void ara_camera(AraCamera* value);
+    [DllImport(Library)] public static extern void ara_seats(int count, Vector4* parts);
+    [DllImport(Library)] public static extern void ara_seat(int index);
     [DllImport(Library)] public static extern ulong ara_eye_create();
     [DllImport(Library)] public static extern void ara_eye_set(ulong id, AraEye* value);
     [DllImport(Library)] public static extern void ara_project(int count, Vector3* world, Vector3* screen);
@@ -923,7 +925,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_bus(int bus, float gain, float lowpass);
     [DllImport(Library)] public static extern void ara_bus_effects(int bus, AraEffects* effects);
     [DllImport(Library)] public static extern void ara_duck(int bus, int under, float by, float above);
-    [DllImport(Library)] public static extern void ara_listener(Vector3 position, Quaternion rotation, Vector3 velocity);
+    [DllImport(Library)] public static extern void ara_listener(int index, int count, Vector3 position, Quaternion rotation, Vector3 velocity);
     [DllImport(Library)] public static extern void ara_walls(uint mask);
     [DllImport(Library)] public static extern void ara_reverb(float seconds, float size, float damping, float wet);
     [DllImport(Library)] public static extern void ara_audio_comfort(int mode);

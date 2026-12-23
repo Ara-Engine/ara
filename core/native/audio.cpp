@@ -111,8 +111,9 @@ static std::array<Voice,max_voices> voices;
 static std::array<Bus,buses> bus;
 static std::vector<Duck> ducks;
 static uint32_t next_voice=1;
-static vec3 ear{},ear_velocity{};
-static quat ear_turn{0,0,0,1};
+struct Ear {vec3 at{},velocity{}; quat turn{0,0,0,1};};
+static Ear ears[4];                     // one for everybody at this window
+static int listening=1;
 static uint64_t clock_now=0;
 static bool paused=false;
 static float hush=1;                    // 0 while paused
@@ -137,6 +138,16 @@ static vec3 unrotate(quat q,vec3 v) {
     return {v.x+q.w*t.x+u.y*t.z-u.z*t.y,v.y+q.w*t.y+u.z*t.x-u.x*t.z,v.z+q.w*t.z+u.x*t.y-u.y*t.x};
 }
 
+static const Ear& nearest(vec3 p) {
+    int best=0;
+    float least=0;
+    for (int i=0;i<listening;++i) {
+        float d=length({p.x-ears[i].at.x,p.y-ears[i].at.y,p.z-ears[i].at.z});
+        if (!i || d<least) {least=d;best=i;}
+    }
+    return ears[best];
+}
+
 struct Target {float left,right,pitch,damp,delay_left,delay_right,loudness,send;};
 static Target aim(const AraVoice& v,float wall) {
     Target t{};
@@ -145,12 +156,13 @@ static Target aim(const AraVoice& v,float wall) {
         t={v.gain*std::min(1.f,1-p),v.gain*std::min(1.f,1+p),v.pitch,v.lowpass,0,0,v.gain,v.gain*v.reverb};
         return t;
     }
-    vec3 to{v.position.x-ear.x,v.position.y-ear.y,v.position.z-ear.z};
+    auto& ear=nearest(v.position);
+    vec3 to{v.position.x-ear.at.x,v.position.y-ear.at.y,v.position.z-ear.at.z};
     float d=length(to),near_range=std::max(.1f,v.near_range),range=std::max(near_range+.1f,v.range);
     float far_fade=std::clamp((range-d)/(range*.25f),0.f,1.f);
     far_fade*=far_fade*(3-2*far_fade);
     float drop=near_range/std::max(near_range,d),gain=v.gain*drop*far_fade*(1-.62f*wall);
-    vec3 local=unrotate(ear_turn,to);
+    vec3 local=unrotate(ear.turn,to);
     // Sources inside the near range surround the listener instead of snapping between ears.
     float spread=std::clamp(d/near_range,0.f,1.f),side=d>1e-4f?local.x/d*spread:0,front=d>1e-4f?local.z/d*spread:1;
     float angle=(side*.8f+1)*.25f*pi;
@@ -160,7 +172,7 @@ static Target aim(const AraVoice& v,float wall) {
     t.delay_right=side<0?-side*31:0;
     float behind=std::max(0.f,-front)*.22f,air=std::min(.75f,d/std::max(60.f,range)*.7f);
     t.damp=1-(1-std::clamp(v.lowpass,0.f,1.f))*(1-behind)*(1-air)*(1-.75f*wall);
-    float closing=d>.5f?((v.velocity.x-ear_velocity.x)*to.x+(v.velocity.y-ear_velocity.y)*to.y+(v.velocity.z-ear_velocity.z)*to.z)/d:0;
+    float closing=d>.5f?((v.velocity.x-ear.velocity.x)*to.x+(v.velocity.y-ear.velocity.y)*to.y+(v.velocity.z-ear.velocity.z)*to.z)/d:0;
     t.pitch=v.pitch*std::clamp(343/(343+std::clamp(closing,-170.f,340.f)),.5f,2.f);
     t.loudness=gain;
     // A room answers about as loud from everywhere, so what is far away is mostly echo.
@@ -502,7 +514,7 @@ ARA void ara_sound_limit(uint32_t id,int copies) {
 }
 static uint32_t play(const AraVoice* set,std::shared_ptr<Sound> sound,std::shared_ptr<video::Pipe> pipe) {
     vec3 from;
-    {std::scoped_lock hold(lock);from=ear;}
+    {std::scoped_lock hold(lock);from=nearest(set->position).at;}
     int cast=0;
     float wall=set->spatial && wall_mask?between(from,*set,wall_mask,cast):0;
     auto start=int64_t(double(set->start)*rate*sound->pitch);
@@ -606,25 +618,25 @@ ARA void ara_duck(int index,int under,float by,float above) {
     ducks.erase(std::remove_if(ducks.begin(),ducks.end(),[&](const Duck& d) {return d.bus==index && d.under==under;}),ducks.end());
     if (by>0) ducks.push_back({index,under,by,above});
 }
-ARA void ara_listener(vec3 position,quat rotation,vec3 velocity) {
+ARA void ara_listener(int index,int count,vec3 position,quat rotation,vec3 velocity) {
     std::scoped_lock hold(lock);
-    ear=position;ear_turn=rotation;ear_velocity=velocity;
+    listening=std::clamp(count,1,4);
+    ears[std::clamp(index,0,3)]={position,velocity,rotation};
 }
 // Ten times a second for each voice, the ones that waited longest first.
 ARA void ara_walls(uint32_t mask) {
     constexpr int budget=8;
-    struct Look {uint32_t id; AraVoice set; uint64_t looked; float wall;};
+    struct Look {uint32_t id; AraVoice set; uint64_t looked; float wall; vec3 from;};
     static std::vector<Look> list;
     list.clear();
-    vec3 from;
     {
         std::scoped_lock hold(lock);
-        wall_mask=mask;from=ear;
-        for (auto& v:voices) if (v.id && v.set.spatial && v.set.gain>0 && clock_now-v.looked>=rate/10) list.push_back({v.id,v.set,v.looked,0});
+        wall_mask=mask;
+        for (auto& v:voices) if (v.id && v.set.spatial && v.set.gain>0 && clock_now-v.looked>=rate/10) list.push_back({v.id,v.set,v.looked,0,nearest(v.set.position).at});
     }
     if (list.size()>budget) {std::nth_element(list.begin(),list.begin()+budget,list.end(),[](const Look& a,const Look& b) {return a.looked<b.looked;});list.resize(budget);}
     int cast=0;
-    if (mask) for (auto& l:list) l.wall=between(from,l.set,mask,cast);
+    if (mask) for (auto& l:list) l.wall=between(l.from,l.set,mask,cast);
     std::scoped_lock hold(lock);
     rays=cast;
     for (auto& l:list) if (auto* v=find(l.id)) {v->want_wall=l.wall;v->looked=clock_now;}

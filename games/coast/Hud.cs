@@ -1,27 +1,26 @@
-/// <summary>Everything flat: title menu, race display, pause and results.</summary>
+/// <summary>What everybody at this screen shares: the title menu, pause and results.</summary>
 public sealed class Hud : Component
 {
     public Race Race = null!;
-    static readonly Color Ink = new(.93f, .94f, .945f), Hot = new(1, .48f, .09f), Water = new(.47f, .78f, 1), Faint = new(1, 1, 1, .12f), Glass = new(.05f, .06f, .07f, .66f);
-    static Font Big => Font.DisplayBold.Lean; static Font Head => Font.Display.Lean;
-    PauseMenu menu = null!; bool tyres; float revs, shown; double ended; Phase? last; Vector2 mapFrom; float mapScale; Vector2[] map = [];
+    internal static readonly Color Ink = new(.93f, .94f, .945f), Hot = new(1, .48f, .09f), Water = new(.47f, .78f, 1), Faint = new(1, 1, 1, .12f), Glass = new(.05f, .06f, .07f, .66f);
+    internal static Font Big => Font.DisplayBold.Lean;
+    /// <summary>The colour of a player in lists and on the map.</summary>
+    internal static Color Hue(Racer r) => r.Seat switch { 0 => Ink, 1 => Hot, 2 => new(.35f, .68f, 1), 3 => new(.45f, .85f, .5f), _ => new(1, .82f, .3f) };
+    PauseMenu menu = null!; double ended; Phase? last;
 
     public override void Start() { menu = Node.Add<PauseMenu>(m => { m.Restart = Race.Begin; m.Entries.Add(("Back to title", Race.ToMenu)); }); }
     public override void Draw()
     {
         var r = Race; menu.Allowed = r.Phase is Phase.Grid or Phase.Racing; if (r.Phase != last) { last = r.Phase; ended = r.Phase == Phase.Finished ? Time.Now + 3.4 : 0; if (last == Phase.Menu) Ui.Focus("Start race"); }
-        bool results = r.Phase == Phase.Finished && Time.Now > ended; App.MouseLook = r.Phase != Phase.Menu && !menu.Open && !results; Ui.Navigation = !App.MouseLook;
-        if (r.Phase == Phase.Menu) { Title(); return; }
-        if (Input.Pressed(Key.T) || Input.Pressed(Pad.Up)) tyres = !tyres;
-        if (!results) { Places(); Times(); if (!Race.Inside) Dial(); if (tyres) Tyres(); }
-        Map(); Centre(); if (results) Results();
+        bool results = r.Ended = r.Phase == Phase.Finished && Time.Now > ended; App.MouseLook = r.Phase != Phase.Menu && !menu.Open && !results; Ui.Navigation = !App.MouseLook;
+        if (r.Phase == Phase.Menu) Title(); else if (results) Results();
     }
 
     // ---- title
     void Title()
     {
         var s = Race.Settings; Ui.Shade(new(0, 0, 900, Ui.Height), new(.015f, .02f, .025f, .82f), default);
-        float x = 96, y = 150; Ui.Text("Storm Coast", x - 4, y, 124, Ink, font: Big); Ui.Text("4.3 km of open seafront, whatever the weather", x, y + 150, 27, Ink.Fade(.66f), font: Font.Regular); y += 236;
+        float x = 96, y = 120; Ui.Text("Storm Coast", x - 4, y, 124, Ink, font: Big); Ui.Text("4.3 km of open seafront, whatever the weather", x, y + 150, 27, Ink.Fade(.66f), font: Font.Regular); y += 236;
         int Turn(int v, int d, int from, int to) => v + d > to ? from : v + d < from ? to : v + d;
         void Row(string name, string value, Action<int> change)
         {
@@ -33,7 +32,8 @@ public sealed class Hud : Component
             if (d != 0) { change(d); Sound.Load("engine/sounds/tick.ogg")?.Play(.5f); }
         }
         Row("Car", Car.Paints[s.Paint].name, d => { s.Paint = Turn(s.Paint, d, 0, Car.Paints.Length - 1); Race.ToMenu(); });
-        Row("Laps", $"{s.Laps}", d => s.Laps = Turn(s.Laps, d, 1, 10)); Row("Rivals", $"{s.Rivals}", d => s.Rivals = Turn(s.Rivals, d, 0, 7)); Row("Rival pace", Race.Paces[s.Pace], d => s.Pace = Turn(s.Pace, d, 0, 2));
+        Row("Players here", $"{s.People}", d => Seats.Count = s.People = Turn(s.People, d, 1, Seats.Most));
+        Row("Laps", $"{s.Laps}", d => s.Laps = Turn(s.Laps, d, 1, 10)); Row("Rivals", $"{Math.Min(s.Rivals, 8 - s.People)}", d => s.Rivals = Turn(s.Rivals, d, 0, 8 - s.People)); Row("Rival pace", Race.Paces[s.Pace], d => s.Pace = Turn(s.Pace, d, 0, 2));
         Row("Weather", Race.Weathers[s.Weather], d => { s.Weather = Turn(s.Weather, d, 0, 3); Race.Weather(); Race.Player.Car.Lamps = s.Weather > 0; });
         Row("Driver aids", Race.Helps[s.Help], d => s.Help = Turn(s.Help, d, 0, 2)); Row("Gearbox", s.Automatic ? "Automatic" : "Manual", _ => s.Automatic = !s.Automatic);
         y += 18; if (Go(new(x, y, 520, 66), "Start race")) { Sound.Load("engine/sounds/go.ogg")?.Play(.5f); Race.Begin(); } y += 80; if (Go(new(x, y, 520, 50), "Quit", false)) App.Quit();
@@ -41,6 +41,8 @@ public sealed class Hud : Component
         (string, string)[] keys = [("W S", "Throttle, brake"), ("A D", "Steer"), ("Space", "Handbrake"), ("Q E", "Shift down, up"), ("C", "Camera"), ("B", "Look back"), ("T", "Tyres"), ("R", "Back to the road"), ("Esc", "Pause")];
         var box = new Rect(Ui.Width - 392, Ui.Height - 60 - keys.Length * 34 - 32, 320, keys.Length * 34 + 32); Ui.Glass(box, Glass, 10); float ky = box.Y + 16;
         foreach (var (key, does) in keys) { Ui.Text(key, new(box.X + 24, ky, 80, 34), 20, Ink, font: Font.Strong); Ui.Text(does, new(box.X + 112, ky, 200, 34), 20, Ink.Fade(.7f)); ky += 34; }
+        if (s.People == 1) return; box = new(box.X, box.Y - 32 - s.People * 34 - 20, 320, s.People * 34 + 32); Ui.Glass(box, Glass, 10); ky = box.Y + 16;
+        for (int i = 1; i <= s.People; ++i, ky += 34) { string with = Seats.Device(i); Ui.Text($"Player {i}", new(box.X + 24, ky, 100, 34), 20, Ink, font: Font.Strong); Ui.Text(with == "" ? "needs a gamepad" : with, new(box.X + 124, ky, 180, 34), 20, with == "" ? Hot : Ink.Fade(.7f)); }
     }
     static bool Go(Rect r, string label, bool strong = true)
     {
@@ -48,15 +50,41 @@ public sealed class Hud : Component
         Ui.Text(label, r, strong ? 28 : 23, strong ? new(.09f, .05f, .02f) : Ink, Align.Center, Font.Strong); return a.Clicked;
     }
 
-    // ---- race
+    Rect Panel(string title, float height)
+    {
+        Ui.Box(Ui.Screen, new(0, 0, 0, .35f)); var box = Ui.Screen.Middle(620, height); Ui.Glass(box, new(.04f, .05f, .06f, .72f), 14); Ui.Text(title, box.X + 44, box.Y + 34, 62, Ink, font: Big); return new(box.X + 44, box.Y + 130, box.W - 88, box.H - 170);
+    }
+    void Results()
+    {
+        var best = Race.Players.MinBy(r => r.Place)!; var p = Panel(best.Place == 1 ? $"{best.Name} won" : $"{best.Name} finished {Race.Ordinal(best.Place)}", 358 + Race.Racers.Count * 40); var head = p.CutTop(28); Ui.Text("Time", new(head.X + 230, head.Y, 150, 28), 18, Ink.Fade(.5f), Align.Right); Ui.Text("Best lap", new(head.X + 380, head.Y, head.W - 392, 28), 18, Ink.Fade(.5f), Align.Right);
+        foreach (var r in Race.Racers)
+        {
+            var row = p.CutTop(40); var c = Hue(r); if (r.Player) Ui.Box(row, c.Fade(.16f), 5); Ui.Text($"{r.Place}", new(row.X + 12, row.Y, 30, 40), 25, c.Fade(.7f), font: Font.Display); Ui.Text(r.Name, new(row.X + 52, row.Y, 200, 40), 26, c, font: Font.Display);
+            Ui.Text(r.Finished > 0 ? Race.Clocked(r.Finished) : "still racing", new(row.X + 230, row.Y, 150, 40), 25, Ink.Fade(r.Finished > 0 ? 1 : .5f), Align.Right, Font.Display); if (r.Best > 0) Ui.Text(Race.Clocked(r.Best), new(row.X + 380, row.Y, row.W - 392, 40), 25, Ink.Fade(.6f), Align.Right, Font.Display);
+        }
+        p.CutTop(24); if (Go(p.CutTop(62, 14), "Race again")) Race.Begin(); if (Go(p.CutTop(54, 14), "Back to title", false)) Race.ToMenu();
+    }
+}
+
+/// <summary>The display of the race for one player.</summary>
+public sealed class Board : Component
+{
+    public Race Race = null!; public View View = null!; bool tyres; float revs, shown; Vector2 mapFrom; float mapScale; Vector2[] map = [];
+    static Color Ink => Hud.Ink; static Color Hot => Hud.Hot; static Color Water => Hud.Water; static Color Faint => Hud.Faint; static Color Glass => Hud.Glass; static Font Big => Hud.Big;
+    public override void Draw()
+    {
+        if (Race.Phase == Phase.Menu) return; if (Input.Pressed("Tyres")) tyres = !tyres;
+        if (!Race.Ended) { Places(); Times(); if (!View.Inside) Dial(); if (tyres) Tyres(); }
+        Map(); Centre();
+    }
     void Places()
     {
         var me = Race.Player; string n = $"{me.Place}"; float w = Ui.Text(n, 56, 42, 104, Ink, font: Big); Ui.Text($"/{Race.Racers.Count}", 62 + w, 100, 44, Ink.Fade(.85f), font: Font.Display);
         if (Race.Racers.Count < 2) return; var box = new Rect(40, 178, 262, Race.Racers.Count * 34 + 20); Ui.Glass(box, Glass, 8); float y = box.Y + 10;
         foreach (var r in Race.Racers)
         {
-            var c = r.Player ? Hot : Ink; if (r.Player) Ui.Box(new(box.X, y, box.W, 34), Hot.Fade(.13f)); Ui.Text($"{r.Place}", new(box.X + 14, y, 26, 34), 23, c.Fade(.7f), font: Font.Display); Ui.Text(r.Name, new(box.X + 46, y, 130, 34), 25, c, font: Font.Display);
-            if (!r.Player && Race.Phase != Phase.Grid) { float gap = (r.Distance - me.Distance) / MathF.Max(18, (r.Distance > me.Distance ? me : r).Car.Vehicle.Speed); Ui.Text($"{(gap >= 0 ? "+" : "−")}{MathF.Abs(gap):0.0}", new(box.Right - 94, y, 80, 34), 23, Ink.Fade(.6f), Align.Right, Font.Display); }
+            var c = Hud.Hue(r); if (r == me) Ui.Box(new(box.X, y, box.W, 34), c.Fade(.13f)); Ui.Text($"{r.Place}", new(box.X + 14, y, 26, 34), 23, c.Fade(.7f), font: Font.Display); Ui.Text(r.Name, new(box.X + 46, y, 130, 34), 25, c, font: Font.Display);
+            if (r != me && Race.Phase != Phase.Grid) { float gap = (r.Distance - me.Distance) / MathF.Max(18, (r.Distance > me.Distance ? me : r).Car.Vehicle.Speed); Ui.Text($"{(gap >= 0 ? "+" : "−")}{MathF.Abs(gap):0.0}", new(box.Right - 94, y, 80, 34), 23, Ink.Fade(.6f), Align.Right, Font.Display); }
             y += 34;
         }
     }
@@ -74,7 +102,7 @@ public sealed class Hud : Component
         for (int i = 0; i <= 9; ++i) { var (s, c) = MathF.SinCos((from + At(i * 1000)) * Maths.Degrees); var d = new Vector2(s, -c); Ui.Line(o + d * 127, o + d * 136, Ink.Fade(.5f), 2); }
         Ui.Arc(o, 116, 5, -130, 80, Faint); Ui.Arc(o, 116, 5, -130, 80 * v.Brake, new(1, .25f, .15f)); Ui.Arc(o, 116, 5, 50, 80, Faint); float push = 80 * v.Throttle; Ui.Arc(o, 116, 5, 130 - push, push, new(.45f, .9f, .5f));
         Ui.Text(v.Gear switch { < 0 => "R", 0 => "N", var g => $"{g}" }, new Rect(o.X - 80, o.Y - 74, 160, 106), 122, Ink, Align.Center, Font.DisplayBold); shown = Maths.Damp(shown, MathF.Abs(v.Kph), 18, App.FrameStep);
-        Ui.Text($"{shown:0}", new Rect(o.X - 80, o.Y + 42, 160, 50), 56, Ink, Align.Center, Head); Ui.Text("km/h", new Rect(o.X - 60, o.Y + 88, 120, 26), 21, Ink.Fade(.65f), Align.Center);
+        Ui.Text($"{shown:0}", new Rect(o.X - 80, o.Y + 42, 160, 50), 56, Ink, Align.Center, Font.Display.Lean); Ui.Text("km/h", new Rect(o.X - 60, o.Y + 88, 120, 26), 21, Ink.Fade(.65f), Align.Center);
         float lift = 0, slip = 0; foreach (var w in v.Wheels) if (w.Grounded) { slip = MathF.Max(slip, w.Sliding); lift = MathF.Max(lift, Aquaplaning(v, w)); }
         float x = o.X - 128, y = o.Y + 160; void Aid(string name, bool on, Color c) => x += Ui.Text(name, x, y, 23, on ? c : Ink.Fade(.42f), font: Font.Display) + 20;
         Aid("ABS", v.Help > 0 && v.Brake > .3f && slip > .1f, Hot); Aid("TC", v.Help > 0 && v.Throttle > .3f && slip > .1f, Hot); Aid("ESC", v.Help > 0 && MathF.Abs(v.SlideAngle) > .1f && v.Speed > 8, Hot); Aid("AQUAPLANING", lift > .3f, Water);
@@ -98,26 +126,12 @@ public sealed class Hud : Component
         }
         Vector2 At(Vector2 p) => new(52 + (p.X - mapFrom.X) * mapScale, Ui.Height - 48 - (p.Y - mapFrom.Y) * mapScale); Vector2[] path = [.. map.Select(At)];
         Ui.Lines(path, new(0, 0, 0, .4f), 9); Ui.Lines(path, Ink.Fade(.9f), 4); var start = At(Race.Track.Pose(0).at.XZ()); Ui.Line(start - new Vector2(0, 8), start + new Vector2(0, 8), Ink, 3);
-        foreach (var r in Race.Racers.AsEnumerable().Reverse().OrderBy(r => r.Player)) { var p = At(r.Car.Position.XZ()); Ui.Circle(p, r.Player ? 9 : 6.5f, new(0, 0, 0, .7f)); Ui.Circle(p, r.Player ? 7.5f : 5, r.Player ? Hot : new(.62f, .68f, .73f)); }
+        foreach (var r in Race.Racers.AsEnumerable().Reverse().OrderBy(r => r == Race.Player ? 2 : r.Player ? 1 : 0)) { var p = At(r.Car.Position.XZ()); Ui.Circle(p, r.Player ? 9 : 6.5f, new(0, 0, 0, .7f)); Ui.Circle(p, r.Player ? 7.5f : 5, r.Player ? Hud.Hue(r) : new(.62f, .68f, .73f)); }
     }
     void Centre()
     {
-        float left = (float)(Race.CallUntil - Time.Now); if (left > 0) using (Ui.Fade(Maths.Clamp01(left * 3))) Ui.Text(Race.Call, new Rect(0, 250, Ui.Width, 130), 118, Ink, Align.Center, Big);
-        left = (float)(Race.NoteUntil - Time.Now); if (left > 0) using (Ui.Fade(Maths.Clamp01(left * 3))) Ui.Text(Race.Note, new Rect(0, 176, Ui.Width, 50), 38, Ink, Align.Center, Font.Display);
-        if (Race.Phase == Phase.Racing && Race.Player.Pilot.Enabled == false && Vector3.Dot(Race.Player.Car.Node.Forward, Race.Track.Line.Direction(Race.Player.Distance + Track.StartAt)) < -.3f && Race.Player.Car.Vehicle.Speed > 4) Ui.Text("Wrong way", new Rect(0, 236, Ui.Width, 60), 54, Hot, Align.Center, Big);
-    }
-    Rect Panel(string title, float height)
-    {
-        Ui.Box(Ui.Screen, new(0, 0, 0, .35f)); var box = Ui.Screen.Middle(620, height); Ui.Glass(box, new(.04f, .05f, .06f, .72f), 14); Ui.Text(title, box.X + 44, box.Y + 34, 62, Ink, font: Big); return new(box.X + 44, box.Y + 130, box.W - 88, box.H - 170);
-    }
-    void Results()
-    {
-        var p = Panel(Race.Player.Place == 1 ? "You won" : $"You finished {Race.Ordinal(Race.Player.Place)}", 358 + Race.Racers.Count * 40); var head = p.CutTop(28); Ui.Text("Time", new(head.X + 230, head.Y, 150, 28), 18, Ink.Fade(.5f), Align.Right); Ui.Text("Best lap", new(head.X + 380, head.Y, head.W - 392, 28), 18, Ink.Fade(.5f), Align.Right);
-        foreach (var r in Race.Racers)
-        {
-            var row = p.CutTop(40); if (r.Player) Ui.Box(row, Hot.Fade(.16f), 5); var c = r.Player ? Hot : Ink; Ui.Text($"{r.Place}", new(row.X + 12, row.Y, 30, 40), 25, c.Fade(.7f), font: Font.Display); Ui.Text(r.Name, new(row.X + 52, row.Y, 200, 40), 26, c, font: Font.Display);
-            Ui.Text(r.Finished > 0 ? Race.Clocked(r.Finished) : "still racing", new(row.X + 230, row.Y, 150, 40), 25, Ink.Fade(r.Finished > 0 ? 1 : .5f), Align.Right, Font.Display); if (r.Best > 0) Ui.Text(Race.Clocked(r.Best), new(row.X + 380, row.Y, row.W - 392, 40), 25, Ink.Fade(.6f), Align.Right, Font.Display);
-        }
-        p.CutTop(24); if (Go(p.CutTop(62, 14), "Race again")) Race.Begin(); if (Go(p.CutTop(54, 14), "Back to title", false)) Race.ToMenu();
+        var me = Race.Player; float left = (float)(me.CallUntil - Time.Now); if (left > 0) using (Ui.Fade(Maths.Clamp01(left * 3))) Ui.Text(me.Call, new Rect(0, 250, Ui.Width, 130), 118, Ink, Align.Center, Big);
+        left = (float)(me.NoteUntil - Time.Now); if (left > 0) using (Ui.Fade(Maths.Clamp01(left * 3))) Ui.Text(me.Note, new Rect(0, 176, Ui.Width, 50), 38, Ink, Align.Center, Font.Display);
+        if (Race.Phase == Phase.Racing && !me.Pilot.Enabled && Vector3.Dot(me.Car.Node.Forward, Race.Track.Line.Direction(me.Distance + Track.StartAt)) < -.3f && me.Car.Vehicle.Speed > 4) Ui.Text("Wrong way", new Rect(0, 236, Ui.Width, 60), 54, Hot, Align.Center, Big);
     }
 }

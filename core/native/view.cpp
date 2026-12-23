@@ -43,6 +43,11 @@ struct View final : wi::RenderPath3D {
     float exposure_rate=1.2f;
     int retake=0;           // frames until the probes look again, as they looked before everything had arrived
     int settle=0;           // frames in which the exposure follows at once: after a cut, and while the light of a new level gathers
+    AraPicture picture{};   // the settings it has
+    bool set=false;
+    CameraComponent drawn;  // the game has already moved the camera, so the last picture's is kept here
+    XMFLOAT3 last{},moving{}; // where the eye was, and how fast it goes, for the rain
+    double travel=0;
     void ResizeBuffers() override {RenderPath3D::ResizeBuffers();cut=true;}
 };
 
@@ -75,8 +80,7 @@ static gpu::Texture final_image;
 static std::string dropped;
 static AraInput input;
 static SDL_GameController* pads[4];
-static AraPicture picture{};
-static bool picture_set=false;
+static AraPicture wanted{};  // as the game asked, for views that come later
 static AraCamera lens{};
 static Entity weather_entity;
 static std::vector<std::unique_ptr<wi::TrailRenderer>> ribbons,ribbons_drawn;
@@ -111,13 +115,38 @@ static void make_swapchain(int w,int h,bool vsync) {
     if (!device->CreateSwapChain(&desc,native_window(window),&swap)) fail("Cannot create the swapchain");
 }
 
+// ---- several people at one window. Everything in this file means the view of one of them, and sit() makes it that of another.
+struct Seat {std::unique_ptr<View> view; CameraComponent camera; AraCamera lens{}; Rect frame{0,0,0,0};};
+static std::vector<std::unique_ptr<Seat>> others;   // all but the first
+static int taken=0;                                 // whose view it is now
+static vec4 parts[4]{{0,0,1,1}};                    // of the area, for each of them
+static Rect area{0,0,0,0};                          // where all of their pictures together sit in the output
+int viewer=0;                                       // whose picture is being drawn, see seats in renderer.py
+std::vector<const CameraComponent*> other_eyes;     // things are as fine as the nearest of them needs
+static void sit(int n) {
+    auto change=[](Seat& s) {std::swap(view,s.view);std::swap(camera,s.camera);std::swap(lens,s.lens);std::swap(frame,s.frame);};
+    if (n==taken) return;
+    if (taken) change(*others[size_t(taken-1)]);
+    if (n) change(*others[size_t(n-1)]);
+    taken=n;
+}
+static int seats() {return int(others.size())+1;}
+
 static void dock(int x,int y,int w,int h) {
     w=std::max(16,w);h=std::max(16,h);
-    bool changed=w!=frame.right-frame.left || h!=frame.bottom-frame.top;
-    frame={x,y,x+w,y+h};
-    if (!changed) return;
-    device->WaitForGPU();
-    view->init(uint32_t(w),uint32_t(h));
+    area={x,y,x+w,y+h};
+    bool waited=false;
+    for (int i=0;i<seats();++i) {
+        sit(i);
+        auto& p=parts[i];
+        Rect to{x+int(std::lround(p.x*w)),y+int(std::lround(p.y*h)),x+int(std::lround((p.x+p.z)*w)),y+int(std::lround((p.y+p.w)*h))};
+        bool changed=to.right-to.left!=frame.right-frame.left || to.bottom-to.top!=frame.bottom-frame.top;
+        frame=to;
+        if (!changed) continue;
+        if (!waited) {device->WaitForGPU();waited=true;}
+        view->init(uint32_t(to.right-to.left),uint32_t(to.bottom-to.top));
+    }
+    sit(0);
 }
 static float frame_width() {return float(frame.right-frame.left);}
 static float frame_height() {return float(frame.bottom-frame.top);}
@@ -213,7 +242,7 @@ ARA int ara_init(const AraInit* init) {
     view->scene=scene;
     default_sampler=*wi::renderer::GetSampler(SAMPLER_OBJECTSHADER);
     make_final();
-    frame={0,0,out_width,out_height};
+    area=frame={0,0,out_width,out_height};
     view->init(uint32_t(out_width),uint32_t(out_height));
     view->Load();
     view->Start();
@@ -238,6 +267,8 @@ ARA void ara_shutdown() {
     device->WaitForGPU();
     shutdown_physics();
     shutdown_models();
+    sit(0);
+    others.clear();
     view->Stop();
     scene->Clear();
     view.reset();
@@ -522,9 +553,8 @@ static Rain rain;
 
 // Drops fall relative to the camera, so driving through rain makes it come at you.
 static void rain_pass(float dt,bool jumped) {
-    static XMFLOAT3 last;
-    static XMFLOAT3 moving{};
-    static double travel;
+    auto &last=view->last,&moving=view->moving;
+    auto& travel=view->travel;
     auto eye=camera.Eye;
     if (jumped) moving={};
     else if (dt>0) {
@@ -550,6 +580,31 @@ static void rain_pass(float dt,bool jumped) {
     passes[0].params1={rain.amount,float(std::fmod(elapsed_time,600.)),color,0};
 }
 
+// Everything one view needs before it is drawn. True while its light has to follow at once.
+static bool look_ahead(float dt) {
+    place_camera();
+    view->PreUpdate();
+    if (!lens.cut && !view->cut) view->camera_previous=view->drawn;
+    globals.time=float(std::fmod(elapsed_time,3600.));
+    globals.dt=dt;
+    globals.eye=lv(camera.Eye);
+    globals.pixel=2*std::tan(camera.fov*.5f)/frame_height()/std::max(.1f,view->resolutionScale);
+    rain_pass(dt,lens.cut || view->cut);
+    view->setEyeAdaptionRate(view->settle>0 ? 1000.f : view->exposure_rate);
+    auto& flash=scene->weather.rain_color;
+    bool now=view->settle>0 || lens.cut || view->cut || flash.x+flash.y+flash.z>0;
+    if (view->settle>0) --view->settle;
+    if (lens.cut || view->cut) {
+        view->temporalAAResources.frame=0;
+        view->volumetriccloudResources.frame=0;
+        view->fsr2Resources.fsr2_constants.frameIndex=0;
+        view->cut=false;
+        lens.cut=0;
+        view->settle=std::max(view->settle,3);
+    }
+    return now;
+}
+
 ARA void ara_render(float dt) {
     using Clock=std::chrono::steady_clock;
     auto start=Clock::now();
@@ -562,32 +617,13 @@ ARA void ara_render(float dt) {
     if (LightRaysArrived()) ara_settle(); // what was gathered without them is darkness
     flush_meshes();
     update_instances();
-    place_camera();
-    view->PreUpdate();
-    static wi::scene::CameraComponent drawn; // the game has already moved the camera, so the last picture's is kept here
-    if (!lens.cut && !view->cut) view->camera_previous=drawn;
-    globals.time=float(std::fmod(elapsed_time,3600.));
-    globals.dt=dt;
-    globals.eye=lv(camera.Eye);
-    globals.pixel=2*std::tan(camera.fov*.5f)/frame_height()/std::max(.1f,view->resolutionScale);
-    rain_pass(dt,lens.cut || view->cut);
-    view->setEyeAdaptionRate(view->settle>0 ? 1000.f : view->exposure_rate);
+    sit(0);
+    bool flashing=look_ahead(dt);
     {
         static int beat=0;
-        auto& flash=scene->weather.rain_color;
-        bool flashing=flash.x+flash.y+flash.z>0;
-        wi::renderer::SetSkyBeat(view->settle>0 || lens.cut || view->cut || flashing || view->retake>0 ? -1 : ++beat&0xffff);
+        wi::renderer::SetSkyBeat(flashing || view->retake>0 ? -1 : ++beat&0xffff);
     }
-    if (view->settle>0) --view->settle;
     if (view->retake>0 && --view->retake==0) for (size_t i=0;i<scene->probes.GetCount();++i) scene->probes[i].SetDirty();
-    if (lens.cut || view->cut) {
-        view->temporalAAResources.frame=0;
-        view->volumetriccloudResources.frame=0;
-        view->fsr2Resources.fsr2_constants.frameIndex=0;
-        view->cut=false;
-        lens.cut=0;
-        view->settle=std::max(view->settle,3);
-    }
     {
         auto cmd=device->BeginCommandList();
         upload_textures(cmd);
@@ -607,8 +643,25 @@ ARA void ara_render(float dt) {
         view->PreRender();
         view->Render();
         view->PostRender();
+        view->drawn=camera;
+        // The world has moved on once by now. The others only look at it, at the same moment.
+        const float now[]={view->frameCB.time,view->frameCB.time_previous,view->frameCB.delta_time};
+        for (viewer=1;viewer<seats();++viewer) {
+            sit(viewer);
+            look_ahead(dt);
+            upload_globals(device->BeginCommandList());
+            for (auto& r:ribbons_drawn) wi::renderer::DrawTrail(r.get());
+            view->Update(dt);
+            view->PostUpdate();
+            view->PreRender();
+            view->frameCB.time=now[0];view->frameCB.time_previous=now[1];view->frameCB.delta_time=now[2];
+            view->Render();
+            view->PostRender();
+            view->drawn=camera;
+        }
+        viewer=0;
+        sit(0);
     } else stats.update_ms=since();
-    drawn=camera;
 
     auto cmd=device->BeginCommandList();
     wi::renderer::ProcessDeferredTextureRequests(cmd);
@@ -631,9 +684,13 @@ ARA void ara_render(float dt) {
         bool lines=!flat && !highlighted.empty();
         if (lines) draw_highlight(cmd);
         GetDevice()->RenderPassBegin(&final_image,cmd);
-        if (flat) finish_flat(cmd); else blit(view->GetRenderResult3D(),frame,wi::image::QUALITY_LINEAR);
+        if (flat) finish_flat(cmd);
+        else {
+            for (int i=0;i<seats();++i) {sit(i);blit(view->GetRenderResult3D(),frame,wi::image::QUALITY_LINEAR);}
+            sit(0);
+        }
         device->RenderPassEnd(cmd);
-        draw_ui(cmd,flat?nullptr:view->GetGUIBlurredBackground(),lines?&highlight_mask:nullptr);
+        draw_ui(cmd,flat || seats()>1?nullptr:view->GetGUIBlurredBackground(),lines?&highlight_mask:nullptr);
         wi::profiler::EndRange(range);
     }
     if (window) {
@@ -870,7 +927,7 @@ ARA void ara_object_set(uint64_t id,const AraObject* v) {
     o->SetNotVisibleInReflections(v->flags&8);
     o->SetWetmapEnabled(false); // AraWeather wets surfaces
     o->SetNotVisibleInMainCamera(v->flags&32);
-    o->_flags=v->flags&64?o->_flags|1u<<29:o->_flags&~(1u<<29); // see sky_probe in renderer.py
+    o->_flags=(o->_flags&~(7u<<29))|(v->flags&64?1u<<29:0)|(v->flags>>8&3)<<30; // see sky_probe and seats in renderer.py
     o->SetUserStencilRef(uint8_t(v->stencil));
 }
 
@@ -1112,6 +1169,7 @@ ARA void ara_camera(const AraCamera* v) {
     lens.cut=cut;
     place_camera();
 }
+ARA void ara_seat(int index) {sit(std::clamp(index,0,seats()-1));}
 // The picture shakes by less than a pixel for smooth edges. What is drawn over it must not shake along.
 ARA void ara_project(int count,const vec3* world,vec3* screen) {
     auto matrix=camera.GetViewProjection();
@@ -1228,8 +1286,7 @@ ARA int ara_ocean_height(int count,const vec3* at,vec3* surface) {
 
 // ---- picture
 ARA int ara_ray_tracing() {return ray_tracing();}
-ARA void ara_picture(const AraPicture* p) {
-    AraPicture v=*p;
+static void set_picture(AraPicture v) {
     bool rt=ray_tracing();
     if (!rt) {
         if (v.reflections==2) v.reflections=1;
@@ -1237,6 +1294,8 @@ ARA void ara_picture(const AraPicture* p) {
         if (v.shadows==2) v.shadows=1;
         if (v.ao==4) v.ao=3;
     }
+    auto& picture=view->picture;
+    const bool picture_set=view->set;
     if (picture_set && !std::memcmp(&picture,&v,sizeof v)) return;
     // Each switch below recreates render targets, so touch only what differs.
     auto changed=[&](auto AraPicture::* field) {return !picture_set || picture.*field!=v.*field;};
@@ -1320,6 +1379,8 @@ ARA void ara_picture(const AraPicture* p) {
     if (!picture_set || (picture.outline.w>0)!=(v.outline.w>0)) view->setOutlineEnabled(v.outline.w>0);
     view->setOutlineThickness(v.outline.w);
     view->setOutlineColor({v.outline.x,v.outline.y,v.outline.z,1});
+    // What one of them does not see may be right in front of another.
+    v.occlusion=v.occlusion && seats()==1;
     view->setOcclusionCullingEnabled(v.occlusion);
     wi::renderer::SetOcclusionCullingEnabled(v.occlusion);
     wi::renderer::SetVariableRateShadingClassification(v.vrs);
@@ -1331,7 +1392,35 @@ ARA void ara_picture(const AraPicture* p) {
     }
     if (rebuild) view->cut=true;
     picture=v;
-    picture_set=true;
+    view->set=true;
+}
+ARA void ara_picture(const AraPicture* p) {
+    wanted=*p;
+    for (int i=0;i<seats();++i) {sit(i);set_picture(wanted);}
+    sit(0);
+}
+ARA void ara_seats(int count,const vec4* of) {
+    count=std::clamp(count,1,4);
+    if (count==seats() && !std::memcmp(parts,of,sizeof(vec4)*size_t(count))) return;
+    sit(0);
+    device->WaitForGPU();
+    std::memcpy(parts,of,sizeof(vec4)*size_t(count));
+    others.resize(std::min(others.size(),size_t(count-1)));
+    while (seats()<count) {
+        auto s=std::make_unique<Seat>();
+        s->view=std::make_unique<View>();
+        s->view->camera=&camera; // sit() puts this one's there
+        s->view->scene=scene;
+        s->view->setSceneUpdateEnabled(false);
+        s->view->init(16,16);
+        s->view->Load();
+        s->view->Start();
+        others.push_back(std::move(s));
+    }
+    other_eyes.clear();
+    for (auto& s:others) other_eyes.push_back(&s->camera);
+    dock(area.left,area.top,area.right-area.left,area.bottom-area.top);
+    ara_picture(&wanted);
 }
 
 ARA uint64_t ara_pick(vec3 origin,vec3 direction,float distance,vec3* point,vec3* normal,float* hit) {

@@ -43,7 +43,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
-- More: AmbienceZone StraySounds Animator Area Cinema Dialogue Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Texts Language LookZone Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap VideoOn Video Ask Answer Web
+- More: AmbienceZone StraySounds Animator Area Cinema Dialogue Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Texts Language LookZone Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap VideoOn Video Ask Answer Web
 
 ## App
 
@@ -148,6 +148,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `bool Alive` False once destroyed. Keep references, but check this before using them later.
 - `string Prefab` Path of the scene or prefab this node was made from.
 - `bool Helper` Made by a component while running. Left out of scene files and of the editor's tree.
+- `int Seat` Whose it is when several people play at one screen, see Seats: 1 to 4, 0 for nobody's. Everything below it belongs to the same player, unless it says otherwise.
 - `bool Active` Inactive nodes neither run nor render, and neither do their children.
 - `bool Mine` In a network game: it belongs to you, so your machine moves it and decides about it. True for everything without a Shared, and when you play alone.
 - `Vector3 Angles` Pitch, yaw and roll in degrees, relative to the parent.
@@ -274,7 +275,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `Vector3? Ears` Where the player hears from when that is not the eye, such as the place a high camera looks at. MapCamera sets it.
 - `Texture Into` Draw into this image instead of the window, made with Texture.Canvas(w, h, true): monitors, maps, cameras of a robot. Use it as the GlowMap of a material or in Ui.Image.
 - `float Interval` Seconds between pictures of a camera that draws into an image.
-- `static Camera Main` The camera that shows now.
+- `static Camera Main` The camera that shows now. For code of one of several players at one screen, that player's.
 - `float Near; float Far; float Aperture; int Priority`
 - `static void Shake(float strength)` Shake with the strength of an event: .2 footstep, .5 shot, 1 explosion.
 - `static void Shake(float strength, Vector3 at, float reach)` Shake that fades with distance from the event.
@@ -644,22 +645,22 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Vector2 Look` Look motion in degrees for this frame, from the mouse or the right stick.
 - `static float LookSpeed` The player's choice, see Settings.
 - `static Vector2 Mouse; static Vector2 Wheel; static bool Focused; static bool KeysTaken; static bool InvertY`
-- `static Vector2 Triggers(int player = 0)` Left and right trigger, 0 to 1.
-- `static void Bind(string action, params Key[] keys)` Give a control its keys. The ones for moving, "Forward", "Back", "Left", "Right", "Jump", "Run" and "Crouch", exist already. Players can move every control to another key in the settings.
+- `static bool Down(Pad b, int pad = -1)` pad is the number of a gamepad from 0 on. Left out, it is that of the player whose code runs, see Seats.
+- `static Vector2 Triggers(int pad = -1)` Left and right trigger, 0 to 1.
+- `static void Bind(string action, params Key[] keys)` Give a control its keys. The ones for moving, "Forward", "Back", "Left", "Right", "Jump", "Run" and "Crouch", exist already. Players can move every control to another key in the settings. Where two people share a keyboard, the first key is for the one and the second for the other.
 - `static void Bind(string action, Pad button, params Key[] keys)` Keys and a gamepad button at once: Input.Bind("Reload", Pad.X, Key.R).
 - `static string Keys(string action)` What to press for a control, for prompts: "E", "Left Shift", or the gamepad button while one is in use.
 - `static float Axis(Key negative, Key positive)` -1 to 1 from two keys.
-- `static void Script(string script)` Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Mouse=4:0@1-2" looks around, "Click=Play@1" clicks the button with that name, "Click=960:540@1" a place in interface units, Double= does it twice, "At=960:540@1-1.5" glides the pointer there, "Wheel=-1@2" scrolls, "Type=hello@3" types.
+- `static void Script(string script)` Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Mouse=4:0@1-2" looks around, "Click=Play@1" clicks the button with that name, "Click=960:540@1" a place in interface units, Double= does it twice, "At=960:540@1-1.5" glides the pointer there, "Wheel=-1@2" scrolls, "Type=hello@3" types. "2:LX=1@0-3" and "2:PadA@1" are the second gamepad, which is there from then on.
 - `static bool Down(Key k)`
 - `static bool Pressed(Key k)`
 - `static bool Released(Key k)`
-- `static bool Down(Pad b, int player = 0)`
-- `static bool Pressed(Pad b, int player = 0)`
-- `static bool Released(Pad b, int player = 0)`
-- `static bool HasPad(int player = 0)`
-- `static Vector2 LeftStick(int player = 0)`
-- `static Vector2 RightStick(int player = 0)`
-- `static void Rumble(float low, float high, float seconds, int player = 0)`
+- `static bool Pressed(Pad b, int pad = -1)`
+- `static bool Released(Pad b, int pad = -1)`
+- `static bool HasPad(int pad = -1)`
+- `static Vector2 LeftStick(int pad = -1)`
+- `static Vector2 RightStick(int pad = -1)`
+- `static void Rumble(float low, float high, float seconds, int pad = -1)`
 - `static void Bind(string action, params Pad[] buttons)`
 - `static bool Down(string action)`
 - `static bool Pressed(string action)`
@@ -1463,7 +1464,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Warm` Smoothed 0..1 while hovered or focused, for animation.
 - `bool Hover; bool Held; bool Double; bool RightClicked; bool Focused`
 
-**static class Ui** — Everything flat: drawing, text and controls. Call it from Component.Draw, every frame. The screen is always 1080 units high, from the top left, whatever the window size.
+**static class Ui** — Everything flat: drawing, text and controls. Call it from Component.Draw, every frame. The screen is always 1080 units high, from the top left, whatever the window size. When several people share it, Width and Height are those of the player's part, see Seats.
 - `static float Scale` Pixels per unit.
 - `static bool Mirrored` True while the screen runs from right to left, as in Arabic. Layouts turn around by themselves; x still counts from where reading starts.
 - `static int Layer` Later layers cover earlier ones, whatever the order of calls. 0 to 3.
@@ -2138,6 +2139,18 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Phase` Share of the way at which it starts, so that several do not move as one.
 - `bool Running` Stands still until this is on.
 - `float Speed`
+
+**static class Seats** — Several people at one screen. Say how many there are with Seats.Count, and give the node of each player a Seat from 1 on. Whatever hangs below it, and whatever its components make, belongs to that player: their Input is what this one player does, their camera shows in this player's part of the window, and Ui and Camera.ToScreen mean that part. So code that was written for one player works for four. Everyone gets a gamepad. When there is one too few, the first plays with keyboard and mouse. Two without any gamepad share the keyboard: of every control's keys, the first belongs to the one and the second to the other.
+- `static int Count` How many people play here, 1 to 4.
+- `static bool Stacked` Two people one above the other, which suits driving, instead of side by side.
+- `static int Now` Whose code runs right now, 1 to 4. 0 is nobody's, such as the rules of the game or a menu: it hears every gamepad and draws on the whole window.
+- `static bool Divided` The window is divided. It is as soon as each of them has a camera, and not while a camera without a seat has a higher Priority, as for a menu, a film or one picture that all share.
+- `static int Most`
+- `static string Device(int seat)` What somebody plays with, for the screen where people join: "Keyboard", "Gamepad", "Gamepad 2", or nothing as long as there is no device for them.
+- `static Seats.Turn As(int seat)` Do something as one of the players: using (Seats.As(2)) Input.Pressed("Jump"). For code that belongs to nobody.
+
+**struct Seats.Turn** — Goes back to whoever it was before when it is disposed.
+- `void Dispose()`
 
 **struct Wait** — What a sequence waits for before it goes on: "yield return 2f" is two seconds of game time, Wait.Until(() => door.Open) something that has to happen, Wait.Tick the next tick, Wait.For(Other()) all of another sequence, and Wait.Tween(1, t => …) a value that is driven meanwhile. A Sequence that runs already can be waited for as well.
 - `static Wait Tick`

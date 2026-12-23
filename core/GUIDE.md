@@ -416,6 +416,27 @@ record struct Shove(Vector3 At, Vector3 Way);
 
 `games/splash` is a whole game made like this, with a menu that hosts, lists and joins.
 
+## Several people at one screen
+
+![two at one screen](../docs/pictures/seats.jpg)
+
+Up to four can play at one window, each with their own part of it. Write the game for one player, then say how many there are and give each player's node a seat:
+
+```csharp
+Seats.Count = 2; Seats.Stacked = true;                                         // one above the other suits driving; without it they sit side by side
+for (int i = 1; i <= Seats.Count; ++i) { var p = Player(Places[i]); p.Seat = i; } // everything below it, and all that its components make, belongs to this player
+```
+
+- In the code of a player's components, `Input` is what this one player does, `Camera.Main` and `Camera.Shake` are their camera, and `Ui.Width`, `Ui.Text` and `Camera.ToScreen` mean their part of the window. So `if (Input.Pressed("Jump"))` and a display in `Draw` need no change.
+- The window is divided once each of them has a camera. Whoever is out still needs one, such as a view from afar. A camera without a seat and with a higher `Priority` takes the whole window: a menu, a film, the results.
+- Code of nodes without a seat, such as the rules, hears all gamepads and draws over the whole window. `using (Seats.As(2))` does something as the second player.
+- With fewer gamepads than people the first has the keyboard and mouse. Two without any gamepad share the keyboard: of every control's keys the first belongs to the one and the second to the other, so bind two: `Input.Bind("Shove", Pad.X, Key.Mouse1, Key.J)`. `Seats.Device(2)` says what somebody plays with, for the menu.
+- Things of a player that are marked `Foreground` or `OnlyShadow`, such as the arms in a first person game, show only to them. Sounds are heard from whoever is nearest.
+- Try it without gamepads: `--input "W@1-3,2:LY=1@1-3,2:PadA@2"` presses keys for the first and a second gamepad for the other.
+- It works in 3D. 2D games show one picture to all. Weather, places that look different and water over the eyes follow the first player, and glass panels are not frosted.
+
+It goes together with the network: `splash` takes two at one sofa into a game with others, `coast` lets four race. Start them with `here=2` to see it.
+
 ## The internet
 
 ```csharp
