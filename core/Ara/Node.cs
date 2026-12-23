@@ -32,6 +32,8 @@ public sealed class Node
     public bool Alive { get; private set; } = true;
     /// <summary>Path of the scene or prefab this node was made from.</summary>
     public string? Prefab { get; set; }
+    /// <summary>In a copy of a scene: its name in that file, which stays when it is renamed. See World.From.</summary>
+    internal string? Origin;
     /// <summary>Made by a component while running. Left out of scene files and of the editor's tree.</summary>
     public bool Helper { get; set; }
 
@@ -126,7 +128,7 @@ public sealed class Node
     public Node SetParent(Node? to, bool keepWorld = true)
     {
         for (var p = to; p != null; p = p.Parent) if (p == this) throw new InvalidOperationException($"{Name} cannot be its own ancestor");
-        var (at, turn) = (Position, Rotation);
+        var (at, turn) = (Position, Rotation); if (to != parent) Origin = null;
         (Parent?.children ?? World.roots).Remove(this);
         parent = to;
         (Parent?.children ?? World.roots).Add(this);

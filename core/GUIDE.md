@@ -69,7 +69,18 @@ Movement between ticks is smoothed for you. Use `Node.Teleport` when something s
 
 **Materials.** `Surfaces` has ready ones that stay sharp up close: `Concrete Brick Wood Shingles Thatch Metal Paint Asphalt Cobbles Tiles Facade Panels Rock Ground Scanned CarPaint Lava Ice Fabric…`. `Scan` has 34 photographed grounds, rocks and walls. Or `new Material(color, roughness, metalness)` with your own maps.
 
-**Scenes.** Everything you can build in code you can also place in the editor and save as a `.scene` file: `World.Load("Level1.scene")`. `World.Place("Prefabs/Crate.scene", at)` adds a scene as one node.
+**Scenes.** Everything you can build in code you can also place in the editor and save as a `.scene` file: `World.Load("Level1.scene")`. `World.Place("Prefabs/Crate.scene", at)` adds a scene as one node. A placed scene follows its file, also while the editor is open and another program writes it, and it keeps what you change in it: move its lid, give its lamp another colour, take a part away. The editor shows such values in blue, lists them, and puts them into the file for all copies or takes them back.
+
+Scene files are easy to write by hand. Values left out are the usual ones, and `ara shot . a.png --scene Yard.scene` shows the result:
+
+```json
+{ "materials": { "#Flame": { "Glow": "#ffb35a", "GlowPower": 9 } },
+  "nodes": [
+    { "name": "Floor", "parts": { "MeshView": { "Mesh": "box 30 0.2 30" }, "Body": { "Kind": "Static" } } },
+    { "name": "Lamp", "at": [0, 3, 0], "parts": { "MeshView": { "Mesh": "ball 0.2", "Material": "#Flame" }, "Light": { "Power": 60 } } },
+    { "name": "Blue lantern", "at": [4, 1.3, 0], "prefab": "Lantern.scene",
+      "changes": { "children": { "Lamp": { "parts": { "Light": { "Color": "#5a9cff" } } }, "Old hook": null } } } ] }
+```
 
 ## Players and cameras
 

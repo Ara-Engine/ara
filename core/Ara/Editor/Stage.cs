@@ -372,7 +372,7 @@ static unsafe class Stage
         if (!Ui.Over(r)) { if (ghost is { Alive: true }) ghost.Destroy(); ghost = null; return; }
         if (c.What is string path && Files.Kind(path) is Kind.Model or Kind.Scene)
         {
-            ghost ??= Files.Kind(path) == Kind.Model ? World.Model(path).Node : World.Place(path);
+            ghost ??= Files.Kind(path) == Kind.Model ? World.Model(path).Node : path == World.ScenePath ? null : World.Place(path);
             if (ghost == null) return;
             ghost.Helper = true;
             foreach (var v in ghost.Below<MeshView>().ToArray()) v.Shadows = v.Shadows;

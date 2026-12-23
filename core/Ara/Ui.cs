@@ -457,10 +457,12 @@ public static unsafe class Ui
     }
     /// <summary>A script wants to click the control with this name, see Scripted. Where it is on the screen, and what else there is.</summary>
     internal static string? Sought { get; private set; }
-    internal static Vector2? SoughtAt => exact ?? near; static Vector2? exact, near;
+    internal static Vector2? SoughtAt => exact ?? near ?? part; static Vector2? exact, near, part;
     static readonly Dictionary<uint, string> names = []; static readonly List<string> offered = [];
+    /// <summary>What a script calls a control whose label is something else.</summary>
+    internal static void Called(uint id, string name) { if (Sought != null) names[id] = name; }
     internal static IEnumerable<string> Offered => offered.Where(n => n != "").Distinct();
-    internal static void Seek(string? name) { Sought = name; exact = near = null; names.Clear(); offered.Clear(); }
+    internal static void Seek(string? name) { Sought = name; exact = near = part = null; names.Clear(); offered.Clear(); }
     /// <summary>Give the controls inside their own names, for repeated rows.</summary>
     public static Popper Group(object key) { seeds.Add(Hash(seeds[^1] ^ 2166136261, key.ToString())); return new(2, 0); }
     static ReadOnlySpan<char> Shown(string label) { int i = label.IndexOf("##", StringComparison.Ordinal); return i < 0 ? label : label.AsSpan(0, i); }
@@ -485,6 +487,7 @@ public static unsafe class Ui
         {
             offered.Add(name); if (name.Equals(Sought, StringComparison.OrdinalIgnoreCase)) exact ??= Px(r.Center);
             else if (name.EndsWith(Sought, StringComparison.OrdinalIgnoreCase)) near ??= Px(r.Center); // an id such as "undo-2Undo" or "folder/name"
+            else if (Sought.Length > 2 && name.Contains(Sought, StringComparison.OrdinalIgnoreCase)) part ??= Px(r.Center);
         }
         bool over = Over(r), free = active == 0 || active == id;
         if (over && free) hotNow = id;

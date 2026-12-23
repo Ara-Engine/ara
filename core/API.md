@@ -107,12 +107,12 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static bool Playing` False while the editor shows a scene that is not playing.
 - `static Picture Picture; static IReadOnlyList<Node> Roots`
 - `event Action<Component, Exception> Error` Everyone who throws in a callback. Shown in the log and the editor console.
+- `static Node Place(string prefab, Vector3 at = default, Quaternion? rotation = null, Node parent = null)` Add a scene file to the world as one node. Use it for anything that appears many times.
 - `static Terrain Terrain(float size, int cells, Func<float, float, float> height, Material material = null, float erode = 0)` A landscape. height gets world x and z and returns metres. erode lets rain carve it, 1 is a normal amount; the result is kept on disk, so only the first start waits for it.
 - `static Scatter Meadow(float height = 0.32, float distance = 70, float flowers = 0.4)` Grass that covers the terrain around the camera.
 - `static Scatter Forest(float every = 7, float groves = 0.8, params Mesh[] trees)` A forest of one or more trees that covers the whole terrain in groves, up to the horizon.
 - `static string Capture(IEnumerable<Node> only = null)` The whole scene, or some nodes, as text.
 - `static bool Load(string path)` Replace the world with a scene file.
-- `static Node Place(string prefab, Vector3 at = default, Quaternion? rotation = null, Node parent = null)` Add a scene file to the world as one node. Use it for anything that appears many times.
 - `static List<Node> Restore(string text, bool settings, string from)` Build nodes from text made by Capture.
 - `static Node Show(Mesh mesh, Material material = null, Vector3 at = default, Quaternion? rotation = null, BodyKind? body = null, string name = null)` A mesh in the world. Add a body to make it solid. Without a name it is called after the mesh, so Kit.Barrel makes a Barrel.
 - `static Node Ground(float size = 200, Material material = null)` Level ground around the origin.

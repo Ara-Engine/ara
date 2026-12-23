@@ -123,7 +123,7 @@ static class Skin
     }
 
     // ---- menus
-    public sealed record Item(string Label, string Icon = "", string Keys = "", Action? Do = null, bool Enabled = true, bool Danger = false, bool On = false)
+    public sealed record Item(string Label, string Icon = "", string Keys = "", Action? Do = null, bool Enabled = true, bool Danger = false, bool On = false, bool Fact = false)
     {
         public static readonly Item Break = new("-");
     }
@@ -149,9 +149,9 @@ static class Skin
                 var i = menu[k];
                 if (i.Label == "-") { var s = a.CutTop(9); Ui.Box(new Rect(s.X + 4, s.Center.Y, s.W - 8, 1), Line); continue; }
                 var row = a.CutTop(27);
-                var p = Ui.Press(Ui.Id("item" + k), row, false);
+                var id = Ui.Id("item" + k); Ui.Called(id, i.Label); var p = Ui.Press(id, row, false);
                 if (i.Enabled && p.Hover) Ui.Box(row, i.Danger ? Red.Fade(.2f) : Color.White.Fade(.09f), 6);
-                var c = !i.Enabled ? Faint : i.Danger ? Red : Text;
+                var c = i.Fact ? Dim : !i.Enabled ? Faint : i.Danger ? Red : Text;
                 if (i.On) Ui.Icon("check", new(row.X + 7, row.Y, 16, row.H), 14, Text); else if (i.Icon != "") Ui.Icon(i.Icon, new(row.X + 7, row.Y, 16, row.H), 14, i.Enabled ? i.Danger ? Red : Dim : Faint);
                 Ui.Text(i.Label, new Rect(row.X + 31, row.Y, row.W - 38, row.H), 13, c);
                 Keys(row.Right - 9, row, i.Keys);

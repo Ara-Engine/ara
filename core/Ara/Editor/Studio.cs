@@ -130,10 +130,27 @@ static class Studio
     });
     public static void MakePrefab(Node n) => Skin.AskText("Save as a reusable scene", n.Name, "Save", name =>
     {
-        if (name == "") return; var path = Path.ChangeExtension(name, ".scene"); var place = History.Place.Of(n);
-        n.LocalPosition = default; n.LocalRotation = Quaternion.Identity; File.WriteAllText(Assets.Full(path), World.Capture([n])); place.Put();
-        n.Prefab = path; World.ForgetPrefab(path); Files.Refresh(); Skin.Say($"{path} can now be placed anywhere", "package", Skin.Blue);
+        if (name == "") return; var path = Path.ChangeExtension(name, ".scene"); if (path == World.ScenePath) { Skin.Say("This scene has that name already", "triangle-alert", Skin.Warm); return; }
+        World.MakePrefab(n, path); int id = n.Id; History.Add("make a reusable scene", () => World.ById(id)!.Prefab = null, () => World.ById(id)!.Prefab = path); Files.Refresh(); Skin.Say($"{path} can now be placed anywhere", "package", Skin.Blue);
     });
+
+    /// <summary>What was changed in a copy becomes part of its scene, and of all copies.</summary>
+    public static void IntoFile(Node n) { int id = n.Id; var file = n.Prefab!; History.Everything($"change {file}", file, () => World.IntoFile(n)); if (World.ById(id) is { } again) Select(again); Skin.Say($"All copies of {file} are like this one", "package-check", Skin.Blue); }
+    public static void LikeFile(Node n) { int id = n.Id; History.Rework($"make {n.Name} like {n.Prefab}", n, () => World.Renew(n)); if (World.ById(id) is { } again) Select(again); }
+    /// <summary>Scenes that another program wrote, such as an agent or git. They show at once, unless something here is not saved.</summary>
+    static void Outside()
+    {
+        if (World.Playing || App.Clock - Files.Written < .25) return;
+        while (Files.Scenes.TryDequeue(out var path))
+            try
+            {
+                if (path != World.ScenePath || code) { int[] ids = [.. Selected.Select(n => n.Id)]; if (World.Follow(path)) { Select([.. ids.Select(World.ById).OfType<Node>()]); Skin.Say($"{path} was changed, and its copies here", "refresh-cw", Skin.Blue); } continue; }
+                if (File.ReadAllText(Assets.Full(path)) == World.Capture()) continue;
+                if (History.Dirty) { Skin.Say($"Another program changed {path}. Saving here replaces that", "triangle-alert", Skin.Warm, 8); continue; }
+                State.Chosen = [.. Selected.Select(Where)]; OpenNow(path); Choose(); Skin.Say($"{path} was changed", "refresh-cw", Skin.Blue);
+            }
+            catch (IOException) { Files.Scenes.Enqueue(path); return; } // still being written
+    }
 
     // ---- play
     static World.Snapshot? kept; static int[] chosen = [];
@@ -295,7 +312,7 @@ static class Studio
 
     // ---- each frame
     /// <summary>Before the world is drawn: placing the view and its camera.</summary>
-    public static void Update() { Built(); Timeline.Update(); Graph.Update(); Stage.Update(); Highlight(); }
+    public static void Update() { Built(); Outside(); Timeline.Update(); Graph.Update(); Stage.Update(); Highlight(); }
     static ulong[] lit = [];
     static unsafe void Highlight()
     {

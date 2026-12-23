@@ -52,7 +52,7 @@ static class Tree
         {
             var row = new Rect(inside.X, inside.Y + i * h, inside.W, h); if (row.Y > list.Bottom) break;
             var (n, depth, parent, same) = rows[i]; bool on = same != null ? same.All(Studio.Selected.Contains) : Studio.Selected.Contains(n), dim = same == null && !n.ActiveInWorld; int key = same != null ? Group(n) : n.Id;
-            var id = Ui.Id("node" + key);
+            var id = Ui.Id("node" + key); Ui.Called(id, n.Name);
             float x = row.X + 8 + depth * 14;
             var arrow = new Rect(x, row.Y, 16, h); bool folded = false;
             if (parent) { var f = Ui.Press(id + 1, arrow, false); if (f.Pressed) { if (!open.Remove(key)) open.Add(key); if (same == null && Input.Down(Key.LeftAlt)) Deep(n, open.Contains(n.Id)); } folded = f.Held || Ui.Over(arrow); }
@@ -162,7 +162,7 @@ static class Tree
             new("Group", "folder", "Ctrl G", Studio.Group), Skin.Item.Break,
             new("Cut", "scissors", "Ctrl X", Studio.Cut), new("Copy", "copy", "Ctrl C", Studio.Copy), new("Paste", "clipboard", "Ctrl V", Studio.Paste, Studio.CanPaste), new("Duplicate", "copy-plus", "Ctrl D", Studio.Duplicate), new("Rename", "text-cursor-input", "F2", () => Rename(s[^1]), one), Skin.Item.Break,
             new("Show", "focus", "F", () => Stage.Frame(s)), new("Drop to the ground", "arrow-down-to-line", "End", Studio.DropDown), Skin.Item.Break,
-            new("Save as a reusable scene…", "package", "", () => Studio.MakePrefab(s[0]), one && s[0].Prefab == null), new("Open its scene", "package-open", "", () => Studio.TryOpen(s[0].Prefab!), one && s[0].Prefab != null), new("Unpack into plain nodes", "ungroup", "", () => { int id = s[0].Id; var old = s[0].Prefab; s[0].Prefab = null; History.Add("unpack", () => World.ById(id)!.Prefab = old, () => World.ById(id)!.Prefab = null); }, one && s[0].Prefab != null), Skin.Item.Break,
+            new("Save as a reusable scene…", "package", "", () => Studio.MakePrefab(s[0]), one && s[0].Prefab == null), new("Open its scene", "package-open", "", () => Studio.TryOpen(s[0].Prefab!), one && s[0].Prefab != null), new("Put its changes into its scene", "package-check", "", () => Studio.IntoFile(s[0]), one && s[0].Prefab != null), new("Make it like its scene again", "rotate-ccw", "", () => Studio.LikeFile(s[0]), one && s[0].Prefab != null), new("Unpack into plain nodes", "ungroup", "", () => { int id = s[0].Id; var old = s[0].Prefab; s[0].Prefab = null; History.Add("unpack", () => World.ById(id)!.Prefab = old, () => World.ById(id)!.Prefab = null); }, one && s[0].Prefab != null), Skin.Item.Break,
             new("Delete", "trash-2", "Del", () => History.Delete(Studio.Selected.ToList()), Danger: true)]);
         else items.Add(new("Paste", "clipboard", "Ctrl V", Studio.Paste, Studio.CanPaste));
         Skin.Menu(items);

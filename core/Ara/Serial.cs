@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 namespace Ara;
 
 /// <summary>One editable value of a component, material or settings object. Scene files and the editor both work from this list.</summary>
@@ -16,12 +17,15 @@ public sealed class Property
     public string? Section { get; }
     /// <summary>What the comment in the code says about it.</summary>
     public string Tip => field ??= Docs.Of(member);
+    /// <summary>Holds nodes or components of the world, alone or in a list.</summary>
+    internal readonly bool Points;
     internal Property(MemberInfo m)
     {
         member = m;
         Type = m is FieldInfo f ? f.FieldType : ((PropertyInfo)m).PropertyType;
         Range = m.GetCustomAttribute<RangeAttribute>();
         Section = m.GetCustomAttribute<SectionAttribute>()?.Name;
+        var one = Type.IsArray ? Type.GetElementType()! : Type.IsGenericType ? Type.GetGenericArguments()[0] : Type; Points = one == typeof(Node) || typeof(Component).IsAssignableFrom(one);
     }
     public object? Get(object of) => member is FieldInfo f ? f.GetValue(of) : ((PropertyInfo)member).GetValue(of);
     public void Set(object of, object? value) { if (member is FieldInfo f) f.SetValue(of, value); else ((PropertyInfo)member).SetValue(of, value); }
@@ -78,12 +82,23 @@ public static class Serial
     internal static bool Plain(Type t) => t is { IsPrimitive: false, IsAbstract: false, IsPublic: true } or { IsNestedPublic: true, IsAbstract: false } && (t.Assembly == App.Game || t.Assembly == typeof(Serial).Assembly) && !typeof(Component).IsAssignableFrom(t) && !typeof(Delegate).IsAssignableFrom(t) && (t.IsValueType || t.GetConstructor([]) != null);
 
     /// <summary>What a scene shares while it is being written or read.</summary>
-    internal sealed class Context
+    internal sealed class Context(Context? outer = null)
     {
+        /// <summary>For the inside of a placed scene: the scene around it, the node of the copy, and its file.</summary>
+        public readonly Context? Outer = outer; public Node? Root; public string? File;
+        /// <summary>In a snapshot: copies of this file are written as their changes, because the file has changed. Those that are known already are here.</summary>
+        public string? Renew; public readonly Dictionary<Node, JsonObject> Kept = [];
+        /// <summary>Copies that were written, in which others may point at something.</summary>
+        public readonly List<Node> copies = [];
+        /// <summary>Nobody asked to save, so nobody has to hear what cannot be saved.</summary>
+        public readonly bool Quiet = outer?.Quiet ?? false;
+        public Context(Context? outer, bool quiet) : this(outer) => Quiet = quiet;
         public readonly Dictionary<Material, string> names = [];
         public readonly Dictionary<string, Material> materials = [];
         public readonly Dictionary<int, Node> nodes = [];
-        public readonly List<Action> links = [];
+        public readonly List<Action> links = outer?.links ?? [];
+        /// <summary>Set what points at nodes. They all exist now.</summary>
+        public void Join() { foreach (var link in links) link(); links.Clear(); }
         public readonly StringBuilder shared = new();
         /// <summary>Set for snapshots in memory: things that code made are kept as they are instead of being described.</summary>
         public Dictionary<string, object>? live;
@@ -92,7 +107,14 @@ public static class Serial
         public string Keep(object o) { if (!known.TryGetValue(o, out var key)) { known[o] = key = "@" + known.Count; live![key] = o; } return key; }
         /// <summary>Nodes that something points at. Only those need a number in the file.</summary>
         public readonly Dictionary<Node, int> linked = [];
-        public string Link(Node? n) { if (live != null) return n is { Alive: true } ? n.Id.ToString() : "null"; if (n is not { Alive: true }) return "null"; if (!linked.TryGetValue(n, out int i)) linked[n] = i = linked.Count + 1; return i.ToString(); }
+        public string Link(Node? n)
+        {
+            if (Root == null) return Number(n);
+            if (n is not { Alive: true }) return "null";
+            for (var p = n; p != null; p = p.Parent) if (p == Root) return Quote(World.Path(Root, n));
+            return Outer != null ? $"{{ \"outside\": {Outer.Link(n)} }}" : "{ \"outside\": 0 }";
+        }
+        string Number(Node? n) { if (live != null) return n is { Alive: true } ? n.Id.ToString() : "null"; if (n is not { Alive: true }) return "null"; if (!linked.TryGetValue(n, out int i)) linked[n] = i = linked.Count + 1; return i.ToString(); }
     }
 
     // ---- writing
@@ -104,7 +126,7 @@ public static class Serial
         if (c.live != null && v is Texture or Mesh or Model or Sound or Shape or Material or Sheet or Tileset or Document) return Quote(c.Keep(v!));
         switch (v)
         {
-            case null: return "null";
+            case null: return c.Root != null ? "{ \"none\": true }" : "null"; // null takes away in a list of changes
             case bool b: return b ? "true" : "false";
             case float f: return Num(f);
             case double d: return d.ToString("R", CultureInfo.InvariantCulture);
@@ -156,14 +178,24 @@ public static class Serial
             var v = p.Get(o);
             if (plain != null && Same(v, p.Get(plain))) continue;
             if (Value(v, c, depth + 1) is { } text) lines.Add($"{Quote(p.Name)}: {text}");
-            else Log.Warn($"{o.GetType().Name}.{p.Name} was made by code and has no file, so it is not saved");
+            else if (!c.Quiet) Log.Warn($"{o.GetType().Name}.{p.Name} was made by code and has no file, so it is not saved");
         }
-        if (lines.Count == 0) return "{}";
-        var one = "{ " + string.Join(", ", lines) + " }";
+        return Block(lines, depth);
+    }
+    static string Block(List<string> lines, int depth, char open = '{', char close = '}')
+    {
+        if (lines.Count == 0) return $"{open}{close}";
+        var one = open == '{' ? $"{{ {string.Join(", ", lines)} }}" : $"[{string.Join(", ", lines)}]";
         if (one.Length < 110 && !one.Contains('\n')) return one;
         var pad = new string(' ', depth * 2);
-        return "{\n" + string.Join(",\n", lines.Select(l => pad + "  " + l)) + "\n" + pad + "}";
+        return $"{open}\n{string.Join(",\n", lines.Select(l => pad + "  " + l))}\n{pad}{close}";
     }
+    internal static string Pretty(JsonNode? v, int depth) => v switch
+    {
+        JsonObject o => Block([.. o.Select(x => $"{Quote(x.Key)}: {Pretty(x.Value, depth + 1)}")], depth),
+        JsonArray a => Block([.. a.Select(x => Pretty(x, depth + 1))], depth, '[', ']'),
+        null => "null", _ => v.ToJsonString(options),
+    };
     internal static string Text(object o) => Object(o, new(), 0) + "\n";
 
     // ---- reading
@@ -175,18 +207,27 @@ public static class Serial
                 try
                 {
                     // References to nodes wait until every node exists.
-                    if (p.Type == typeof(Node) || typeof(Component).IsAssignableFrom(p.Type)) { if (v.ValueKind == JsonValueKind.Number) { int id = v.GetInt32(); c.links.Add(() => { if (c.nodes.TryGetValue(id, out var n) || c.live != null && (n = World.ById(id)) != null) p.Set(o, p.Type == typeof(Node) ? n : n.components.Find(x => p.Type.IsInstanceOfType(x))); }); } }
+                    if (p.Points) c.links.Add(() => p.Set(o, Read(v, p.Type, c)));
                     else p.Set(o, Read(v, p.Type, c));
                 }
                 catch (Exception e) when (e is FormatException or InvalidOperationException or ArgumentException or KeyNotFoundException) { Log.Error($"{o.GetType().Name}.{p.Name}: cannot read {v.GetRawText()}"); }
         foreach (var member in json.EnumerateObject())
             if (member.Name is not ("type" or "state") && !Property.Of(o.GetType()).Any(p => p.Name == member.Name)) Log.Warn($"{o.GetType().Name} has no {member.Name}");
     }
+    static Node? Find(JsonElement v, Context c) => v.ValueKind switch
+    {
+        JsonValueKind.Number => c.nodes.GetValueOrDefault(v.GetInt32()) ?? (c.live != null ? World.ById(v.GetInt32()) : null),
+        JsonValueKind.String when c.Root != null => World.Reach(c.Root, v.GetString()!),
+        JsonValueKind.Object when c.Outer != null && v.TryGetProperty("outside", out var o) => Find(o, c.Outer),
+        _ => null,
+    };
     internal static object? Read(JsonElement v, Type t, Context c)
     {
         if (Nullable.GetUnderlyingType(t) is { } inner) { if (v.ValueKind == JsonValueKind.Null) return null; t = inner; }
         float F(int i) => i < v.GetArrayLength() ? v[i].GetSingle() : 0;
-        if (v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind == JsonValueKind.Null || v.ValueKind == JsonValueKind.Object && v.TryGetProperty("none", out _)) return null;
+        if (t == typeof(Node)) return Find(v, c);
+        if (typeof(Component).IsAssignableFrom(t)) return Find(v, c)?.components.Find(t.IsInstanceOfType);
         if (c.live != null && v.ValueKind == JsonValueKind.String && Array.IndexOf(held, t) >= 0) return c.live[v.GetString()!];
         if (t == typeof(string)) return v.GetString();
         if (t == typeof(bool)) return v.GetBoolean();
@@ -232,37 +273,51 @@ public static partial class World
     public static string? ScenePath { get; internal set; }
     static void Write(Node n, Serial.Context c, StringBuilder b, int depth)
     {
-        var pad = new string(' ', depth * 2);
+        var pad = new string(' ', depth * 2); bool live = c.live != null, inside = c.Root != null;
         string V(Vector3 v) => Serial.Value(v, c, 0)!;
-        b.Append(pad).Append(c.live != null ? $"{{ \"id\": {n.Id}, \"name\": {Serial.Value(n.Name, c, 0)}" : $"{{ \u0001{n.Id}\u0001\"name\": {Serial.Value(n.Name, c, 0)}");
+        // A copy of a scene is its file and what is different. A snapshot has everything, and remembers that it is a copy.
+        var changes = n.Prefab != null && n != c.Root && (!live || c.Renew == n.Prefab) ? c.Kept.GetValueOrDefault(n) ?? Changes(n, c) : null;
+        b.Append(pad).Append("{ ").Append(live ? $"\"id\": {n.Id}, " : inside ? "" : $"\u0001{n.Id}\u0001").Append($"\"name\": {Serial.Value(n.Name, c, 0)}");
         if (n.LocalPosition != default) b.Append($", \"at\": {V(n.LocalPosition)}");
         if (n.LocalRotation != Quaternion.Identity) b.Append($", \"turn\": {Serial.Value(n.LocalRotation, c, 0)}");
-        if (n.LocalScale != Vector3.One) b.Append($", \"scale\": {V(n.LocalScale)}");
+        if (n.LocalScale != (changes != null ? Untouched(n.Prefab!)!.Scale : Vector3.One)) b.Append($", \"scale\": {V(n.LocalScale)}");
+        if (live && n.Origin != null) b.Append($", \"origin\": {Serial.Value(n.Origin, c, 0)}");
+        if (changes != null)
+        {
+            b.Append($", \"prefab\": {Serial.Value(n.Prefab, c, 0)}"); c.copies.Add(n);
+            if (changes.Count > 0) b.Append(",\n").Append(pad).Append("  \"changes\": ").Append(Serial.Pretty(changes, depth + 1));
+            b.Append(live ? Numbers(n, Inside(n).Select(x => (x, x.Id))) : inside ? "" : $"\u0002{n.Id}\u0002").Append(" }"); return;
+        }
+        if (live && n.Prefab != null) b.Append($", \"copy\": {Serial.Value(n.Prefab, c, 0)}");
         if (!n.Active) b.Append(", \"active\": false");
         if (n.Tags.Count > 0) b.Append($", \"tags\": [{string.Join(", ", n.Tags.Order().Select(t => Serial.Value(t, c, 0)))}]");
-        if (n.Prefab != null) { b.Append($", \"prefab\": {Serial.Value(n.Prefab, c, 0)} }}"); return; }
         if (n.components.Count > 0)
         {
-            b.Append(",\n").Append(pad).Append("  \"parts\": [\n");
-            b.Append(string.Join(",\n", n.components.Select(p => pad + "    " + Serial.Object(p, c, depth + 2, $"\"type\": \"{p.GetType().Name}\"" + (c.live != null && p.Keep() is { } state ? $", \"state\": \"{c.Keep(state)}\"" : "")))));
-            b.Append("\n").Append(pad).Append("  ]");
+            var names = new Names(); b.Append(",\n").Append(pad).Append(inside ? "  \"parts\": {\n" : "  \"parts\": [\n");
+            b.Append(string.Join(",\n", n.components.Select(p => pad + "    " + (inside ? Serial.Value(names.New(p.GetType().Name), c, 0) + ": " + Serial.Object(p, c, depth + 2) : Serial.Object(p, c, depth + 2, $"\"type\": \"{p.GetType().Name}\"" + (live && p.Keep() is { } state ? $", \"state\": \"{c.Keep(state)}\"" : ""))))));
+            b.Append("\n").Append(pad).Append(inside ? "  }" : "  ]");
+        }
+        void List(string name, List<Node> nodes, bool keyed)
+        {
+            if (nodes.Count == 0) return;
+            b.Append(",\n").Append(pad).Append($"  \"{name}\": {(keyed ? '{' : '[')}\n");
+            for (int i = 0; i < nodes.Count; ++i) { if (i > 0) b.Append(",\n"); if (keyed) b.Append(pad).Append("    ").Append(Serial.Value(From(nodes[i]), c, 0)).Append(":\n"); Write(nodes[i], c, b, depth + 2); }
+            b.Append("\n").Append(pad).Append(keyed ? "  }" : "  ]");
         }
         var children = n.children.Where(x => !x.Helper).ToList();
-        if (children.Count > 0)
-        {
-            b.Append(",\n").Append(pad).Append("  \"children\": [\n");
-            for (int i = 0; i < children.Count; ++i) { if (i > 0) b.Append(",\n"); Write(children[i], c, b, depth + 2); }
-            b.Append("\n").Append(pad).Append("  ]");
-        }
+        if (inside && (n == c.Root || From(n) != null)) { List("children", children.FindAll(x => From(x) != null), true); List("new", children.FindAll(x => From(x) == null), false); }
+        else List("children", children, false);
         b.Append(" }");
     }
+    /// <summary>Numbers for nodes inside of a copy that something outside points at.</summary>
+    static string Numbers(Node copy, IEnumerable<(Node, int)> nodes) => nodes.Select(x => $"{Serial.Value(Path(copy, x.Item1), new(), 0)}: {x.Item2}").ToList() is { Count: > 0 } all ? $", \"inside\": {{ {string.Join(", ", all)} }}" : "";
     /// <summary>The whole scene, or some nodes, as text.</summary>
     public static string Capture(IEnumerable<Node>? only = null) => Capture(only, new());
     static string Capture(IEnumerable<Node>? only, Serial.Context c)
     {
         var nodes = new StringBuilder();
         int n = 0;
-        foreach (var r in (only ?? roots).Where(r => !r.Helper)) { if (n++ > 0) nodes.Append(",\n"); Write(r, c, nodes, 2); }
+        foreach (var r in (only ?? roots).Where(r => !r.Helper).ToList()) { if (n++ > 0) nodes.Append(",\n"); Write(r, c, nodes, 2); }
         var b = new StringBuilder("{\n");
         if (only == null)
         {
@@ -270,8 +325,13 @@ public static partial class World
             b.Append("  \"picture\": ").Append(Serial.Object(Picture, c, 1)).Append(",\n");
         }
         if (c.shared.Length > 0) b.Append("  \"materials\": {\n").Append(c.shared).Append("\n  },\n");
-        var numbers = c.linked.ToDictionary(x => x.Key.Id, x => x.Value);
-        var text = System.Text.RegularExpressions.Regex.Replace(nodes.ToString(), "\u0001(\\d+)\u0001", m => numbers.TryGetValue(int.Parse(m.Groups[1].Value), out int k) ? $"\"id\": {k}, " : "");
+        var numbers = c.linked.ToDictionary(x => x.Key.Id, x => x.Value); var held = new Dictionary<int, List<(Node, int)>>();
+        foreach (var (node, k) in c.linked) for (var p = node.Parent; p != null; p = p.Parent) if (c.copies.Contains(p)) { if (!held.TryGetValue(p.Id, out var l)) held[p.Id] = l = []; l.Add((node, k)); break; }
+        var text = System.Text.RegularExpressions.Regex.Replace(nodes.ToString(), "([\u0001\u0002])(\\d+)\\1", m =>
+        {
+            int id = int.Parse(m.Groups[2].Value); if (m.Value[0] == '\u0001') return numbers.TryGetValue(id, out int k) ? $"\"id\": {k}, " : "";
+            return held.TryGetValue(id, out var l) ? Numbers(c.copies.Find(n => n.Id == id)!, l) : "";
+        });
         return b.Append("  \"nodes\": [\n").Append(text).Append("\n  ]\n}\n").ToString();
     }
     /// <summary>Nodes exactly as they are now, with their numbers and everything that code made for them. For undo and for ending play.</summary>
@@ -311,22 +371,6 @@ public static partial class World
     /// <summary>The scene as it is in the editor, which the game gets instead of the file.</summary>
     internal static (string path, Snapshot scene)? Edited; internal static bool EditedUsed;
     internal static void Resume(string full) { foreach (var t in All<Terrain>()) t.Store(ScenePath ?? "new.scene"); File.WriteAllText(full, Capture()); }
-    static readonly Dictionary<string, string> prefabs = [];
-    /// <summary>Add a scene file to the world as one node. Use it for anything that appears many times.</summary>
-    public static Node? Place(string prefab, Vector3 at = default, Quaternion? rotation = null, Node? parent = null)
-    {
-        if (!prefabs.TryGetValue(prefab, out var text)) { if (Assets.Find(prefab) is not { } full) return null; prefabs[prefab] = text = File.ReadAllText(full); }
-        var made = Restore(text, false, prefab);
-        if (made == null || made.Count == 0) return null;
-        var n = made[0];
-        if (made.Count > 1) { n = Spawn(System.IO.Path.GetFileNameWithoutExtension(prefab)); foreach (var m in made) m.SetParent(n, false); }
-        n.Prefab = prefab;
-        if (parent != null) n.SetParent(parent, false);
-        n.LocalPosition = at; if (rotation is { } r) n.LocalRotation = r;
-        return n;
-    }
-    internal static void ForgetPrefab(string path) => prefabs.Remove(path);
-
     /// <summary>Build nodes from text made by Capture.</summary>
     public static List<Node>? Restore(string text, bool settings, string from) => Restore(text, settings, from, null);
     static List<Node>? Restore(string text, bool settings, string from, Dictionary<string, object>? live, bool fresh = false)
@@ -335,46 +379,56 @@ public static partial class World
         try { json = JsonDocument.Parse(text, new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }); }
         catch (JsonException e) { Log.Error($"{from}: {e.Message}"); return null; }
         var root = json.RootElement;
-        var c = new Serial.Context { live = live, fresh = fresh };
+        var c = new Serial.Context { live = live, fresh = fresh, File = from };
         if (settings && root.TryGetProperty("weather", out var w)) { var v = new Weather(); Serial.Fill(v, w, c); Weather = v; }
         if (settings && root.TryGetProperty("picture", out var p)) { var v = new Picture(); Serial.Fill(v, p, c); Picture = v; }
-        if (root.TryGetProperty("materials", out var shared))
-            foreach (var m in shared.EnumerateObject()) { var made = new Material { Name = m.Name[1..] }; Serial.Fill(made, m.Value, c); c.materials[m.Name] = made; }
+        Materials(root, c);
         var list = new List<Node>();
         if (root.TryGetProperty("nodes", out var nodes)) foreach (var n in nodes.EnumerateArray()) if (Read(n, null, c) is { } made) list.Add(made);
-        foreach (var link in c.links) link();
+        c.Join();
         return list;
     }
-    static Node? Read(JsonElement j, Node? parent, Serial.Context c)
+    static void Materials(JsonElement root, Serial.Context c)
+    {
+        if (root.TryGetProperty("materials", out var shared))
+            foreach (var m in shared.EnumerateObject()) { var made = new Material { Name = m.Name[1..] }; Serial.Fill(made, m.Value, c); c.materials[m.Name] = made; }
+    }
+    /// <summary>Parts and children are lists in files, or named: in changes, and wherever it is easier to write.</summary>
+    static IEnumerable<(string? name, JsonElement value)> Each(JsonElement list) => list.ValueKind == JsonValueKind.Object ? list.EnumerateObject().Select(x => ((string?)x.Name, x.Value)) : list.EnumerateArray().Select(x => ((string?)null, x));
+    static Node? Read(JsonElement j, Node? parent, Serial.Context c, string? key = null)
     {
         T Get<T>(string key, T other) => j.TryGetProperty(key, out var v) ? (T)Serial.Read(v, typeof(T), c)! : other;
-        var name = Get("name", "Node");
+        var name = Get("name", key ?? "Node");
         var at = Get("at", Vector3.Zero);
         var turn = Quaternion.Normalize(Get("turn", Quaternion.Identity));
         Node? n;
         if (j.TryGetProperty("prefab", out var prefab))
         {
-            n = Place(prefab.GetString()!, at, turn, parent);
+            n = Place(prefab.GetString()!, at, turn, parent, j.TryGetProperty("changes", out var changes) ? changes : default, c);
             if (n == null) return null;
             n.Name = name;
+            if (j.TryGetProperty("inside", out var inside)) foreach (var x in inside.EnumerateObject()) if (Reach(n, x.Name) is { } part) { c.nodes[x.Value.GetInt32()] = part; if (c.live != null) part.Id = x.Value.GetInt32(); }
         }
         else { n = parent != null ? parent.Spawn(name) : Spawn(name); n.Pose(at, turn); }
         if (j.TryGetProperty("scale", out _)) n.LocalScale = Get("scale", Vector3.One);
         if (j.TryGetProperty("id", out var id)) { c.nodes[id.GetInt32()] = n; if (c.live != null && !c.fresh) n.Id = id.GetInt32(); }
         if (j.TryGetProperty("tags", out var tags)) foreach (var t in tags.EnumerateArray()) n.Tags.Add(t.GetString()!);
-        n.Active = Get("active", true);
-        if (n.Prefab != null) return n;
+        if (j.TryGetProperty("active", out _)) n.Active = Get("active", true);
+        n.Origin = key ?? Get<string?>("origin", null);
+        if (prefab.ValueKind != JsonValueKind.Undefined) return n;
+        n.Prefab = Get<string?>("copy", null);
         if (j.TryGetProperty("parts", out var parts))
-            foreach (var part in parts.EnumerateArray())
+            foreach (var (called, part) in Each(parts))
             {
-                var type = part.GetProperty("type").GetString()!;
+                var type = called?.Split('#')[0] ?? part.GetProperty("type").GetString()!;
                 if (!Serial.Components.TryGetValue(type, out var t)) { Log.Error($"{n.Path}: there is no component called {type}"); continue; }
                 var made = (Component)Activator.CreateInstance(t)!;
                 Serial.Fill(made, part, c);
                 if (c.live != null && part.TryGetProperty("state", out var state)) made.Return(c.live[state.GetString()!]);
                 n.Add(made);
             }
-        if (j.TryGetProperty("children", out var children)) foreach (var k in children.EnumerateArray()) Read(k, n, c);
+        if (j.TryGetProperty("children", out var children)) foreach (var (called, k) in Each(children)) Read(k, n, c, called);
+        if (j.TryGetProperty("new", out var added)) foreach (var k in added.EnumerateArray()) Read(k, n, c);
         return n;
     }
 }

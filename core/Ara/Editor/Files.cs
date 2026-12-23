@@ -9,6 +9,8 @@ static class Files
 {
     static string folder = "", search = "", picked = ""; static Kind only = Editor.Kind.Other;
     static List<string> all = []; static double looked = -10; static FileSystemWatcher? watcher; static volatile bool stale = true;
+    /// <summary>Scene files that were written since the editor looked, and when the last one was.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<string> Scenes = []; public static double Written;
     public static Kind Kind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".scene" => Editor.Kind.Scene, ".mat" => Editor.Kind.Material, ".glb" or ".gltf" or ".vrm" or ".fbx" or ".obj" => Editor.Kind.Model, ".png" or ".jpg" or ".jpeg" or ".tga" or ".bmp" or ".hdr" or ".dds" or ".ktx2" => Editor.Kind.Texture,
@@ -21,7 +23,9 @@ static class Files
         if (watcher == null && Directory.Exists(App.AssetRoot))
         {
             watcher = new(App.AssetRoot) { IncludeSubdirectories = true, EnableRaisingEvents = true };
-            watcher.Created += (_, _) => stale = true; watcher.Deleted += (_, _) => stale = true; watcher.Renamed += (_, _) => stale = true; watcher.Changed += (_, e) => Thumbs.Forget(Path.GetRelativePath(App.AssetRoot, e.FullPath).Replace('\\', '/'));
+            watcher.Created += (_, _) => stale = true; watcher.Deleted += (_, _) => stale = true; watcher.Renamed += (_, e) => { stale = true; Wrote(e.FullPath); }; watcher.Changed += (_, e) => { Thumbs.Forget(Local(e.FullPath)); Wrote(e.FullPath); };
+            void Wrote(string full) { var path = Local(full); if (Kind(path) == Editor.Kind.Scene && !Scenes.Contains(path)) Scenes.Enqueue(path); Written = App.Clock; }
+            static string Local(string full) => Path.GetRelativePath(App.AssetRoot, full).Replace('\\', '/');
         }
         if (!stale || App.Clock - looked < .3) return;
         stale = false; looked = App.Clock;
@@ -31,6 +35,7 @@ static class Files
     /// <summary>Put a model or scene into the world at the origin.</summary>
     public static Node? Instance(string path)
     {
+        if (path == World.ScenePath) { Skin.Say("A scene cannot hold itself", "triangle-alert", Skin.Warm); return null; }
         var n = Kind(path) switch { Editor.Kind.Model when Model.Load(path) is not null => World.Model(path).Node, Editor.Kind.Scene => World.Place(path), Editor.Kind.Sheet or Editor.Kind.Map => Plane.Instance(path), Editor.Kind.Texture when Plane.On => Plane.Instance(path), _ => null };
         if (n != null) n.Name = Studio.FreeName(Path.GetFileNameWithoutExtension(path), n);
         return n;

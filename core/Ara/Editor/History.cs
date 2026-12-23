@@ -13,6 +13,8 @@ static class History
     public static string? Next => done.Count > 0 ? done[^1].Label : null;
     public static string? Again => undone.Count > 0 ? undone[^1].Label : null;
     public static int Count => done.Count;
+    /// <summary>Another number after every edit.</summary>
+    public static int Version { get; private set; }
     public static void Saved() => saved = Now;
     public static void Clear() { done.Clear(); undone.Clear(); saved = 0; }
     /// <summary>A drag of the mouse counts as one step. Call when the button goes up.</summary>
@@ -20,7 +22,7 @@ static class History
     /// <summary>Remember an edit that was just made. Edits with the same key within one gesture become one.</summary>
     public static void Add(string label, Action undo, Action redo, object? key = null)
     {
-        undone.Clear();
+        undone.Clear(); ++Version;
         if (key != null && done.Count > 0 && done[^1] is { } last && last.Gesture == gesture && Equals(last.Key, key)) { last.Redo = redo; return; }
         done.Add(new() { Label = label, Undo = undo, Redo = redo, Key = key, Gesture = gesture });
         if (done.Count > 200) done.RemoveAt(0);
@@ -31,8 +33,8 @@ static class History
         var parts = done[^count..]; done.RemoveRange(done.Count - count, count);
         done.Add(new() { Label = label, Gesture = gesture, Undo = () => { for (int i = parts.Count - 1; i >= 0; --i) parts[i].Undo(); }, Redo = () => { foreach (var p in parts) p.Redo(); } });
     }
-    public static void Undo() { if (done.Count == 0) return; var s = done[^1]; done.RemoveAt(done.Count - 1); s.Undo(); undone.Add(s); ++gesture; Skin.Say("Undo: " + s.Label, "undo-2", Skin.Dim, 1.6f); }
-    public static void Redo() { if (undone.Count == 0) return; var s = undone[^1]; undone.RemoveAt(undone.Count - 1); s.Redo(); done.Add(s); ++gesture; Skin.Say("Redo: " + s.Label, "redo-2", Skin.Dim, 1.6f); }
+    public static void Undo() { if (done.Count == 0) return; var s = done[^1]; done.RemoveAt(done.Count - 1); s.Undo(); undone.Add(s); ++gesture; ++Version; Skin.Say("Undo: " + s.Label, "undo-2", Skin.Dim, 1.6f); }
+    public static void Redo() { if (undone.Count == 0) return; var s = undone[^1]; undone.RemoveAt(undone.Count - 1); s.Redo(); done.Add(s); ++gesture; ++Version; Skin.Say("Redo: " + s.Label, "redo-2", Skin.Dim, 1.6f); }
 
     // ---- common edits
     /// <summary>Change one property on some objects. find returns them again later.</summary>
@@ -86,15 +88,16 @@ static class History
         Add(nodes.Count == 1 ? $"delete {nodes[0].Name}" : $"delete {ids.Length} nodes", () => Fill(kept, holes), Remove);
     }
     /// <summary>Where a node sits in the tree.</summary>
-    public readonly record struct Hole(int Parent, int Order) { public static Hole Of(Node n) => new(n.Parent?.Id ?? 0, n.Order); }
+    public readonly record struct Hole(int Parent, int Order, string? Origin) { public static Hole Of(Node n) => new(n.Parent?.Id ?? 0, n.Order, n.Origin); }
     static void Fill(World.Snapshot s, Hole[] holes)
     {
         var nodes = World.Return(s, false);
         for (int i = 0; i < Math.Min(nodes.Count, holes.Length); ++i)
         {
             if (holes[i].Parent != 0 && World.ById(holes[i].Parent) is { } p) nodes[i].SetParent(p, false);
-            nodes[i].Order = holes[i].Order;
+            nodes[i].Order = holes[i].Order; nodes[i].Origin = holes[i].Origin;
         }
+        World.Relink();
         Studio.Select(nodes);
     }
     /// <summary>Move nodes to another parent or another place in the list.</summary>
@@ -114,15 +117,25 @@ static class History
         Go();
         Add(nodes.Count == 1 ? $"move {nodes[0].Name}" : $"move {nodes.Count} nodes", () =>
         {
-            foreach (var (place, hole) in before.OrderBy(b => b.Item2.Order)) if (World.ById(place.Id) is { } n) { n.SetParent(hole.Parent == 0 ? null : World.ById(hole.Parent), false); n.Order = hole.Order; place.Put(); }
+            foreach (var (place, hole) in before.OrderBy(b => b.Item2.Order)) if (World.ById(place.Id) is { } n) { n.SetParent(hole.Parent == 0 ? null : World.ById(hole.Parent), false); n.Order = hole.Order; n.Origin = hole.Origin; place.Put(); }
             Studio.Select([.. ids.Select(World.ById).OfType<Node>()]);
         }, Go);
+    }
+    /// <summary>Change the whole scene, and a file with it, by any means.</summary>
+    public static void Everything(string label, string file, Action change)
+    {
+        var full = Assets.Full(file); var (old, before) = (File.ReadAllText(full), World.Keep()); change(); var text = File.ReadAllText(full); World.Snapshot? after = null;
+        void Go(string to, World.Snapshot scene)
+        {
+            int[] chosen = [.. Studio.Selected.Select(n => n.Id)]; File.WriteAllText(full, to); World.ForgetPrefab(file); var path = World.ScenePath; World.Clear(); World.Return(scene, true); World.ScenePath = path; World.StartPending(); Studio.Select([.. chosen.Select(World.ById).OfType<Node>()]);
+        }
+        Add(label, () => { after = World.Keep(); Go(old, before); }, () => Go(text, after!));
     }
     /// <summary>Change the parts of a node by any means, with undo of the whole node.</summary>
     public static void Rework(string label, Node node, Action change)
     {
         int id = node.Id; var before = World.Keep([node]); var hole = Hole.Of(node);
-        change();
+        change(); World.Relink();
         World.Snapshot? after = null;
         void Swap(World.Snapshot to) { World.ById(id)?.Destroy(); Fill(to, [hole]); }
         Add(label, () => { after ??= World.Keep([World.ById(id)!]); Swap(before); }, () => Swap(after!));
