@@ -5,7 +5,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - App: Time Log TestAttribute Check App
 - World: World
 - Node: Node Component HideAttribute RangeAttribute SectionAttribute MenuAttribute
-- Views: MeshView ModelView Attached Animator LightKind Light Daylight Camera Probe Decal Ring
+- Views: MeshView ModelView Attached LightKind Light Daylight Camera Probe Decal Ring
 - Swarm: Swarm
 - MeshBuilder: MeshBuilder
 - Assets: Bounds Assets Texture Look Blend Material Mesh Model
@@ -43,6 +43,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
+- More: Animator Cinema Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Spring Springs Frame Move Sheet Fill Sprite MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap
 
 ## App
 
@@ -81,6 +82,8 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static string Profile` One line per render pass: name, CPU ms, GPU ms.
 - `static bool MouseLook` Hide the pointer and read endless mouse motion, for looking around.
 - `static string Title; static string AssetRoot; static string EngineRoot; static int Width; static int Height; static bool Editing; static int Failures; static App.FrameStats Stats; static string Adapter`
+- `static void Tool(int width, int height)` For a program that is only interface, such as a tool or a launcher. Call it before Run with the size of the window. No world is drawn, one unit of Ui is one pixel on a screen at 100 percent, and while nobody does anything it draws nothing and costs nothing. Call Wake while something moves by itself.
+- `static void Wake(float seconds = 0.5)` In a Tool: go on drawing for a while.
 - `static int Run(string[] args, string title, Action start)` Run a game. Returns the exit code, so end Main with "return App.Run(...)".
 - `static void Quit()` End the program after this frame. In the editor it only ends play.
 - `static void Restart()` Begin again after this frame: everything is removed and the start of the program runs once more. Values in your own static fields stay.
@@ -238,20 +241,6 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **component Attached** — Keeps a node on a bone.
 - `ModelView View; string Part`
-
-**component Animator** — Plays and blends the animations of a ModelView.
-- `string Clip` Plays this when it starts.
-- `bool RootMotion` Move the node with the animation instead of code.
-- `string Current` Name of the animation that has the most influence now.
-- `float Speed`
-- `bool Has(string name)` Whether the model has an animation with this name.
-- `void Play(string name, float fade = 0.2, bool loop = true, float speed = 1, bool restart = false, Action done = null)` Fade to an animation. Playing the current one again does nothing unless restart is set.
-- `void Blend(float value, params (string, float)[] points)` Mix movements by speed in m/s: each comes with the speed at which it looks right, 0 for standing. Steps stay in time with each other and with the ground.
-- `void Overlay(string name, string fromBone = null, float fade = 0.15, float speed = 1, bool additive = false, bool hold = false, Action done = null)` Play once on top of everything else, on the whole body or from one bone outwards.
-- `void Reach(string bone, Vector3 target, float weight = 1, Vector3? pole = null, Quaternion turn = default)` Put a hand or foot on a point in the world. Weight 0 releases it. The knee or elbow bends towards the pole, a point relative to the node. Turn adds a rotation, seen from the node, to what the animation does with the hand: how far the thing it holds is turned from where it would be.
-- `void Place(string bone, Vector3 target, Quaternion rotation, float weight = 1, Vector3? pole = null)` The same with the rotation the bone shall have in the world.
-- `void LookAt(string bone, Vector3 target, float weight = 1, float limit = 70)` Turn a bone towards a point in the world, within a limit in degrees.
-- `void StopOverlay(float fade = 0.2)`
 
 **enum LightKind** `Sun Point Spot Area`
 
@@ -445,18 +434,24 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Mesh Torus(float radius = 0.5, float thickness = 0.15, int sides = 48)`
 
 **class Model** — A loaded glTF, GLB, FBX or OBJ file. Spawn it with World.Model or a ModelView.
+- `bool Human` It has the bones of a human figure, so that it can use the movements of any other one.
+- `IReadOnlyList<string> Morphs` The shapes its meshes can take on, for ModelView.Morph: smiles, blinks, dents.
 - `string Source; Bounds Bounds; int Triangles; IReadOnlyList<Model.Clip> Clips; IReadOnlyList<Model.Part> Parts; IReadOnlyList<Material> Materials`
 - `static Model Load(string path, float scale = 1)` Load a model, or get it again. Another scale shares the meshes and materials. Large meshes get detail levels.
 - `static Task<Model> LoadAsync(string path, float scale = 1)` Load without holding up the game. The task finishes on the main thread.
-- `Model AddClips(string path)` Add the animations of another file that has the same skeleton.
+- `Model AddClips(string path)` Add the animations of another file: one with the same bones, or any human figure for another, whatever their bones are called and however they are built.
 - `Material Material(string name)` What stands for a material the file calls by this name.
 - `Model Dress(string name, Material material)` Use your own material wherever the file has the named one, for every copy of the model. ModelView.Dress does it for a single copy.
 - `IEnumerable<Shape> Shapes(bool exact)` One collision shape per mesh: exact triangles for scenery, convex hulls for things that move.
+- `Model.Part PartOf(Bone bone)` A bone of a human figure by what it is. Null when it has none.
+- `bool Borrow()` Take the movements of the engine's own figures, for a human figure that comes without any. Gait and Animator do it by themselves.
 - `Mesh MeshAt(int i)`
 - `Model.Part Find(string name)`
 
 **struct Model.Clip** — Stride is the speed over the ground in m/s at which its feet do not slide, 0 for movements on the spot.
 - `new Model.Clip(string Name, float Seconds, float Stride)` Stride is the speed over the ground in m/s at which its feet do not slide, 0 for movements on the spot.
+- `float Travel` Metres from where the figure stands at the start to where it stands at the end.
+- `int Cycles` Pairs of steps in it, 0 when it does not walk.
 - `string Name; float Seconds; float Stride`
 
 **class Model.Part**
@@ -646,7 +641,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static void Bind(string action, Pad button, params Key[] keys)` Keys and a gamepad button at once: Input.Bind("Reload", Pad.X, Key.R).
 - `static string Keys(string action)` What to press for a control, for prompts: "E", "Left Shift", or the gamepad button while one is in use.
 - `static float Axis(Key negative, Key positive)` -1 to 1 from two keys.
-- `static void Script(string script)` Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Mouse=4:0@1-2" looks around, "Click=Play@1" clicks the button with that name, "At=960:540@1-1.5, Mouse1@1.6" glides the pointer to a place in interface units and clicks, "Wheel=-1@2" scrolls, "Type=hello@3" types.
+- `static void Script(string script)` Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Mouse=4:0@1-2" looks around, "Click=Play@1" clicks the button with that name, "Click=960:540@1" a place in interface units, Double= does it twice, "At=960:540@1-1.5" glides the pointer there, "Wheel=-1@2" scrolls, "Type=hello@3" types.
 - `static bool Down(Key k)`
 - `static bool Pressed(Key k)`
 - `static bool Released(Key k)`
@@ -684,7 +679,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **static class Layers** — Groups of things that can ignore each other. 0 to 7 are used by the engine, 8 to 31 are free for games.
 - `static uint Solid` Everything that stops a bullet or a footstep.
-- `static int World; static int Props; static int Characters; static int Vehicles; static int Zones; static int Debris; static int Projectiles; static int Doors; static uint All`
+- `static int World; static int Props; static int Characters; static int Vehicles; static int Zones; static int Debris; static int Projectiles; static int Doors; static int Ledges; static uint All`
 - `static uint Only(params int[] layers)`
 - `static uint Except(params int[] layers)`
 
@@ -721,6 +716,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `bool Zone` Reports what enters and leaves instead of blocking it.
 - `bool Fast` Precise collisions for small or fast things such as bullets.
 - `bool Flat` Stays in the XY plane, for side-view games.
+- `bool Ledge` Holds only what lands on it from above, like the platforms of a side-view game.
 - `bool Asleep` Starts resting until something touches it.
 - `Vector3 CenterOffset` Lower makes vehicles and boats harder to tip over.
 - `bool Reports` Report contacts to Touch and Leave. Costs a little, so debris can switch it off.
@@ -784,6 +780,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Yaw` Where it looks. Others in a network game know it too, to turn the figure they see.
 - `float Pitch` Degrees, positive looks down.
 - `bool Sounds` Footsteps by themselves. Add a Steps component to change them.
+- `bool Grounds` The feet find the ground, stand still while they stand, and step around when it turns. Add a Feet component to change how.
 - `float WalkSpeed; float RunSpeed; float CrouchSpeed; float Fov; float Lean; Camera Camera; Character Body; bool Crouching; bool Running; Vector3 Look`
 - `event Action<float> Stepped` Raised at every footstep with the ground speed.
 - `void Kick(float up, float side = 0)` Turn the view suddenly, for recoil. It settles back by itself.
@@ -801,6 +798,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `string Swim` In deep water: moving, and staying in place.
 - `float WalkSpeed` Speeds in m/s at which walking and running look right. 0 measures it from the feet in the animation.
 - `bool Sounds` Footsteps by themselves. Add a Steps component to change them.
+- `bool Grounds` The feet find the ground, stand still while they stand, and step around when it turns. Add a Feet component to change how.
 - `bool Control` Off while something else plays, such as sitting or climbing.
 - `string Idle; string Walk; string Trot; string Run; string Jump; string Fall; string Land; string Tread; float RunSpeed`
 
@@ -1453,10 +1451,12 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Ui.Popper Clip(Rect r)` Draw only inside a rectangle until the result is disposed.
 - `static Ui.Popper Fade(float amount)` Fade everything drawn until the result is disposed.
 - `static void Box(Rect r, Color color, Vector4 radii, Color? bottom = null)` Corner radii go clockwise from the top left.
-- `static void Shade(Rect r, Color left, Color right)` A box that goes from one colour on the left to another on the right.
+- `static void Shade(Rect r, Color left, Color right, float radius = 0)` A box that goes from one colour on the left to another on the right.
+- `static void Shade(Rect r, Color left, Color right, Vector4 radius)` The same with a radius for each corner, clockwise from the upper left.
 - `static void Shadow(Rect r, Color color, float blur = 24, float radius = 0, bool glow = false)` A soft shape, for shadows and glows.
 - `static void Glass(Rect r, Color tint, float radius = 0)` Frosted glass over the game behind.
-- `static void Image(Rect r, Texture texture, Color? tint = null, Rect? uv = null, float radius = 0, float angle = 0, bool add = false)` uv is the part of the image as x, y, width, height in 0..1. A negative width or height flips it.
+- `static void Image(Rect r, Texture texture, Color? tint = null, Rect? uv = null, float radius = 0, float angle = 0, bool add = false, Color? bottom = null)` uv is the part of the image as x, y, width, height in 0..1. A negative width or height flips it. With bottom the tint changes from top to bottom.
+- `static void Image(Rect r, Sheet sheet, int frame, Color? tint = null, bool add = false)` A frame of a sheet, see Sheet.Load. Pixel art stays sharp. A flip of the frame is a negative width.
 - `static void Arc(Vector2 center, float radius, float width, float from, float sweep, Color color, Color? end = null)` Part of a ring. Angles in degrees, 0 is up, clockwise.
 - `static float Measure(ReadOnlySpan<Char> text, float size, Font font = null, float spacing = 0)` Width of one line of text.
 - `static float Text(ReadOnlySpan<Char> text, float x, float y, float size, Color? color = null, Align align = Left, Font font = null, float spacing = 0)` One line of text. y is the top of the capital letters' line box. Returns the width.
@@ -1475,6 +1475,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Ui.Scroller Scroll(Rect r, string name, float height, out Rect content)` A scrolling area. content is where to draw, already shifted. Dispose to end it.
 - `static void Reveal(string name, float y, float rowHeight, float viewHeight)` Bring part of a scrolling area into view. y is measured from the top of its content.
 - `static bool Field(Rect r, string label, ref string value, string hint = "", bool live = false, Font font = null, bool frame = true)` A line of text to type in. Returns true when it was changed and confirmed, or on every key with live.
+- `static bool Area(Rect r, string label, ref string value, string hint = "", Font font = null)` Several lines of text to type in. The value follows every key. Returns true when Enter is pressed: then it is sent. Shift+Enter begins a new line.
 - `static bool Number(Rect r, string label, ref float value, float speed = 0.05, float min = -340282300000000000000000000000000000000, float max = 340282300000000000000000000000000000000, string format = "0.###", Color? mark = null, bool bar = false)` A number to drag sideways or click to type. Holding Shift is finer, Ctrl coarser.
 - `static void Box(Rect r, Color color, float radius = 0, Color? bottom = null)`
 - `static void Outline(Rect r, Color color, float width = 1, float radius = 0)`
@@ -1593,7 +1594,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 ## Maths
 
-**enum Ease** `Linear In Out InOut Back Elastic Bounce` Curves for tweens.
+**enum Ease** `Linear In Out InOut Back Elastic Bounce Step Smooth Custom` Curves for tweens and films. Step waits and jumps at the end. Smooth is InOut in a tween, and in a film it runs through its points without stopping. Custom is a curve drawn in a film.
 
 **static class Maths**
 - `static float Degrees`
@@ -1613,6 +1614,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static float Toward(float from, float to, float step)`
 - `static Vector3 Toward(Vector3 from, Vector3 to, float step)`
 - `static Vector3 Unit(Vector3 v, Vector3 fallback = default)`
+- `static Vector2 Unit(Vector2 v, Vector2 fallback = default)`
 - `static Vector3 Flat(Vector3 v)`
 - `static Vector3 WithY(Vector3 v, float y)`
 - `static Vector2 XZ(Vector3 v)`
@@ -1636,7 +1638,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **class Rng** — Random numbers that repeat exactly for the same seed. Use World-independent instances for generation.
 - `new Rng(ulong seed)` Random numbers that repeat exactly for the same seed. Use World-independent instances for generation.
-- `static Rng Game` Shared game randomness, reset at every start so replays and tests repeat.
+- `static Rng Game` Shared game randomness. Pictures, films and tests get the same numbers every time, and so does the code that builds a world: use this and not System.Random.
 - `float Value; Vector3 Direction; Vector3 InSphere; Vector2 InCircle; Quaternion Rotation; Quaternion Turn`
 - `int Range(int a, int b)` A whole number from a up to but not including b.
 - `ulong Next()`
@@ -1668,3 +1670,461 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static void Delete(string name)` Forget it. Nothing happens when it was never saved.
 - `static void Write<T>(string name, T value)`
 - `static bool Exists(string name)`
+
+## More
+
+**component Animator** — Plays the animations of a ModelView with soft changes between them, and points hands, feet or the head at things in the world. Play and Blend are for a figure with a few movements, Moves for one with many, and Gait does all of it for whoever walks around.
+- `string Clip` Plays this when it starts.
+- `bool RootMotion` Animations played with Play and Overlay move the figure over the ground, instead of code. In Moves, each state decides for itself.
+- `Moves Moves` States and what leads from one to another. Play and Overlay still work on top.
+- `string Current` Name of the animation or state that has the most influence now.
+- `float Speed`
+- `event Action<string> Moment` A moment of a movement has come, see Moves.On.
+- `bool Has(string name)` Whether the model has an animation with this name.
+- `void Play(string name, float fade = 0.2, bool loop = true, float speed = 1, bool restart = false, Action done = null)` Change to an animation. Playing the current one again does nothing unless restart is set. Over Moves it plays until Go, or until it ends when it does not loop.
+- `void Blend(float value, params (string, float)[] points)` Mix movements by speed in m/s: each comes with the speed at which it looks right, 0 for standing. Steps stay in time with each other and with the ground.
+- `void Overlay(string name, string fromBone = null, float fade = 0.15, float speed = 1, bool additive = false, bool hold = false, Action done = null)` Play once on top of everything else, on the whole body or from one bone outwards; "upper body" and "arms" work too. A new one takes the place of the last. Done is called when it begins to fade out, so that another one can take over directly, but not when something else took its place.
+- `void Fire(string name)` Something happened just now, such as a hit. The first way in Moves that asks for it uses it up; after a moment it is forgotten.
+- `void Go(string state, float fade = 0.2)` Change to a state no matter what leads there.
+- `bool In(string state)` Whether any layer is in this state.
+- `void Reach(string bone, Vector3 target, float weight = 1, Vector3? pole = null, Quaternion turn = default)` Put a hand or foot on a point in the world. Weight 0 releases it. The knee or elbow bends towards the pole, a point relative to the node. Turn adds a rotation, seen from the node, to what the animation does with the hand: how far the thing it holds is turned from where it would be.
+- `void Place(string bone, Vector3 target, Quaternion rotation, float weight = 1, Vector3? pole = null)` The same with the rotation the bone shall have in the world.
+- `void LookAt(string bone, Vector3 target, float weight = 1, float limit = 70)` Turn a bone towards a point in the world, within a limit in degrees.
+- `void StopOverlay(float fade = 0.2)`
+
+**component Cinema** — Plays a Film. Film.Play makes one for a cutscene; put it on a node yourself for something that belongs to a place, such as a lift, a crane or a gate: the film then finds the parts by their names below that node, and places in it are counted from there.
+- `bool Auto` Plays as soon as it starts.
+- `float Now` Where it is, in seconds.
+- `float Black` How black the picture is, from 0 to 1. Films fade with it: "Film.Black".
+- `Film Film; bool Loop; float Speed; bool Playing`
+- `event Action Done` It has ended, was skipped, or was taken away.
+- `Cinema On(string name, Action act)` Do something when an event of the film comes. If it is skipped, all that are left come at once.
+- `void Play(float from = 0)` Play from the start, or from a time in seconds.
+- `void End()` End it where it is. Nothing else in it happens.
+- `void Skip()` Go to the end: everything is where the film would leave it, and all events that are left have come.
+
+**component Face** — Brings a face to life: it blinks and glances by itself, the mouth follows what it says, and it shows a mood. Say("words") moves the lips by the letters, Say(sound) by how loud it is. Works with the bones in the faces of the engine's people, and with morph targets by their usual names. Gait adds it to every figure that has a face.
+- `bool Lively` Blinks and looks around a little.
+- `float Smile` 1 smiles, -1 looks sad.
+- `float Brows` 1 raises the brows, -1 looks angry.
+- `float Open` How far the mouth is open, on top of what it says.
+- `float Closed` 1 closes the eyes.
+- `float Distance` Further away from the camera nobody sees it.
+- `bool Talking` Whether it is saying something.
+- `void Say(string text, float seconds = 0)` Moves the lips as if it said these words, in this time or as long as they take to say. The sound, if there is one, comes from the game.
+- `Voice Say(Sound s, float gain = 1, float range = 40)` Plays the sound from its mouth and moves the lips with it.
+- `static float Length(string text)` About as long as somebody takes to say it.
+- `void Hush()`
+
+**component Feet** — Puts the feet of a figure on the ground under them: on slopes and stairs, still while they stand, and with small steps when it turns on the spot. The body sinks where a leg would be too short, leans into curves, and the legs turn towards the way it goes while the chest looks ahead. Gait adds it by itself. It works for two legs and for four.
+- `float Height` How far up or down a foot may go to find the ground, in metres.
+- `float Lean` How much it leans into curves and against its own speed. 0 stays upright.
+- `bool Sideways` Turns the legs towards the way it goes when that is not where it looks. Off for a figure with movements of its own to the sides.
+- `float Distance` Further away from the camera nobody sees it, and it costs nothing.
+
+**enum Bone** `Hips Spine Chest UpperChest Neck Head LeftShoulder LeftUpperArm LeftLowerArm LeftHand LeftThigh LeftCalf LeftFoot LeftToes RightShoulder RightUpperArm RightLowerArm RightHand RightThigh RightCalf RightFoot RightToes LeftThumb1 LeftThumb2 LeftThumb3 LeftIndex1 LeftIndex2 LeftIndex3 LeftMiddle1 LeftMiddle2 LeftMiddle3 LeftRing1 LeftRing2 LeftRing3 LeftLittle1 LeftLittle2 LeftLittle3 RightThumb1 RightThumb2 RightThumb3 RightIndex1 RightIndex2 RightIndex3 RightMiddle1 RightMiddle2 RightMiddle3 RightRing1 RightRing2 RightRing3 RightLittle1 RightLittle2 RightLittle3 Jaw LeftEye RightEye` The bones of a human figure, whatever its file calls them. Model.Part finds them.
+
+**enum TrackKind** `Camera Move Value Act Sound Say Event` What a track of a film does with its cues.
+
+**class Cue** — One moment on a track. Which fields count depends on the kind of the track.
+- `float At` Seconds from the start of the film.
+- `float Length` Seconds it lasts. 0 is as long as it takes: until the words are said, or until the next movement.
+- `Vector3? Place` Metres from the node that plays the film, or from the one in On. Empty is where it was when the film began: for a camera, the view of the player.
+- `Quaternion? Turn` How it is turned. Empty faces the way it goes, for whoever walks, and keeps what it had for everything else.
+- `string On` Path of a node that Place and Turn are measured from, such as a car that the camera rides on.
+- `bool Cut` A new shot begins here, without a way from the last one.
+- `string Look` Path of a node the camera keeps in view. With a figure it is the head.
+- `Vector2 Frame` Where that is in the picture: 0, 0 is the middle, -.33 a third to the left, 1 the edge. A little up looks better than the middle.
+- `float Roll` Degrees the picture leans.
+- `float Fov` Degrees the lens sees from bottom to top: 60 is wide, 35 usual, 20 a close portrait from far away.
+- `float Focus` Metres to what is sharp. 0 is whatever it looks at.
+- `float Aperture` How blurred everything else is. 0 is sharp everywhere.
+- `float Shake` Held by hand: .2 breathes, 1 runs.
+- `Vector4 Value` The value: one number in X, or a point, or a colour. A switch is on above .5.
+- `string Text` Name of the movement, the words that are said, or the name of the event.
+- `string Sound` Sound file: what is heard, or the voice that says the words.
+- `float Speed` How fast a movement or a sound plays.
+- `float From` Seconds into the movement at which it starts.
+- `float Fade` Seconds in which it comes in over what was there before.
+- `string Part` Only this part of the body does it, such as "upper body" or "right arm". The rest goes on.
+- `bool Loop` Starts over at its end. Off keeps the last pose.
+- `Ease Ease` How it gets from here to the next one. Smooth runs through without stopping, and starts and ends softly.
+- `Vector4 Bend` The two handles of a curve of your own, for Ease.Custom: x and y of the first, then of the second, from 0 to 1.
+- `float Gain`
+
+**class Track** — Everything one thing does in a film.
+- `string Target` Path of the node it is about: below the node that plays the film, or anywhere in the world. Empty is that node itself.
+- `string Field` What it changes: "Light.Power", "Scale", "Active", or without a target "Weather.Rain", "Picture.Exposure", "Time.Scale" and "Film.Black".
+- `string Name` Who speaks, in the subtitles. Empty takes the name of the target.
+- `bool Ground` Stands on whatever is below, for walking over uneven ground.
+- `bool Along` Points the way it goes, as cars and planes do. People always do.
+- `TrackKind Kind; bool Off; List<Cue> Cues`
+
+**class Film** : Document — A cutscene, or anything that moves by a plan: cameras, people, lights, sounds and words on tracks. Write it in C#, or build it in the editor and save it as a file. Film.Play("intro.film") shows it. The names in it are those of nodes in the world, or below the node it is played at.
+- `float Seconds` Seconds until it ends. 0 is when the last cue has ended.
+- `bool Skippable` The player may leave it early by holding a key. Everything is then as it would be at the end.
+- `bool Bars` Black bars above and below while its camera is on.
+- `float Return` Seconds in which the picture goes back to the camera of the game at the end. 0 cuts.
+- `static bool Showing` A film has the picture now. The controls of the game answer nothing, and only films draw on the screen.
+- `float Length` How long it is.
+- `List<Track> Tracks`
+- `static Cinema Play(string path, Node at = null)` Play a film from a file. It takes the picture if it has a camera, and gives it back at the end. Places in it are counted from a node, or from the middle of the world.
+- `Cinema Play(Node at = null)` Play it now.
+- `Track Track(TrackKind kind, string target = "", string field = "")` The track of this kind for this target. Made when there is none.
+- `Film Shot(float at, float seconds, Vector3 from, Vector3? to = null, string look = "", Vector3? toward = null, Vector2 frame = default, float fov = 38, float zoom = 0, float focus = 0, float aperture = 0, float shake = 0.15, float roll = 0, string on = "", Ease ease = Smooth)` One shot, from a cut until the next. It moves from one place to another if you give both, and can keep somebody in view, with a longer lens at the end than at the start.
+- `Film Move(string who, ReadOnlySpan<(float, Vector3)> way)` Move something through places at their times. Whoever can walk does so by itself.
+- `Film Move(string who, float at, Vector3? place, float yaw, Ease ease = Smooth)` Be here at this time, and look this way: degrees from +Z towards +X.
+- `Film Act(string who, float at, string movement, float seconds = 0, string part = "", float fade = 0.3, float speed = 1, float from = 0, bool loop = true)` Play a movement of a figure. Empty gives it back to what it does by itself.
+- `Film Say(string who, float at, string words, float seconds = 0, string sound = "", string name = null)` Somebody says something: subtitles, moving lips, and a voice if there is a sound. Nobody in particular when who is empty.
+- `Film Sound(float at, string sound, float gain = 1, string from = "", float pitch = 1, float seconds = 0, float fade = 0.3)` Play a sound, from a node or from everywhere.
+- `Film Set(string who, string field, ReadOnlySpan<(float, float)> way)` Change a value over time: Set("Lamp", "Light.Power", (0, 0), (2, 40)).
+- `Film Set(string who, string field, float at, Color value, Ease ease = Smooth)` The same with a colour.
+- `Film Black(ReadOnlySpan<(float, float)> way)` Fade to black, or to the picture with 0.
+- `Film Event(float at, string name)` Tell the game: Film.Play(...).On("door", () => ...).
+
+**enum Depth** `Main Front Near Over Sky Far Back Behind` What lies in front of what in a 2D game, from far to near. Order sorts within one of these.
+
+**abstract class FlatPart** : Component — Something that a FlatCamera shows. Derive from it to draw your own shapes with Flat.Draw in Show.
+- `Depth Depth` What it lies in front of.
+- `int Order` Higher ones cover lower ones of the same Depth.
+- `bool ByHeight` Lower down on the screen is in front, for games seen from above.
+- `bool InEditor`
+- `virtual void Show()` Called for every picture. Add shapes here.
+
+**static class Flat** — The 2D side of the engine: short ways to put things into a flat world, and shapes that show for one picture. The world is the plane where Z is 0, X to the right and Y up.
+- `static float PixelsPerMetre` Pixels of the art per metre for every sheet that does not say otherwise. Set it before loading, once for a game.
+- `static Vector2 Size` Metres that are visible, and where their top left corner is.
+- `static Vector2 Eye` Middle of the picture.
+- `static float Pixel` Metres per pixel of the screen.
+- `static Vector2 Corner`
+- `static Vector2 At(Vector2 screen)` The place under a point of the interface, such as Ui.Mouse.
+- `static bool Sees(Vector2 at, float near = 0)` It is in the picture, or not farther than some metres from its edge.
+- `static Sprite Sprite(string sheet, Vector2 at, Depth depth = Main, Action<Sprite> setup = null)` A picture: Flat.Sprite("tree.png", new(3, 0)). See Sheet.Load for sheets.
+- `static Tilemap Map(Tileset tiles, string text, Action<Char, Vector2> thing = null)` A map of tiles written as text, where every sign is a tile: the Key of a kind in the Tileset. Other signs go to thing with their place, for the hero, enemies and coins.
+- `static Tilemap Map(string path, Action<MapThing> thing = null)` A map from the editor Tiled, a .tmj file. Its objects go to thing.
+- `static FlatLight Lamp(Vector2 at, Color color, float range = 7, float power = 1, Action<FlatLight> setup = null)` A lamp that lights what is around it and throws shadows.
+- `static FlatCamera Camera(Node follow = null, float height = 11.25, Action<FlatCamera> setup = null)` A camera that follows something. height is what it shows from top to bottom, in metres.
+- `static Parallax Backdrop(string sheet, float distance, float y = 0, float drift = 0, Action<Sprite> setup = null)` A layer far behind or in front that repeats sideways: distance 0 moves with the world, 1 stays on the screen, below 0 is nearer than the world. y is its lower edge while the camera shows the ground at height 0 at the bottom of the picture.
+- `static Mist Mist(Color color, float density = 0.35, Depth depth = Front, Action<Mist> setup = null)` Mist over the whole picture that catches the light of the lamps.
+- `static Motes Motes(Air kind, float amount = 1, Action<Motes> setup = null)` Small things in the air all over the picture: dust, fireflies, embers, snow, rain or leaves.
+- `static void Draw(Sheet sheet, int frame, Vector2 at, Depth depth = Main, int order = 0, float turn = 0, float scale = 1, Color? tint = null, float glow = 0, float lit = 1, bool flip = false)` Draw a frame of a sheet in this picture only. For many small things, call it in Frame. at is where the middle goes, turn is in degrees.
+- `static void Box(Vector2 at, Vector2 size, Color color, Depth depth = Main, int order = 0, float glow = 0, float lit = 1, Color? bottom = null, float turn = 0)` A plain rectangle in this picture only, with a second colour at its bottom if you like.
+- `static void Burst(Vector2 at, Color color, int count = 12, float speed = 5, float life = 0.5, float glow = 0, float size = 1.5, Vector2 way = default, float spread = 40, float gravity = 14, Depth depth = Front, Color? end = null)` Bits that fly off and fall: Flat.Burst(at, "#ffd27a", glow: 3) for sparks. way and spread, in degrees, aim them.
+- `static void Puff(Vector2 at, Color color, int count = 6, float speed = 1.5, float life = 0.5, float size = 5, Vector2 way = default, float spread = 40, Depth depth = Front, float glow = 0)` Soft clouds of dust or smoke that spread and fade. size is in pixels of the art.
+- `static void Disc(Vector2 at, float radius, Color color, Depth depth = Front, int order = 0, float glow = 1, float sharp = 2, bool add = true)` A soft round glow in this picture only. sharp makes it smaller and more pointed.
+- `static void Disc(Vector2 at, Vector2 radius, Color color, Depth depth = Front, int order = 0, float glow = 1, float sharp = 2, bool add = true)`
+
+**component Parallax** — Moves everything below its node as if it were far away or close to the eye. Put it on a node and hang sprites or a Tilemap below, or see Flat.Backdrop.
+- `float Distance` 0 moves with the world, 1 stays on the screen like the sky, below 0 is nearer than the world. Where you put it is what you see when the camera is right there.
+- `float? Rest` The height of the camera at which it is as high as you put it. Null: when the camera is as high as itself.
+- `bool Repeat` Repeats sideways without end.
+- `Vector2 Drift` Metres per second that it moves by itself, for clouds.
+- `Color Haze` What the air does to it: its colour, and as opacity how much of it.
+- `bool InEditor`
+
+**enum Shine** `Point Cone Everywhere`
+
+**component FlatLight** — A lamp in a 2D game. Solid tiles and sprites with Shadow throw soft shadows, and pictures get their light from the right side.
+- `float Power` 1 shows colours as they were painted right at the lamp.
+- `float Range` Metres it reaches. For Everywhere: how far a shadow is looked for.
+- `float Aim` Where a cone or the light from everywhere points, in degrees: 0 right, 90 up, -90 down. The turn of the node adds to it.
+- `float Angle` Degrees from one side of the cone to the other.
+- `float Edge` How softly the cone ends, 0 to 1.
+- `float Radius` Radius of the lamp itself in metres. Larger ones have softer shadows.
+- `float Height` Metres that it hangs in front of the plane. Low ones bring out the relief of pictures.
+- `float Flicker` Unrest of a flame, 0 to 1.
+- `float Halo` Glow around the lamp that one sees, 0 for none.
+- `Shine Kind; Color Color; bool Shadows`
+
+**component Mist** — Drifting mist over the whole picture. Lamps shine into it, so it shows their beams and the shadows in them.
+- `float Scale` Metres across one bank of it.
+- `Vector2 Drift` Metres per second.
+- `float Torn` 0 an even veil, 1 torn banks.
+- `float Catch` How much brighter it gets in the light.
+- `float Bottom` How much of it there is at the bottom and at the top of the picture.
+- `Color Color; float Density; float Top; float Lit`
+
+**component Pool** — Water that mirrors what is above it. Its node is the middle of the surface.
+- `Color Color` Its opacity is how murky it is.
+- `Vector2 Size; Color Foam; float Waves; float Mirror`
+- `bool Covers(Vector2 at)` The point is under water.
+
+**component FlatCamera** — The camera of a 2D game. It follows something softly, stays inside the Room or the map, and keeps pixel art free of shimmer. What the world looks like as a whole is set here too.
+- `float Height` Metres to see from top to bottom. With PixelPerfect it takes the nearest size at which the pixels come out even.
+- `float PixelsPerMetre` Pixels of the art per metre. Up to 48 is pixel art, more is smooth art.
+- `bool PixelPerfect` Every pixel of the art covers a whole number of screen pixels. Things still move by single screen pixels, so motion stays smooth.
+- `bool Retro` Draw at the size of the art and enlarge that, so turned pictures and light have big pixels too, as on an old console.
+- `Vector2 Offset` Metres from the target to the middle of the picture.
+- `Vector2 DeadZone` The target can move this far within the picture before the camera moves.
+- `float LookAhead` Metres that the camera looks ahead of a moving target.
+- `float Lag` Seconds that the camera is behind.
+- `bool Inside` Show nothing outside of the Room that the target is in, or of the map when there are no rooms.
+- `Color? Ambient` Light that is everywhere. Null is full daylight as long as there are no lamps, and a blue dusk with them.
+- `float Skin` Metres that light gets into solid ground. Its edges are lit and its inside is dark.
+- `float Bounce` How much light lit ground gives back, and glowing things give at all.
+- `float Relief` How much the relief of pictures shows in the light.
+- `int Bands` Light in this many steps, for an older look. 0 is smooth.
+- `Color Top` Colours behind everything, at the top and at the bottom of the picture.
+- `float Vignette` Darker corners.
+- `Room Room` The room that the target is in.
+- `Node Target; Color Bottom; bool InEditor`
+- `void Jump()` Be at the target at once, for a new level or after a door.
+
+**component Room** — An area that the camera stays in while its target is there. Its node is the middle.
+- `Vector2 Size; bool InEditor`
+- `event Action Entered` The target of the camera came in.
+- `bool Holds(Vector2 at)`
+
+**enum Air** `Dust Fireflies Embers Snow Rain Leaves`
+
+**component Motes** — Small things in the air of a 2D game, all over the picture, however far the camera goes. What glows lights what is near.
+- `float Amount` 1 is usual, 2 twice as many.
+- `Color Color` Clear keeps the colour of its kind.
+- `Vector2 Wind` Metres per second, on top of what its kind does.
+- `Vector2 Area` Only inside this area around the node. Zero fills the picture.
+- `float Distance` Those at another distance move with the camera, like a Parallax.
+- `Air Kind`
+
+**abstract class Document** — Something with a file of its own that code and the editor both write, such as Moves and Film. Without a file it is saved inside the scene.
+- `string Source` The file it came from.
+- `void Save(string path = null)` Write it to a file, by its own name unless another is given.
+
+**class Motion** — One movement of a state.
+- `Vector2 At` The values at which it is played alone: speed, or to the side and forward. Without a value to follow, X is how often it is picked compared with the others.
+- `float Speed` 1 as recorded, -1 backwards.
+- `string Clip`
+
+**class State** — What a figure does until something makes it do something else: one movement, one of several, or a mixture that follows a value.
+- `string By` The value the mixture follows, such as speed, or side together with forward in Along. Empty picks one of the movements by chance.
+- `string Along` The value the mixture follows, such as speed, or side together with forward in Along. Empty picks one of the movements by chance.
+- `bool Travel` The movement moves the figure over the ground, instead of the code.
+- `Vector2 Spot` Its place in the graph of the editor.
+- `string Name; List<Motion> Motions; bool Loop`
+
+**class Link** — A way from one state to another.
+- `string From` Names of states, with commas between them. * is any.
+- `string To` Names of states, with commas between them. * is any.
+- `string When` When: such as "speed > .5 and not low". Empty as soon as After allows it.
+- `float Fade` Seconds in which the old movement dies out.
+- `float After` Not before this share of the movement is over, 1 being its end. 0 at any time.
+
+**class Moment** — Something that happens at a moment of a movement: figure.Moment hears of it, and it may have a sound.
+- `float At` Seconds after the start of the movement.
+- `string Clip; string Name; string Sound`
+
+**class Layer** — States for a part of the body, on top of the layers before it.
+- `string Bones` Which bones: "upper body", "arms", "left arm", "head", "legs", or the name of a bone and all that hangs on it. Several with commas, a minus leaves some out. Empty is everything.
+- `string Weight` How much of it shows, from 0 to 1, as a number or by values: "ready * .5". Empty is all.
+- `bool Additive` Adds how its movements differ from their first moment, instead of replacing what is below.
+- `bool Steady` Holds the direction it has in its own movement, so that arms that aim do not sway with the hips that run.
+- `string Name; List<State> States; List<Link> Links`
+- `State State(string name, string clip = "", float speed = 1, bool travel = false)` A movement that repeats. No clip is a state in which the layer does nothing.
+- `State Once(string name, string clip, string then = "", float speed = 1, bool travel = false, float fade = 0.2)` A movement that plays once and then goes on to another state, or stays as it ends.
+- `State Any(string name, params (string, float)[] clips)` Another one of these each time, those with a higher number more often.
+- `State Blend(string name, string by, params (string, float)[] clips)` A mixture by one value: each movement comes with the value at which it is played alone. By speed, steps stay in time with each other and with the ground.
+- `State Blend(string name, string side, string forward, params (string, float, float)[] clips)` A mixture by two values, such as "side" and "forward": each movement comes with both. A clip is played backwards when it stands for the opposite of the way it walks.
+- `Link Go(string from, string to, string when = "", float fade = 0.2, float after = 0)` Change from one state to another when something is so, such as "speed > .5 and not low". From * is from any. After is the share of the movement that has to be over first.
+- `State Blend(string name, Func<float> by, params (string, float)[] clips)`
+- `Link Go(string from, string to, Func<bool> when, float fade = 0.2, float after = 0)`
+- `State Find(string name)`
+
+**class Moves** : Document — How a figure gets from one movement to the next: states, and what leads from one to another. Give it to Animator.Moves. It knows speed, forward, side, up (in m/s), turn (in degrees per second), grounded, swimming, time and done by itself; the game adds its own with figure["low"] = true and figure.Fire("hit").
+- `List<Layer> Layers` The first one is the whole body.
+- `List<Moment> Moments`
+- `static Moves Load(string path)` Load a file made in the editor. The same file is shared by every figure that uses it.
+- `State Blend(string name, string by, params (string, float)[] clips)` A mixture by one value: each movement comes with the value at which it is played alone. By speed, steps stay in time with each other and with the ground.
+- `State Blend(string name, string side, string forward, params (string, float, float)[] clips)` A mixture by two values, such as "side" and "forward".
+- `Link Go(string from, string to, string when = "", float fade = 0.2, float after = 0)` Change from one state to another when something is so, such as "speed > .5 and not low". From * is from any. After is the share of the movement that has to be over first.
+- `Layer Layer(string name, string bones, bool additive = false, string weight = "")` States of their own for a part of the body: "upper body", "arms", "head" or a bone and all that hangs on it.
+- `Moment On(string clip, float at, string name, string sound = "")` Something happens this many seconds into a movement: figure.Moment is told the name, and a sound is heard.
+- `State State(string name, string clip = "", float speed = 1, bool travel = false)`
+- `State Once(string name, string clip, string then = "", float speed = 1, bool travel = false, float fade = 0.2)`
+- `State Any(string name, params (string, float)[] clips)`
+- `State Blend(string name, Func<float> by, params (string, float)[] clips)`
+- `Link Go(string from, string to, Func<bool> when, float fade = 0.2, float after = 0)`
+
+**struct Value** — A number or a yes or no that Moves look at.
+- `new Value(float Number)` A number or a yes or no that Moves look at.
+- `float Number`
+
+**component Platformer** — A hero for games seen from the side: runs, jumps and stands on slopes, ledges and moving platforms. It feels right as it is. Its node is where the feet are. A Sprite on the same node plays idle, run, jump, fall, land, wall and dash by itself when its sheet has them.
+- `Vector2 Size` Width and height in metres.
+- `float Speed` Metres per second.
+- `float Pickup` Seconds to full speed on the ground. In the air it takes longer.
+- `bool Player` Listens to the player. Off for enemies, which set Wish.
+- `float JumpHeight` Metres that a full jump rises. Letting go early makes it lower.
+- `float JumpTime` Seconds from the ground to the top.
+- `int AirJumps` More jumps in the air.
+- `float FallPull` How much harder it falls than it rises.
+- `float Coyote` Seconds in which a jump still works after walking off an edge.
+- `float Early` Seconds that a jump pressed too early waits for the ground.
+- `bool Walls` Slides down walls slowly and jumps off them.
+- `int Dashes` Dashes in the air before it has to land, 0 for none.
+- `float Steepest` Steepest slope it can stand on, in degrees.
+- `float Pushes` Pushes loose bodies up to this many kilograms.
+- `bool Lively` Dust at the feet, and the picture squeezes a little when it lands.
+- `Vector2 Wish` Where it wants to go: X from -1 to 1, Y below -.5 to drop through a ledge with a jump.
+- `bool Holding` The jump button is held, which makes a jump go all the way up.
+- `Node Ground` What it stands on.
+- `int Wall` The wall it slides on: -1 left, 1 right, 0 none.
+- `int Facing` 1 looks right, -1 left.
+- `float MostFall; float DashSpeed; float DashTime; Vector2 Velocity; bool Grounded; bool Dashing`
+- `event Action Jumped`
+- `event Action Dashed`
+- `event Action Crushed`
+- `event Action<float> Landed` It came down, with this speed.
+- `void Jump()` Jump as soon as that is possible, for enemies and for scripts.
+- `void Dash(Vector2 way = default)` Dash that way, or ahead.
+- `void Throw(Vector2 velocity, float seconds = 0.18)` Thrown by a hit or a spring. For some seconds the player cannot steer against it.
+
+**component TopDown** — A hero for games seen from above. A Sprite on the same node plays idle and walk, or walk-up, walk-down and walk-side when its sheet has them.
+- `Vector2 Size` Size of what stops at walls, in metres. Less than the picture, so that a head can be in front of a wall.
+- `float Dash` Metres that a dash goes, 0 for none.
+- `Vector2 Facing` Where it looks.
+- `float Speed; float Pickup; bool Player; Vector2 Wish; Vector2 Velocity; bool Dashing`
+- `event Action Dashed`
+- `void Throw(Vector2 velocity, float seconds = 0.15)` Thrown by a hit.
+
+**component Shuttle** — Moves its node there and back, or around through several places, and carries what stands on it. For platforms, lifts, saws and doors.
+- `List<Vector3> Stops` Places to go to, in metres from where it starts.
+- `float Wait` Seconds at every place.
+- `bool Around` Goes on from the last place to the first instead of turning back.
+- `bool Soft` Slows down before it stops.
+- `float Phase` Share of the way at which it starts, so that several do not move as one.
+- `bool Running` Stands still until this is on.
+- `float Speed`
+
+**class Spring** — How one kind of thing swings, see Springs.
+- `string Bones` The bones it is for: words in their names with commas between them, such as "tail, braid". Every bone below them swings too.
+- `float Stiffness` How often it swings to and fro in a second. A cape does so once in two seconds, a tail once a second, an ear four times.
+- `float Damping` How soon it comes to rest: 0 swings on for long, 1 does not swing at all.
+- `float Gravity` How much its own weight pulls it down from the pose it was made in.
+- `float Air` How much air it catches, from its own speed and from the wind.
+- `float Radius` Half as thick as it is, in metres. It keeps so far away from the body.
+- `float Limit` The furthest it bends at each joint, in degrees.
+- `bool Sheet` Hangs in several strands side by side that stay together, as capes and skirts do.
+
+**component Springs** — Lets everything swing that hangs on a figure: tails, ears, hair, capes, skirts, straps and antennae. It finds them by the names of their bones and knows how each kind behaves. Gait adds it by itself to a figure that has such bones. Springs in the list come before what it knows by itself.
+- `List<Spring> List` For bones with other names, or to swing in another way.
+- `float Stiffness` Everything stiffer or looser at once.
+- `bool Collide` Stays outside of the arms, legs and body.
+- `float Distance` Further away from the camera it moves only with the figure, and costs nothing.
+- `float Wind`
+
+**struct Frame** — One picture of a Sheet: its place in the image and in the whole frame, in pixels from the top left, how long it shows and what happens then.
+- `new Frame(int X, int Y, int Width, int Height, int Left = 0, int Top = 0, float Seconds = 0.1, string Event = null)` One picture of a Sheet: its place in the image and in the whole frame, in pixels from the top left, how long it shows and what happens then.
+- `int X; int Y; int Width; int Height; int Left; int Top; float Seconds; string Event`
+
+**class Move** — A named run of frames, such as "walk".
+- `int[] Frames` Numbers of the frames in the order they show.
+- `bool Loop` Starts over at its end. Otherwise it stays on its last frame.
+- `float Each` Seconds per frame, 0 for the frames' own.
+- `Dictionary<int, string> Events` Names of events by position in Frames.
+- `string Name`
+
+**class Sheet** — An image cut into frames, with named moves: an .aseprite file as it is, or any image with a grid or a small .json beside it.
+- `int Width` Size of a whole frame in pixels.
+- `IReadOnlyDictionary<string, Vector4> Areas` Named areas from Aseprite, in pixels of the frame: left, top, right, bottom.
+- `float PixelsPerMetre` Pixels of the art per metre of the world. Up to 48 it counts as pixel art and stays sharp, above that it is painted art and is drawn smooth.
+- `Vector4 Border` Pixels on the left, top, right and bottom that keep their size when the picture is stretched with Fill.Nine.
+- `Vector2? Pivot` The point of the picture that sits on its node, from 0,0 at the bottom left to 1,1 at the top right. Null leaves it to the sprite.
+- `string Source; int Height; Texture Image; IReadOnlyList<Frame> Frames; IReadOnlyDictionary<string, Move> Moves`
+- `static Sheet Load(string path, int width = 0, int height = 0, float pixels = 0)` Load an .aseprite file, or an image. width and height cut an image into frames of that many pixels, from the left and then down. "hero.png@16x24" says the same in one text.
+- `static Sheet Create(int imageWidth, int imageHeight, uint[] pixels, int width = 0, int height = 0)` Make a sheet from code. pixels holds one RGBA value per pixel, see Color.Bytes. width and height are those of one frame.
+
+**enum Fill** `Stretch Nine Tile` How a picture fills a size other than its own.
+
+**component Sprite** — A picture in a 2D game, still or moving. Needs a FlatCamera to be seen.
+- `Sheet Sheet` The picture: an image, or a sheet of frames. "hero.png@16x24" cuts an image into frames.
+- `string Move` The move that plays, such as "run". Empty shows one frame.
+- `int Index` The frame to show when no move plays.
+- `float Speed` 1 as drawn, 2 twice as fast.
+- `bool Flip` Look the other way.
+- `Vector2 Pivot` The point that sits on the node: 0.5, 0 is the middle of the bottom edge.
+- `Vector2 Size` Metres. Zero takes it from the picture.
+- `float PixelsPerMetre` Pixels of the art per metre, 0 for what the sheet says. Up to 48 stays sharp, above that is smooth.
+- `Color Outline` A line around the picture, one pixel of the art wide.
+- `float Lit` 1 takes all of the light around it, 0 shows its colours as they were painted.
+- `float? Glow` How brightly it shines itself. Above 1 it blooms, and it lights what is near. A layer or image called glow says which parts do, and those shine with 1.5 when this is empty.
+- `bool Shadow` Lamps cast its shadow.
+- `bool Add` Adds to what is behind instead of covering it, for light and magic.
+- `bool Done` A move that does not loop has shown its last frame.
+- `int Step` Position in the move, counted in frames.
+- `Vector2 Extent` Metres it covers, before the scale of its node.
+- `Color Tint; Fill Fill`
+- `event Action<string> Event` An event of the move happened, by its name.
+- `Sprite Play(string name, string next = null)` Play a move of the sheet. Asking for the one that plays already changes nothing. next follows when it ends, for moves that loop too.
+- `Sprite Play(string name, Action done)` Play a move once and then do something.
+- `bool Has(string name)` The sheet has a move of that name.
+- `Sprite On(string move, int frame, Action act)` Do something whenever a move reaches a frame, counted from 0 within the move.
+- `Sprite On(string name, Action act)` Do something whenever an event of that name comes up in any move.
+- `void Flash(Color color, float seconds = 0.12)` Turn into a colour for a moment, for hits.
+- `void Squash(float amount)` Squeeze it flat with a positive amount or pull it long with a negative one. It springs back.
+- `Vector2 Spot(string slice)` Where a slice of the sheet is in the world right now, such as the hand or the end of a gun. In Aseprite a slice can lie somewhere else in every frame.
+
+**class MapThing** — An object from a map that Tiled made: a point or an area with a name, a class and properties.
+- `string Kind` Its class, called type in older files.
+- `Vector2 At` The point, or the middle of the lower edge of an area or a picture.
+- `float Turn` In degrees, to the left.
+- `Vector2[] Points` Corners of a polygon or a line in the world.
+- `string Name; Vector2 Size; IReadOnlyDictionary<string, string> Values`
+- `float Number(string name, float other = 0)`
+
+**enum TileShape** `Square Isometric Hexagonal HexagonalColumns`
+
+**enum Solid** `None Full Ledge Up Down UpLow UpHigh DownHigh DownLow Half` What stops at a tile. The slopes are named by where they lead to when walking right, the low and high ones take two tiles.
+
+**enum Weave** `One Nine Sides Blob` How a kind of tile picks its picture.
+
+**class TileRule** — A picture for certain neighbours. Around has nine signs for the tiles above, beside and below: # the same kind, . another, ? either.
+- `string Around; int[] Tiles`
+
+**class TileKind** — One kind of tile with a name, such as rock or planks. The map only stores where which kind is.
+- `string Key` The sign for it in maps written as text.
+- `int[] Tiles` Numbers of tiles in the image, counted from the top left. See Weave.
+- `int[] Inner` More pictures for places with the same kind all around.
+- `float InnerChance` How often one of them is used.
+- `int[] Above` Things that grow on top where the tile above is empty: grass, stones, snow.
+- `int[] Below` The same for what hangs below.
+- `List<TileRule> Rules` Come before everything else.
+- `string[] Joins` Other kinds that count as the same for the edges.
+- `float Fps` Frames per second when Tiles are an animation.
+- `float Glow` How much it shines itself, where the image called glow says so or as a whole.
+- `bool Clear` Light passes through even if it is solid, as with glass or a fence.
+- `string Name; Weave Weave; float AboveChance; float BelowChance; Solid Solid`
+
+**class Tileset** — The tiles that a map is made of: an image with a grid, and what the tiles in it mean. Write it in code or as a .tiles file beside the image.
+- `int Width` Pixels of one tile.
+- `float PixelsPerMetre` Pixels of the art per metre. A tile of that many pixels is a metre wide.
+- `string Source; string Image; int Height; int Margin; int Gap; List<TileKind> Kinds; Sheet Sheet`
+- `TileKind Single(int tile, Solid solid = None)` The kind that is just this one tile of the image. Made when it is not there yet.
+- `static Tileset Load(string path)`
+- `void Save(string path)`
+- `TileKind Kind(string name)`
+
+**class TileLayer** — One sheet of a map: what lies where. The first row of the image is at the top, rows of the map count upwards.
+- `bool Solid` Its solid tiles stop things. Off for decoration.
+- `string[] Rows` The tiles as text, one line per row: where it starts, and then how often which kind.
+- `string Name; Depth Depth; int Order; Color Tint; float Lit; float Distance; bool Shown`
+- `IEnumerable<(int, int, int)> All()` Every place that is not empty.
+
+**component Tilemap** — A map of tiles: square, isometric or hexagonal, with layers, edges that fit themselves, moving tiles and solid ground without seams. Its node is the lower left corner of tile 0, 0.
+- `Vector2 Cell` Metres from tile to tile. Zero takes it from the tiles, and half as high as wide for isometric ones.
+- `List<string> Names` Names of the kinds that the numbers in the layers mean, so a map still fits when its Tileset has changed.
+- `bool Shadows` Lamps cast shadows of the solid tiles.
+- `bool Collides` Things stop at the solid tiles.
+- `(Vector2, Vector2)? Area` The area that has tiles, in the world. Null while it is empty.
+- `Tileset Tiles; TileShape Shape; List<TileLayer> Layers`
+- `Vector2 Middle(int x, int y)` The middle of a tile in the world.
+- `(int, int) Tile(Vector2 at)` The tile at a place in the world.
+- `TileLayer Layer(string name, Depth depth, bool solid = false)` Add a layer, in front of or behind the others by its Depth.
+- `void Set(int x, int y, string kind, TileLayer layer = null)` Put a kind of tile somewhere. Null clears the place.
+- `TileKind Get(int x, int y, TileLayer layer = null)` The kind of tile at a place, or null.
+- `bool IsSolid(Vector2 at)` There is a full solid tile at a place.
+- `IEnumerable<Vector2> Find(string kind)` Middles of all tiles of a kind.
+- `Tilemap Write(string text, Action<Char, Vector2> thing = null, int x = 0, int y = 0, TileLayer layer = null)` Write a map as text. Signs are the Key of the kinds, and what is no kind goes to thing with its place: the middle of the lower edge of that tile. The last line is row y.
+- `void Load(string path, Action<MapThing> thing = null)` Take the tiles and layers of a map from Tiled, a .tmj file. Objects in it go to thing. Tiles are solid when they or their layer have a property called solid, or a shape in Tiled's collision editor.
+- `void Settle()` Build changed ground now instead of at the end of the tick, when the next line already needs it.
+- `TileLayer Layer(string name)`
+- `void Set(int x, int y, int width, int height, string kind, TileLayer layer = null)`
+- `TileKind Get(Vector2 at, TileLayer layer = null)`

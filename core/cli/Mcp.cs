@@ -25,7 +25,7 @@ sealed class Mcp
     public Mcp()
     {
         const string game = "Folder of the game, or the name of an example. Without it the current folder.";
-        const string input = "Keys, buttons and mouse with the seconds they are held, from now: W@0-3,Space@1.2,Mouse=4:0@1-2 or Click=Play@1 for the button with that name, At=960:540@1 for the pointer (screen 1080 high), Type=Ada@2, PadA@1, LY=1@0-2";
+        const string input = "Keys, buttons and mouse with the seconds they are held, from now: W@0-3,Space@1.2,Mouse=4:0@1-2 or Click=Play@1 for the button with that name, Click=960:540@1 for a place (screen 1080 high), At=960:540@1 only points, Type=Ada@2, PadA@1, LY=1@0-2";
         const string look = "Look at one thing instead: a node by name, #number, a component or x,y,z. The camera finds a place that shows all of it, or stands at eye: x,y,z"; const string eye = "Look from x,y,z,pitch,yaw,fov instead of the game's camera. +20 as y is above the ground there. Left-handed: Y up, yaw 0 looks along +Z, positive pitch looks down";
         Add("guide", "How to make games with Ara. Without a topic: the idea, how things fit together, and the list of topics.", [("topic", "A heading of the guide, or words in one")],
             a => Say(Manual.Guide(Text(a, "topic"), Engine.Core)));

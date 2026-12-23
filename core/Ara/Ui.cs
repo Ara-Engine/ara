@@ -435,10 +435,10 @@ public static unsafe class Ui
     }
     /// <summary>A script wants to click the control with this name, see Scripted. Where it is on the screen, and what else there is.</summary>
     internal static string? Sought { get; private set; }
-    internal static Vector2? SoughtAt { get; private set; }
+    internal static Vector2? SoughtAt => exact ?? near; static Vector2? exact, near;
     static readonly Dictionary<uint, string> names = []; static readonly List<string> offered = [];
     internal static IEnumerable<string> Offered => offered.Where(n => n != "").Distinct();
-    internal static void Seek(string? name) { Sought = name; SoughtAt = null; names.Clear(); offered.Clear(); }
+    internal static void Seek(string? name) { Sought = name; exact = near = null; names.Clear(); offered.Clear(); }
     /// <summary>Give the controls inside their own names, for repeated rows.</summary>
     public static Popper Group(object key) { seeds.Add(Hash(seeds[^1] ^ 2166136261, key.ToString())); return new(2, 0); }
     static ReadOnlySpan<char> Shown(string label) { int i = label.IndexOf("##", StringComparison.Ordinal); return i < 0 ? label : label.AsSpan(0, i); }
@@ -459,7 +459,8 @@ public static unsafe class Ui
     {
         if (Sought != null && !onCanvas && names.TryGetValue(id, out var name))
         {
-            offered.Add(name); if (SoughtAt == null && name.Equals(Sought, StringComparison.OrdinalIgnoreCase)) SoughtAt = r.Center * scale + origin;
+            offered.Add(name); if (name.Equals(Sought, StringComparison.OrdinalIgnoreCase)) exact ??= r.Center * scale + origin;
+            else if (name.EndsWith(Sought, StringComparison.OrdinalIgnoreCase)) near ??= r.Center * scale + origin; // an id such as "undo-2Undo" or "folder/name"
         }
         bool over = Over(r), free = active == 0 || active == id;
         if (over && free) hotNow = id;

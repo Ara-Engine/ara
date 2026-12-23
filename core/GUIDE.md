@@ -63,7 +63,9 @@ Movement between ticks is smoothed for you. Use `Node.Teleport` when something s
 
 **Space, or any other sky.** `Weather.Space` with `World.Planet(at, radius, Surfaces.Planet(…))` for planets and moons, and `Physics.Gravity = default`. `Weather.Dome` puts any material around the world in place of the sky. `MeshView.Sky` marks something far away as part of it, so it shows in reflections.
 
-**Things.** `World.Show(mesh, material, at)`, with a `BodyKind` to make it solid. Meshes come from `Mesh.Box`, `RoundBox`, `Rock`…, from `Mesh.Build(b => …)` with a `MeshBuilder`, from `Flora`, from outlines with `MeshBuilder.Loft` for hulls and fuselages, or from a file: `World.Model("Models/car.glb", at)`. GLB, glTF, FBX and OBJ load directly. A `Swarm` draws thousands of copies that each move, such as rubble, birds or bullets. `ara find lantern` searches free CC0 models and `ara get MODEL` adds one to the game.
+**Things.** `World.Show(mesh, material, at)`, with a `BodyKind` to make it solid. Meshes come from `Mesh.Box`, `RoundBox`, `Rock`…, from `Mesh.Build(b => …)` with a `MeshBuilder`, from `Flora`, from outlines with `MeshBuilder.Loft` for hulls and fuselages, or from a file: `World.Model("Models/car.glb", at)`. GLB, glTF, FBX and OBJ load directly. A `Swarm` draws thousands of copies that each move, such as rubble, birds or bullets.
+
+**A library of free models**, about 520 scanned things, 128 people and 17 animals, is one command away: `ara find old chair` lists what fits with its size and weight, `ara find old chair a.png` shows what it looks like, and `ara get MODEL` adds one to the game with its licence noted. The Library tab of the editor is the same with the mouse: click a picture and it stands in the scene.
 
 **Materials.** `Surfaces` has ready ones that stay sharp up close: `Concrete Brick Wood Shingles Thatch Metal Paint Asphalt Cobbles Tiles Facade Panels Rock Ground Scanned CarPaint Lava Ice Fabric…`. `Scan` has 34 photographed grounds, rocks and walls. Or `new Material(color, roughness, metalness)` with your own maps.
 
@@ -290,6 +292,16 @@ record struct Shove(Vector3 At, Vector3 Way);
 
 `games/splash` is a whole game made like this, with a menu that hosts, lists and joins.
 
+## The editor
+
+`ara edit` opens it. What it shows is what your code built, or a scene file, and both can be changed: a scene is saved with Ctrl+S, and what you move in a world built by code can be saved as a scene to load from then on. Save a C# file and the button **Use new code** brings the change in while the editor stays open. F5 plays, Esc gives the mouse back, F6 holds still, F7 goes on by one tick, F8 flies around in the running game.
+
+- Hold the right mouse button and fly with WASD, Q and E, faster with Shift. Alt and drag goes around what is selected, F shows it, the wheel comes closer.
+- W moves, E turns, R scales, X switches between the world's directions and its own, G switches the grid, and Ctrl does the opposite for a moment. End drops it on the ground. Ctrl+D copies, Ctrl+G groups. Several things can be selected and changed at once.
+- B shapes and paints a selected terrain or tile map: raise, smooth, flatten, paint grounds, plant.
+- Below the view are **Assets** (drag them into the scene; the + makes scenes, materials, films, movements and scripts), the **Library** of free models, the **Console**, the **Profiler**, the **Film** panel and the **Movements** of figures. Ctrl+K finds every command, scene and node by name.
+- `ara shot . a.png --edit --input "Click=Library@1"` takes a picture of the editor itself.
+
 ## Checking your work
 
 Look at the game after every visual change. No window or display is needed.
@@ -300,8 +312,8 @@ ara shot . a.png --at 1,5,20 --stats                                # several mo
 ara shot . a.png --at 1.2..2 --input "Space@1.2"                    # nine moments of a movement on one picture: does the jump look right?
 ara shot . a.png --look Robot                                       # one thing, from where all of it can be seen: a node, a component, or x,y,z
 ara shot . a.png --eye 0,+20,-40,25,0,60                            # x,y,z,pitch,yaw,fov: from anywhere. +20 is above the ground there
-ara shot . a.png --at 4 --input "Click=Play@1,Click=Settings@2"      # click buttons by their names
-ara shot . a.png --at 4 --input "At=960:540@1-3,Mouse1@3"            # point at the middle of the screen, 1080 units high, and click
+ara shot . a.png --at 4 --input "Click=Play@1,Click=Settings@2"      # click buttons by their names. Double= clicks twice
+ara shot . a.png --at 4 --input "Click=960:540@3"                    # click the middle of the screen, which is 1080 units high. At= only points
 ara shot . a.png --set Weather.Rain=1 --set Robot.Speed=6           # try a setting, or a value of every component of a kind
 ara shot . a.png --do Night.Dawn                                    # call a static method of yours first, to begin at a moment
 ara shot . a.png --bare                                             # without the interface
@@ -325,7 +337,7 @@ static class Tests
 }
 ```
 
-A test can press buttons too. `Input.Script("Click=Play@.2")` then `App.Simulate(1)` clicks the button of that name as a player would, menus included, without drawing anything; that catches a button that is missing, covered or off the screen, and says which ones there are. `At=1700:980@.2-.4,Mouse1@.5` does the same at a place.
+A test can press buttons too. `Input.Script("Click=Play@.2")` then `App.Simulate(1)` clicks the button of that name as a player would, menus included, without drawing anything; that catches a button that is missing, covered or off the screen, and says which ones there are. `Click=1700:980@.5` does the same at a place.
 
 The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` with a seed, instead of `System.Random`.
 

@@ -235,6 +235,7 @@ static class InputTests
         var (from, way) = Camera.Ray(new(p.X, p.Y)); Check.Near(Vector3.Distance(from + way * 14.14f, default), 0, .1f, "The ray misses by");
         Input.Script("At=1600:930@.1-.3, Mouse1@.4"); App.Simulate(1); Check.That(sign.Clicks == 1, $"The button was clicked {sign.Clicks} times");
         Input.Script("Click=build@.1"); App.Simulate(.5f); Check.That(sign.Clicks == 2, $"By its name the button was clicked {sign.Clicks - 1} times");
+        Input.Script("Click=1600:930@.1, Double=Build@.3"); App.Simulate(.8f); Check.That(sign.Clicks == 5, $"Once at its place and twice by its name made {sign.Clicks - 2} clicks");
         Input.Script("Click=Sell@0"); string said = ""; try { App.Simulate(1.5f); } catch (InvalidOperationException e) { said = e.Message; } Check.That(said.Contains("There is: Build"), $"Without such a button it says '{said}'");
     }
     [Test] static void CapturesLeaveThePlayersSavesAlone() =>

@@ -166,12 +166,12 @@ public static unsafe class Input
     }
     internal static void Reset() { Array.Clear(tickTaps); Array.Clear(frameTaps); Scripted.Load(null); }
     /// <summary>Play a script as captures and tests do: "W@0-3, Space@1.5, LX=0.5@2-4" holds or taps keys, buttons and sticks at these seconds from now. "Mouse=4:0@1-2" looks around,
-    /// "Click=Play@1" clicks the button with that name, "At=960:540@1-1.5, Mouse1@1.6" glides the pointer to a place in interface units and clicks, "Wheel=-1@2" scrolls, "Type=hello@3" types.</summary>
+    /// "Click=Play@1" clicks the button with that name, "Click=960:540@1" a place in interface units, Double= does it twice, "At=960:540@1-1.5" glides the pointer there, "Wheel=-1@2" scrolls, "Type=hello@3" types.</summary>
     public static void Script(string script) => Scripted.Load(script);
 }
 
 /// <summary>
-/// Input for captures and tests: "W@0-3, Space@1, Mouse=4:0@2-3, RT=1@0-5". Click=Play@1 clicks the button of that name, At=960:540@1-2 glides the pointer to a place of the interface, which is 1080 high
+/// Input for captures and tests: "W@0-3, Space@1, Mouse=4:0@2-3, RT=1@0-5". Click=Play@1 clicks the button of that name and Click=960:540@1 a place, Double=Play@1 twice, At=960:540@1-2 glides the pointer to a place of the interface, which is 1080 high
 /// (in the editor in pixels), Wheel=1@2 scrolls and Type=hello@3 types.
 /// </summary>
 static class Scripted
@@ -196,7 +196,7 @@ static class Scripted
             var named = at[0].Split('=', 2);
             named[0] = named[0].ToUpperInvariant() switch { "SHIFT" => "LeftShift", "CTRL" => "LeftCtrl", "ALT" => "LeftAlt", _ => named[0] };
             var value = Vector2.One;
-            bool click = named[0].Equals("click", StringComparison.OrdinalIgnoreCase), text = click || named[0].Equals("type", StringComparison.OrdinalIgnoreCase);
+            bool click = named[0].ToUpperInvariant() is "CLICK" or "DOUBLE", text = click || named[0].Equals("type", StringComparison.OrdinalIgnoreCase);
             if (click && span.Length == 1) to = from + 1; // it may still have to appear
             if (named.Length > 1 && !text) { var v = named[1].Split(':'); value = new(float.Parse(v[0]), v.Length > 1 ? float.Parse(v[1]) : 0); }
             if (!Known(named[0])) throw new FormatException($"Unknown input {named[0]}. Keys are named as in Key, such as {string.Join(", ", Enum.GetNames<Key>().Where(k => k[^1] == char.ToUpper(named[0][0]) || named[0].Length > 2 && k.StartsWith(named[0][..3], StringComparison.OrdinalIgnoreCase)).DefaultIfEmpty("LeftCtrl").Take(4))}");
@@ -206,6 +206,7 @@ static class Scripted
     // Over the control in one frame, down in the next, up in the third
     static void Click(ref Entry e, ref Result r, bool[] down, int[] frameTaps, int[] tickTaps, float now)
     {
+        if (e.step == 0 && e.text.Split(':') is [var x, var y] && float.TryParse(x, out var px) && float.TryParse(y, out var py)) { e.value = App.Editing ? new(px, py) : Ui.ToPixels(new(px, py)); e.step = 2; r.delta += e.value - r.mouse; r.mouse = e.value; return; }
         if (e.step == 0) { Ui.Seek(e.text); e.step = 1; return; }
         if (e.step == 1 && Ui.Sought != e.text) { Ui.Seek(e.text); return; }
         if (e.step == 1)
@@ -213,16 +214,16 @@ static class Scripted
             if (Ui.SoughtAt is not { } at)
             {
                 if (now + Time.Step * 1.5f < e.to) return;
-                var there = string.Join(", ", Ui.Offered); Ui.Seek(null); e.step = 4;
+                var there = string.Join(", ", Ui.Offered); Ui.Seek(null); e.step = 9;
                 throw new InvalidOperationException($"The script finds nothing to click called '{e.text}' at {e.from} s. {(there == "" ? "There is no button on the screen" : $"There is: {there}")}.");
             }
             e.value = at; Ui.Seek(null);
         }
-        if (e.step <= 3) { r.delta += e.value - r.mouse; r.mouse = e.value; }
-        if (e.step == 2) { down[(int)Key.Mouse1] = true; frameTaps[(int)Key.Mouse1]++; tickTaps[(int)Key.Mouse1]++; }
-        if (e.step < 4) e.step++;
+        r.delta += e.value - r.mouse; r.mouse = e.value;
+        if (e.step is 2 or 4) { down[(int)Key.Mouse1] = true; frameTaps[(int)Key.Mouse1]++; tickTaps[(int)Key.Mouse1]++; }
+        e.step++;
     }
-    static bool Known(string name) => name.ToUpperInvariant() is "LX" or "LY" or "RX" or "RY" or "LT" or "RT" or "MOUSE" or "AT" or "WHEEL" or "TYPE" or "CLICK"
+    static bool Known(string name) => name.ToUpperInvariant() is "LX" or "LY" or "RX" or "RY" or "LT" or "RT" or "MOUSE" or "AT" or "WHEEL" or "TYPE" or "CLICK" or "DOUBLE"
         || name.StartsWith("PAD", StringComparison.OrdinalIgnoreCase) && Enum.TryParse<Pad>(name[3..], true, out _) || Enum.TryParse<Key>(name, true, out _);
     public struct Result { public Vector2 mouse, wheel, delta, left, right, triggers; public uint buttons; public string? typed; }
     public static void Apply(bool[] down, int[] frameTaps, int[] tickTaps, ref Result r)
@@ -245,7 +246,7 @@ static class Scripted
                 case "MOUSE": r.delta = e.value; break;
                 case "AT": var to = Vector2.Lerp(e.begin, App.Editing ? e.value : Ui.ToPixels(e.value), Maths.Clamp01((now + Time.Step * 1.5f - e.from) / (e.to - e.from))); r.delta += to - r.mouse; r.mouse = to; break;
                 case "WHEEL": if (first) r.wheel.Y += e.value.X; break;
-                case "CLICK": if (!clicking) { Click(ref e, ref r, down, frameTaps, tickTaps, now); entries[i] = e; clicking = e.step < 4; } break;
+                case "CLICK" or "DOUBLE": int end = e.name.Length == 5 ? 4 : 6; if (!clicking && e.step < end) { Click(ref e, ref r, down, frameTaps, tickTaps, now); entries[i] = e; clicking = e.step < end; } break;
                 case "TYPE": if (first) r.typed += e.text; break;
                 case var n when n.StartsWith("PAD") && Enum.TryParse<Pad>(n[3..], true, out var b): r.buttons |= 1u << (int)b; break;
                 default:

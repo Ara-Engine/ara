@@ -25,8 +25,8 @@ static class Program
 
         GAME is a folder with a .csproj, the name of an example, or nothing for the current folder. Anything after it goes to the game.
           --input "W@0-3,Space@1.2,Mouse=4:0@1-2"   scripted input: keys, buttons and mouse with the seconds they are held
-          --input "Click=Play@1"            the button with that name
-          --input "At=960:540@1-1.5,Mouse1@1.6,Wheel=-1@2,Type=Ada@3"   the pointer, on a screen 1080 units high
+          --input "Click=Play@1"            the button with that name, or Click=960:540@1 a place on a screen 1080 units high. Double= clicks twice
+          --input "At=960:540@1-1.5,Wheel=-1@2,Type=Ada@3"   the pointer glides there, the wheel, typing
           --eye 0,+20,-40,25,0,60           look from x,y,z with pitch,yaw,fov instead of the game's camera; +20 is above the ground there
           --look Robot                      a picture of one thing: a node, a component or x,y,z. With --eye x,y,z from there
           --bare                            without the interface
