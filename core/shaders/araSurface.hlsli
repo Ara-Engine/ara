@@ -430,6 +430,7 @@ inline void AraCallVertex(uint id, inout AraVertex v) { ara_own::Vertex(v); }
 #endif
 
 // ---- weather
+#include "araOpen.hlsli"
 inline float AraShelter(float3 P)
 {
 	// The renderer keeps a depth map from above while it rains, to stop drops under roofs.
@@ -514,6 +515,7 @@ inline void AraWeather(inout AraSurface s, float4x4 m, float amount)
 	[branch] if (wet + pools + snow <= 0.001) return;
 	float open = saturate(1 - s.shelter);
 	[branch] if (!s.secondary) open *= 1 - AraShelter(s.position) * 0.85;
+	open *= smoothstep(0.3, 0.65, AraOpen(s.position, s.up)); // neither falls into caves and dug rooms
 	float flat_ground = smoothstep(0.93, 0.995, s.up.y);
 	float faces_up = saturate(s.up.y * 0.7 + 0.5);
 	wet *= open * faces_up;

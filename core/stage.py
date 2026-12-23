@@ -520,6 +520,10 @@ def traced_first(where, light, uv):
 def open_sky(text):
     """Caves see little of the sky, see araOpen.hlsli."""
     text = replace(text, "inline half3 GetAmbient(in float3 N)\n", '#include "araOpen.hlsli"\ninline half3 GetAmbient(in float3 N)\n', "lightingHF")
+    # Nor does the sun get in where nothing of the sky can be seen. Its shadow map does not reach the mountain far away that a low sun would have to shine through.
+    text = replace(text, "	half3 L = light.GetDirection();\n	SurfaceToLight surface_to_light;\n	surface_to_light.create(surface, L);\n\n	if (!any(surface_to_light.NdotL_sss))\n		return; // facing away from light\n",
+        "	const half ara_sun = saturate(ara_open * 40);\n	if (ara_sun <= 0)\n		return;\n	half3 L = light.GetDirection();\n	SurfaceToLight surface_to_light;\n	surface_to_light.create(surface, L);\n\n	if (!any(surface_to_light.NdotL_sss))\n		return; // facing away from light\n", "lightingHF")
+    text = replace(text, "surface.P, L, texture_transmittancelut);\n	}\n\n	lighting.direct.diffuse = mad(light_color, ", "surface.P, L, texture_transmittancelut);\n	}\n	light_color *= ara_sun;\n\n	lighting.direct.diffuse = mad(light_color, ", "lightingHF")
     text = replace(text, "#endif // NO_FLAT_AMBIENT\n\n	return ambient;\n", "#endif // NO_FLAT_AMBIENT\n\n	return ambient * ara_open;\n", "lightingHF")
     a, b = text.index("inline half3 EnvironmentReflection_Global("), text.index("half4 EnvironmentReflection_Local(")
     return text[:a]+replace(text[a:b], "MIP).rgb", "MIP).rgb * ara_open", "lightingHF", text[a:b].count("MIP).rgb"))+text[b:]
