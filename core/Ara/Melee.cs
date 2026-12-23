@@ -197,7 +197,7 @@ public sealed unsafe class Fighter : Component
     {
         int i = figure.Index(clip); if (i < 0) return false;
         length = figure.Model!.Clips[i].Seconds; act = a; ++Count; Doing = clip; time = 0; pace = speed; landed = thrown = swept = false; met.Clear(); if (a != Act.Attack && a != Act.Before) { attack = null; cut = null; }
-        figure.RootMotion = Mine; figure.Overlay(clip, null, fade, speed, hold: hold); Ready(6); if (Mine && Net.On && Node.Above<Shared>() != null) Net.Others(new Did(this, clip, speed, hold)); Began?.Invoke(clip); return true;
+        figure.RootMotion = Mine; figure.Overlay(clip, null, fade, speed, hold: hold); Ready(6); if (Mine && Net.On && Node.Above<Shared>() != null) Net.Others(new Did(this, clip, speed, hold, Target)); Began?.Invoke(clip); return true;
     }
     bool Launch(Attack a)
     {
@@ -351,11 +351,17 @@ public sealed unsafe class Fighter : Component
     // ---- being hit. The machine that owns whoever is hit decides, and tells the others
     internal readonly record struct Blow(Fighter? By, Health? Who, Vector3 At, Vector3 Way, float Harm, float Weight, bool Sure);
     internal readonly record struct Result(Blow Of, Outcome How);
-    internal readonly record struct Did(Fighter? Who, string Clip, float Speed, bool Hold);
+    internal readonly record struct Did(Fighter? Who, string Clip, float Speed, bool Hold, Health? At);
     internal static void Listening()
     {
         Net.Own<Blow>((b, _) => { Net.Echo = false; Settle(b); }); Net.Own<Result>((r, _) => Show(r));
-        Net.Own<Did>((d, _) => { if (d.Who is { Mine: false, figure: { } f } who && f.Root != 0) who.Begin(d.Clip, Act.Other, d.Speed, .1f, d.Hold); });
+        Net.Own<Did>((d, _) => { if (d.Who is { Mine: false, figure: { } f } who && f.Root != 0) who.Copy(d); });
+    }
+    /// <summary>Does what it did on its owner's machine. A blow with all there is to see of it, and whoever it is meant for is warned, but it hits nobody here.</summary>
+    void Copy(Did d)
+    {
+        Target = d.At; foreach (var a in Light) if (a.Clip == d.Clip) { Launch(a); return; } foreach (var a in Heavy) if (a.Clip == d.Clip) { Launch(a); return; }
+        if (Rush?.Clip == d.Clip) Launch(Rush); else if (Finish?.Clip == d.Clip) Launch(Finish); else Begin(d.Clip, Act.Other, d.Speed, .1f, d.Hold);
     }
     internal static Outcome Settle(Blow b)
     {

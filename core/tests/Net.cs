@@ -47,7 +47,7 @@ static class NetTests
         var lift = World.Spawn("Lift", new(20, 3, 0)); lift.Add<Shared>(); lift.Add<Lift>(); var pot = Level("Pot", new(-8, .5f, 0), n => n.Add<Breakable>());
         Net.Trouble = (.04f, .08f); return (crate, dummy, lift, pot);
     }
-    static bool Until(Func<bool> done, float seconds) { var clock = Stopwatch.StartNew(); while (!done()) { if (clock.Elapsed.TotalSeconds > seconds) return false; App.Simulate(Time.Step); } return true; }
+    internal static bool Until(Func<bool> done, float seconds) { var clock = Stopwatch.StartNew(); while (!done()) { if (clock.Elapsed.TotalSeconds > seconds) return false; App.Simulate(Time.Step); } return true; }
 
     [Test] static void GuestSide()
     {

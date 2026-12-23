@@ -1,3 +1,5 @@
+public record struct Fought(float Theirs, float Mine);
+
 /// <summary>Minds, and what happens when blades meet.</summary>
 static class MindTests
 {
@@ -110,5 +112,29 @@ static class MindTests
     {
         Floor(); World.Box(new(0, 1.5f, 5), new(4, 3, .5f)); Nav.Clear(); App.Simulate(.1f); var eye = new Vector3(0, 1.6f, 0); Check.That(new Place(new(0, 0, 7), 5) { HiddenFrom = eye }.Find(out var at) && !Physics.Clear(eye, at + Vector3.UnitY * 1.1f), $"hidden at {at}");
         Check.That(new Place(default, 12) { Of = default(Vector3), Least = 6, Most = 9, Sees = eye }.Find(out at) && at.Length() is > 5 and < 10 && Physics.Clear(eye, at + Vector3.UnitY * 1.5f), $"in view between 6 and 9 m: {at}"); Check.That(!new Place(default, 3) { Of = default(Vector3), Least = 8 }.Find(out _), "none is none");
+    }
+    // ---- a fight between two machines
+    static void Kinds()
+    {
+        Floor(); void Kind(string name, int team, Action<Node> more) => Net.Kind(name, n => { n.Add<ModelView>(v => v.Model = Model.Load($"engine/models/{name}.glb")); n.Add<Character>(); n.Add<Health>(h => h.Team = team); n.Add<Fighter>(); more(n); }); Kind("knight", 1, _ => { }); Kind("raider", 2, n => n.Add<Mind>());
+    }
+    [Test] static void GuestFights()
+    {
+        if (Environment.GetEnvironmentVariable("ARA_TEST_PORT") is not { } port) return; // only runs inside the next test
+        Kinds(); bool bye = false; Net.Hear<Bye>((_, _) => bye = true); Net.Join("127.0.0.1:" + port); Check.That(NetTests.Until(() => World.All<Mind>().Any(), 9), "their raider is here"); var raider = World.All<Mind>().Single(); var foe = raider.Get<Fighter>()!;
+        var me = Net.Spawn("knight", raider.Position - Vector3.UnitZ * 1.9f).Get<Fighter>()!; NetTests.Until(() => false, .3f); Check.That(NetTests.Until(() => { me.Strike(new("chop", 30, 2), foe.Get<Health>()); return Life(foe) < 100; }, 15), "a blow of mine counts there, and I see it"); Check.That(raider.Wants == "nothing", $"it does not think here: {raider.Wants}");
+        bool swung = false; Check.That(NetTests.Until(() => { swung |= foe.Attacking && me.Menace == foe; return Life(me) < 100; }, 20), $"it strikes back, life {Life(me)}"); Check.That(swung, "and I saw it coming"); Net.Send(new Fought(Life(foe), Life(me)), 0); Check.That(NetTests.Until(() => bye, 9), "good bye"); Net.Leave();
+    }
+    [Test] static void BlowsCrossTheNetwork()
+    {
+        Kinds(); int port = 21000 + Environment.ProcessId % 4000; Fought? fought = null; Net.Hear<Fought>((m, _) => fought = m); Check.That(Net.Host(port), "hosting"); var raider = Net.Spawn("raider", new(0, 0, 8)).Get<Fighter>()!; raider.Node.Rotation = Maths.Yaw(180);
+        var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, ["--test", "MindTests.GuestFights"]) { RedirectStandardOutput = true }; start.Environment["ARA_TEST_PORT"] = Net.HostPort.ToString(); using var other = System.Diagnostics.Process.Start(start)!; var output = other.StandardOutput.ReadToEndAsync();
+        try
+        {
+            bool warned = false; Check.That(NetTests.Until(() => { warned |= raider.Menace != null; return fought != null; }, 40), $"they fought: {raider.Get<Mind>()!.Wants}"); Check.That(warned, "the raider saw the guest's blow coming"); var knight = World.All<Fighter>().Single(f => f != raider); Check.That(MathF.Abs(Life(raider) - fought!.Value.Theirs) < 31 && MathF.Abs(Life(knight) - fought.Value.Mine) < 31, $"both tell the same story: {fought}, here {Life(raider)} and {Life(knight)}");
+            Net.Send(new Bye());
+        }
+        finally { NetTests.Until(() => other.HasExited, 5); Net.Leave(); if (!other.HasExited) { other.Kill(); other.WaitForExit(); } if (other.ExitCode != 0) Log.Info("The guest said:\n" + output.Result); }
+        Check.That(other.ExitCode == 0, "the guest is content too");
     }
 }
