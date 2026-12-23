@@ -959,7 +959,7 @@ def device(text):
 \tint LatePipelines() { return (int)late_pipelines.counter.load(); }
 \tbool LightRaysArrived() { return light_rays.exchange(false); }
 
-\tstd::string pipeline_file; // where the pipelines that the driver finished are kept, set before the device is made
+\tstd::string& pipeline_file = *new std::string; // where the pipelines that the driver finished are kept, set before the device is made; never freed, a game that ends may still be writing
 \tstatic VkDevice kept_device = VK_NULL_HANDLE;
 \tstatic VkPipelineCache* kept_pipelines = nullptr;
 \tvoid KeepPipelines(bool wait)
@@ -973,7 +973,7 @@ def device(text):
 \t\t\twi::vector<uint8_t> data(size);
 \t\t\tif (vkGetPipelineCacheData(kept_device, *kept_pipelines, &size, data.data()) != VK_SUCCESS) return;
 \t\t\tbefore = size;
-\t\t\tstatic const std::string part = pipeline_file + "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".new";
+\t\t\tstatic const std::string& part = *new std::string(pipeline_file + "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".new");
 \t\t\tif (!wi::helper::FileWrite(part, data.data(), size)) return;
 \t\t\tstd::error_code problem; // another game may be reading it right now, then this one tries again next time
 \t\t\tstd::filesystem::rename(std::filesystem::u8path(part), std::filesystem::u8path(pipeline_file), problem);

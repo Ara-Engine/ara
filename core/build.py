@@ -115,6 +115,8 @@ class Linux:
 
     def setup(self):
         """Position-independent renderer archives, so they can live in a shared library."""
+        for name in ("clang", "clang++", "ld.lld"):
+            self.compiler(name)
         self.fetch()
         env = dict(self.env, PATH=cmake_path())
         flags = " ".join([*self.old, *self.usual])

@@ -172,7 +172,7 @@ static void open_pads() {
     }
 }
 } // namespace ara
-namespace wi::graphics {bool LightRaysArrived();extern std::string pipeline_file;void KeepPipelines(bool wait);}
+namespace wi::graphics {bool LightRaysArrived();extern std::string& pipeline_file;void KeepPipelines(bool wait);}
 using namespace ara;
 
 // ---- application

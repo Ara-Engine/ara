@@ -47,6 +47,8 @@ cd MyGame
 ../ara pack                       # a folder and a zip that run on a PC with nothing installed
 ```
 
+`./ara setup` builds the native part with clang and lld on Linux (version 16 or later, `sudo apt install clang lld python3-pip`) and with Visual C++ and Python on Windows. The Hub needs none of them.
+
 On Windows it is `ara.cmd`. **[core/GUIDE.md](core/GUIDE.md) explains everything**, and `./ara guide sea` prints what it says about one topic. [core/API.md](core/API.md) lists every type and method, `./ara api Vehicle` searches it.
 
 ## With an AI agent
@@ -123,7 +125,7 @@ Milliseconds of the graphics card for one picture at 1920×1080, December 2026, 
 | `ember` | a fight in the court, 6 s | 59.4 | 38.5 | 25.2 | 14.8 ¹ |
 | `burrow` | in the snow, 9 s | 48.8 | 32.2 | 19.6 | 9.5 ¹ |
 | `burrow` | in a cave by lamplight, 8 s | 47.2 | 29.8 | 18.7 | 10.6 ¹ |
-| `museum` | in the hall by flashlight, 5 s | 51.5 | 34.5 | 22.9 | – |
+| `museum` | in the hall by flashlight, 5 s | 51.5 | 34.5 | 22.9 | 8.9 ¹ |
 | `works` | a factory at noon, 3 s | 31.7 | 21.6 | 12.2 | 7.0 ¹ |
 
 ¹ With another engine at work on the same card.
