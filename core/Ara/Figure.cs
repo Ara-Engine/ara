@@ -37,6 +37,13 @@ public sealed unsafe partial class Model
         using var clock = new App.Timed("models"); int before = clips.Count; AddClips("engine/models/man.glb"); return clips.Count > before;
     }
 
+    /// <summary>The movements for close combat, which come only when somebody asks for one.</summary>
+    internal bool Fights()
+    {
+        if (!Human || !tried.Add($"{Source}*{Bounds.Size.Y}*fight")) return false; Scan.Saw("fight"); // ara pack brings what was seen
+        using var clock = new App.Timed("models"); int before = clips.Count; AddClips("engine/models/fight.glb"); return clips.Count > before;
+    }
+
     readonly Dictionary<string, float[]?> masks = new(StringComparer.OrdinalIgnoreCase);
     bool Under(int node, int top) { for (; node >= 0; node = nodes[node].Parent) if (node == top) return true; return false; }
     /// <summary>How much of a layer each bone takes: 1 for a bone and all that hangs on it. The upper body comes in over the length of the spine.</summary>

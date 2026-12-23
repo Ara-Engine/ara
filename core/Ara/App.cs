@@ -501,7 +501,7 @@ public static unsafe class App
                 if (watch.Elapsed.TotalSeconds > awake && now - drawn < 1) { last = now; Input.EndFrame(); Thread.Sleep(10); continue; }
                 drawn = now;
             }
-            if (!Editing && !Shipped && Input.Pressed(Key.F3)) ShowStats = !ShowStats;
+            if (!Editing && !Shipped && Input.Pressed(Key.F3)) ShowStats = !ShowStats; if (!Editing && !Shipped && Input.Pressed(Key.F4)) Mind.Show = !Mind.Show;
             Step(dt, 6);
             FrameTime = Maths.Lerp(FrameTime, dt, .05f); if (!Editing && tool == null && Input.Focused && clock.Elapsed.TotalSeconds > 3 && !options.Quality.HasValue) Settings.Judge();
             ++frames;

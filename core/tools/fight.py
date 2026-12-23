@@ -648,6 +648,13 @@ def write():
     m.at(.72, both=0., hips=(0, -.02, .06), turn=(0, -4, 0), chest=(0, -26, 0), look=(0, 26), arm=(-78, 4, .92), blade=(-84, 40), shield=(78, 4, .92), face=(90, 40), elbow=(-.4, -1, -.3), brace=(.4, -1, -.3))
     m.at(1.0, both=0., chest=(8, -27, 0), look=(10, 24), arm=(-80, 8, .93), shield=(80, 0, .92)).at(1.28, both=0., chest=(-8, -27, 0), look=(-10, 26), arm=(-78, 2, .92), shield=(80, 8, .93)).at(1.5, both=0., chest=(0, -20, 0), look=(0, 16), arm=(-74, 0, .9), shield=(74, 0, .9), hips=(0, -.04, .04))
     m.back()
+    # The weapon across, both hands high
+    m = move("heavy block", 2.4, loop=True, start={**heavy, **dict(hips=(0, -.15, -.02), turn=(-18, 4, 0), chest=(2, 6, 0), arm=(-34, 6, .66), elbow=(-1, -.8, .2), blade=(74, 26), shield=(30, 4, .7), brace=(1, -.8, .2))})
+    m.at(1.2, hips=(.004, -.156, -.016), blade=(75, 28), chest=(2, 7.2, 0))
+    m = move("heavy blocked", .5, start={**heavy, **dict(hips=(0, -.15, -.02), turn=(-18, 4, 0), chest=(2, 6, 0), arm=(-34, 6, .66), elbow=(-1, -.8, .2), blade=(74, 26), shield=(30, 4, .7), brace=(1, -.8, .2))})
+    m.at(.06, hips=(0, -.19, -.12), turn=(-22, -3, 0), chest=(0, -4, 0), arm=(-36, 0, .52), blade=(74, 40), look=(0, 4)).at(.18, hips=(0, -.18, -.1), arm=(-35, 2, .56), blade=(74, 36), chest=(1, 1, 0))
+    m.at(.08, travel=(0, -.06)).at(.24, travel=(0, -.12))
+    m.back()
     m = move("heavy hurt", 1.1, start=heavy)
     m.at(.08, hips=(0, -.08, -.1), turn=(-20, -8, 2), chest=(16, -14, 5), look=(14, 12), blade=(0, 80), arm=(-20, -30, .72)).at(.26, hips=(0, -.17, -.1), turn=(-30, 4, 1), chest=(8, 8, 2), look=(4, -8), arm=(-14, -54, .7), blade=(10, 48)).at(.6, hips=(0, -.16, -.05), chest=(4, 16, 0))
     m.step("R", .04, .2, (-.18, -.44, -48), .05).step("L", .3, .55, (.14, .0, 12), .04)

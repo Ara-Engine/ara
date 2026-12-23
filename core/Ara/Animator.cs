@@ -27,7 +27,7 @@ public sealed unsafe class Animator : Component
     internal ulong Root => view?.Root ?? 0;
     internal int Index(string name)
     {
-        int i = Model?.ClipIndex(name) ?? -1; if (i < 0 && Model is { } m && m.Borrow()) i = m.ClipIndex(name);
+        int i = Model?.ClipIndex(name) ?? -1; if (i < 0 && Model is { } m && (m.Borrow() && (i = m.ClipIndex(name)) >= 0 || m.Fights())) i = m.ClipIndex(name);
         if (i < 0) Log.Error($"{Node.Path}: no animation named {name}. It has: {string.Join(", ", Model?.Clips.Select(c => c.Name) ?? [])}"); return i;
     }
     /// <summary>Whether the model has an animation with this name.</summary>
@@ -102,10 +102,12 @@ public sealed unsafe class Animator : Component
         Going = Maths.Damp(Going, new Vector3(Vector3.Dot(v, Node.Right), v.Y, Vector3.Dot(v, forward)) / size, 12, dt); Turning = Maths.Damp(Turning, Maths.AngleDelta(facing, now) / Maths.Degrees / dt, 14, dt); facing = now;
         if (player != null) player.Know(new Vector2(Going.X, Going.Z).Length(), Going.Z, Going.X, v.Y / size, Turning, Grounded, body?.Swimming == true);
     }
+    /// <summary>Metres per second that somebody adds to what a movement travels: a step towards an enemy, a push.</summary>
+    internal Vector3 Lunge;
     void Carry((Vector3 move, float turn) by)
     {
         var body = Node.Above<Character>(); var world = Vector3.Transform(by.move, Node.Matrix) - Node.Matrix.Translation;
-        if (body is { Enabled: true }) { body.Carried = world / Time.Step; if (by.turn != 0) body.Node.Rotation = Quaternion.Normalize(body.Node.Rotation * Maths.Yaw(by.turn / Maths.Degrees)); }
+        if (body is { Enabled: true }) { body.Carried = world / Time.Step + Lunge * Speed; if (by.turn != 0) body.Node.Rotation = Quaternion.Normalize(body.Node.Rotation * Maths.Yaw(by.turn / Maths.Degrees)); }
         else { Node.Position += world; if (by.turn != 0) Node.Rotation = Quaternion.Normalize(Node.Rotation * Maths.Yaw(by.turn / Maths.Degrees)); }
     }
     public override void Tick()

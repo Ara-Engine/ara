@@ -19,6 +19,7 @@ static class Combat
     public readonly record struct Crack(Breakable? What, Vector3 At, Vector3 Push, float Reach);
     internal static void Listen()
     {
+        Fighter.Listening();
         Net.Own<Harm>((m, _) => { Net.Echo = false; if (m.Who is { Mine: true } h) h.Take(m.Blow); });
         Net.Own<Blow>((m, _) => { if (m.Who is { Mine: false, Dead: false } h) { h.Life = m.Life; h.Suffer(m.Damage); } });
         Net.Own<Shot>((m, _) => { if (m.Gun is { Mine: false } g) g.Fire(m.From, m.Way, m.Chance); });
@@ -293,6 +294,21 @@ sealed class Round : Component
     }
 }
 
+/// <summary>What somebody knows of somebody else: where they were, which way they went, and since when that has not been checked.</summary>
+public sealed class Trace
+{
+    public Health Who { get; internal set; } = null!;
+    /// <summary>Where they were, and how fast they went.</summary>
+    public Vector3 At { get; internal set; }
+    public Vector3 Way { get; internal set; }
+    /// <summary>The time at which that was so.</summary>
+    public double When { get; internal set; }
+    /// <summary>In view right now.</summary>
+    public bool Seen { get; internal set; }
+    /// <summary>Somebody else said so.</summary>
+    public bool Told { get; internal set; }
+}
+
 /// <summary>Eyes and ears: finds the nearest enemy it can see, remembers where it saw them last, and hears noises. For guards, animals and monsters.</summary>
 [Menu("Gameplay", "eye")]
 public sealed class Senses : Component
@@ -322,16 +338,32 @@ public sealed class Senses : Component
     public event Action? Lost;
     /// <summary>A noise and who made it, if known.</summary>
     public event Action<Vector3, Node?>? Heard;
-    static readonly List<Senses> all = []; int turn;
+    /// <summary>Also hears steps, not only shots and blows, and walls muffle what it hears. A Mind turns it on. Whoever creeps is not heard.</summary>
+    public bool Steps { get; set; }
+    /// <summary>Everyone it knows of and has not forgotten.</summary>
+    [Hide] public IReadOnlyList<Trace> Known => known;
+    readonly List<Trace> known = [];
+    static readonly List<Senses> all = []; int turn; double stepped = -9;
     public override void Start() { all.Add(this); turn = all.Count; }
     public override void Stop() => all.Remove(this);
-    /// <summary>Make a noise that carries this many metres.</summary>
+    /// <summary>Make a noise that carries this many metres, and half as far through walls.</summary>
     public static void Noise(Vector3 at, float reach, Node? from = null)
     {
-        foreach (var s in all.ToArray()) if (s.Alive && s.Hearing > 0 && s.Node != from && Vector3.Distance(s.Position, at) < reach * s.Hearing) s.Heard?.Invoke(at, from);
+        for (int i = all.Count - 1; i >= 0; --i)
+        {
+            if (i >= all.Count || all[i] is not { Alive: true, Hearing: > 0 } s || s.Node == from) continue; float far = Vector3.Distance(s.Position, at), most = reach * s.Hearing; if (far >= most) continue;
+            if (far > most * .5f && s.Steps && !Physics.Clear(at + Vector3.UnitY * .8f, s.Position + Vector3.UnitY * s.Eyes, 1u << Layers.World | 1u << Layers.Doors)) continue; s.Heard?.Invoke(at, from);
+        }
     }
     /// <summary>Tell it about someone, as a comrade or an alarm would.</summary>
-    public void Tell(Health who) { bool news = Target == null; Target = who; LastSeen = who.Position; SeenAt = Time.Now; Alarm = 1; if (news) Noticed?.Invoke(who); }
+    public void Tell(Health who) { bool news = Target == null; Target = who; LastSeen = who.Position; SeenAt = Time.Now; Alarm = 1; if (Find(who) is not { Seen: true }) { var t = Note(who); t.Seen = false; t.Told = true; } if (news) Noticed?.Invoke(who); }
+    /// <summary>As if it had never seen them.</summary>
+    public void Forget(Health who) { known.RemoveAll(k => k.Who == who); if (Target == who) { Target = null; Alarm = 0; } }
+    Trace? Find(Health who) { foreach (var k in known) if (k.Who == who) return k; return null; }
+    Trace Note(Health who)
+    {
+        if (Find(who) is not { } t) known.Add(t = new() { Who = who }); t.At = who.Position; t.Way = who.Get<Character>()?.Velocity.Flat() ?? default; t.When = Time.Now; t.Seen = true; t.Told = false; return t;
+    }
     /// <summary>How visible someone is from here: 0 hidden, 1 in full view.</summary>
     public bool Views(Health h, float slack = 1)
     {
@@ -344,17 +376,31 @@ public sealed class Senses : Component
     public override void Tick()
     {
         if ((Time.Tick + turn) % 6 != 0) return;
-        const float dt = 6 * Time.Step; Health? found = null; float near = float.MaxValue; int team = Get<Health>()?.Team ?? 0;
-        foreach (var h in Health.all)
+        const float dt = 6 * Time.Step; const int few = 5; Health? found = null; float near = float.MaxValue; int team = Get<Health>()?.Team ?? 0; var here = Position; float most = Sight * Sight * 2.25f;
+        // The few nearest, because looking costs more than counting
+        Span<int> who = stackalloc int[few]; Span<float> far = stackalloc float[few]; int n = 0;
+        for (int i = 0; i < Health.all.Count; ++i)
         {
-            if (h.Dead || !h.Alive || h.Node == Node || !(Cares?.Invoke(h) ?? h.Team != team && (h.Team != 0 || h.Get<Character>() != null))) continue;
-            float d = Vector3.DistanceSquared(h.Position, Position); if (d < near && Views(h, h == Target ? 1.5f : 1)) { near = d; found = h; }
+            var h = Health.all[i]; if (Cares == null && h.Team == team || h.Dead || !h.Alive || h.Node == Node) continue; float d = Vector3.DistanceSquared(h.Position, here); if (d > most || n == few && d >= far[few - 1]) continue;
+            if (!(Cares?.Invoke(h) ?? h.Team != 0 || h.Get<Character>() != null)) continue; int k = Math.Min(n, few - 1); while (k > 0 && far[k - 1] > d) { far[k] = far[k - 1]; who[k] = who[k - 1]; --k; } far[k] = d; who[k] = i; n = Math.Min(few, n + 1);
         }
+        foreach (var k in known) k.Seen = false;
+        for (int k = 0; k < n; ++k)
+        {
+            var h = Health.all[who[k]]; if (found != null && Target == null) break;
+            if (!Views(h, h == Target ? 1.5f : 1))
+            {
+                // Steps: those who run are heard further away than those who walk, those who creep not at all
+                if (!Steps || Heard == null || Time.Now - stepped < .5) continue; float pace = h.Get<Character>() is { Grounded: true } c ? c.Velocity.Flat().Length() : 0, reach = (pace > 3.6f ? 10 : pace > 1.1f ? 4 : 0) * Hearing;
+                if (far[k] < reach * reach && (far[k] < reach * reach * .25f || Physics.Clear(here + Vector3.UnitY * Eyes, h.Position + Vector3.UnitY, 1u << Layers.World | 1u << Layers.Doors))) { stepped = Time.Now; Heard?.Invoke(h.Position, h.Node); } continue;
+            } if (found == null) { near = far[k]; found = h; } if (Target != null) Note(h);
+        }
+        for (int k = known.Count - 1; k >= 0; --k) if (known[k] is var t && (t.Who.Dead || !t.Who.Alive || Time.Now - t.When > Memory)) known.RemoveAt(k);
         Sees = found != null;
         if (found != null)
         {
             Alarm = MathF.Min(1, Alarm + dt / MathF.Max(.01f, Doubt * Maths.Lerp(.35f, 2.2f, MathF.Sqrt(near) / Sight)));
-            if (Alarm >= 1 || Target != null) { bool news = Target == null; Target = found; LastSeen = found.Position; SeenAt = Time.Now; if (news) Noticed?.Invoke(found); }
+            if (Alarm >= 1 || Target != null) { bool news = Target == null; Target = found; LastSeen = found.Position; SeenAt = Time.Now; if (news) { Note(found); Noticed?.Invoke(found); } }
         }
         else if (Target != null && (Time.Now - SeenAt > Memory || Target.Dead || !Target.Alive)) { Target = null; Alarm = 0; Lost?.Invoke(); }
         else if (Target == null) Alarm = MathF.Max(0, Alarm - dt * .4f);

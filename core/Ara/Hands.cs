@@ -48,15 +48,17 @@ public sealed class Held : Component
     public bool Left { get; set; }
     /// <summary>On the forearm like a shield, not in the hand.</summary>
     public bool Strapped { get; set; }
+    /// <summary>The other hand closes around it as well. Bringing it there is up to the movement.</summary>
+    public bool Both { get; set; }
     /// <summary>How thick the handle is.</summary>
     [Range(.01f, .08f)] public float Thick { get; set; } = .032f;
     /// <summary>Turns the item in the fist, in degrees: positive lifts the point of a sword that hangs down.</summary>
     [Range(-90, 90)] public float Tilt { get; set; }
-    Hand? hand; ModelView.Handle? bone; Model? made;
+    Hand? hand, other; ModelView.Handle? bone; Model? made;
     public override void LateFrame()
     {
         if (View is not { Alive: true, Model: { } model } view) return;
-        if (made != model) { made = model; string side = Left ? "L" : "R"; hand = Hand.Of(model, side); bone = view.Part(Strapped ? $"Bip01 {side} Forearm" : $"Bip01 {side} Hand"); if (hand == null) Log.Warn($"{model.Source} has no hand to hold {Node.Name} with"); }
+        if (made != model) { made = model; string side = Left ? "L" : "R"; hand = Hand.Of(model, side); other = Both ? Hand.Of(model, Left ? "R" : "L") : null; bone = view.Part(Strapped ? $"Bip01 {side} Forearm" : $"Bip01 {side} Hand"); if (hand == null) Log.Warn($"{model.Source} has no hand to hold {Node.Name} with"); }
         if (hand == null || bone == null || !Matrix4x4.Decompose(bone.World, out var size, out var turn, out var at)) return;
         Node.LocalScale = size;
         if (Strapped)
@@ -64,7 +66,7 @@ public sealed class Held : Component
             Vector3 outward = Vector3.Transform(hand.Back, turn), elbow = Vector3.Transform(hand.Elbow, turn), up = Vector3.Transform(Vector3.UnitY, view.Node.Rotation) + elbow * .35f;
             up = (up - outward * Vector3.Dot(up, outward)).Unit(elbow); Node.Rotation = Maths.Look(outward, up); Node.Position = at + (elbow * hand.Reach * -.62f + outward * .05f * hand.Size) * size.X; return;
         }
-        hand.Close(new(default, Vector3.UnitY, new(Left ? -1 : 1, 0, -.12f), Thick / 2)); hand.Send(view, 1);
+        hand.Close(new(default, Vector3.UnitY, new(Left ? -1 : 1, 0, -.12f), Thick / 2)); hand.Send(view, 1); if (other != null) { other.Close(new(default, Vector3.UnitY, new(Left ? 1 : -1, 0, -.12f), Thick / 2)); other.Send(view, 1); }
         var item = turn * Quaternion.Conjugate(hand.Turn); Node.Position = at + Vector3.Transform(hand.Middle, turn) * size; Node.Rotation = Tilt == 0 ? item : item * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -Tilt * Maths.Degrees);
     }
 }
