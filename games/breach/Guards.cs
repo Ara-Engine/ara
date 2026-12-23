@@ -21,21 +21,31 @@ sealed class Guard : Component
     Character feet = null!; Walker walk = null!; Senses eyes = null!; Health life = null!; Animator figure = null!; ModelView body = null!; Gun gun = null!; Node arm = null!;
     Mood mood; Act act; float until, ready, crouch, facing; int stop, bursts, rounds; Vector3 goal, spot, aimed; readonly Rng dice = new((ulong)(All.Count * 7919 + 13));
 
+    /// <summary>The legs follow the ground, the arms stay with the weapon whatever the legs do.</summary>
+    public static readonly Moves Drill = Learn();
+    static Moves Learn()
+    {
+        var m = new Moves();
+        m.Any("stand", ("idle", 3), ("look", 1)); m.Blend("go", "speed", ("idle", 0), ("walk", 1.5f), ("run", 4.6f)); m.State("duck", "crouch");
+        m.Go("stand", "go", "speed > .15 or not calm", .25f); m.Go("go", "stand", "speed < .1 and calm", .4f);
+        m.Go("stand, go", "duck", "low and speed < .5", .22f); m.Go("duck", "go", "not low or speed > .6", .22f);
+        var arms = m.Layer("arms", "Bip01 Spine1"); arms.State("aim", "aim"); arms.Once("throw", "strike", "aim", 1.3f); arms.Once("hurt", "hurt", "aim", 1.4f);
+        arms.Go("*", "throw", "throw", .1f); arms.Go("*", "hurt", "hurt", .08f); return m;
+    }
+
     public override void Start()
     {
         All.Add(this); Node.Name = "Guard"; facing = Yaw = Post ? Yaw : dice.Range(0, 360f); Node.Rotation = Maths.Yaw(facing); goal = Position;
         feet = Node.Add<Character>(c => { c.Height = 1.78f; c.Radius = .3f; c.Speed = 1.5f; c.Grip = 18; }); feet.Landed += v => { if (v > 7) life.Take(new((v - 6) * 22, Position) { Whole = true }); };
         walk = Node.Add<Walker>(w => w.Turn = 0); life = Node.Add<Health>(h => { h.Max = 80; h.Team = 2; h.Head = 4; }); life.Hurt += Hurt; life.Died += _ => Die();
-        body = Node.Add<ModelView>(v => v.Model = Model.Load("engine/models/guard.glb")); figure = Node.Add<Animator>(); figure.Play("idle", 0); figure.Overlay("aim", "Bip01 Spine1", 0, hold: true); Node.Add<Ragdoll>(); Node.Add<Steps>(s => s.Weight = .8f);
+        body = Node.Add<ModelView>(v => v.Model = Model.Load("engine/models/guard.glb")); figure = Node.Add<Animator>(a => a.Moves = Drill); Node.Add<Feet>(); Node.Add<Ragdoll>(); Node.Add<Steps>(s => s.Weight = .8f);
         eyes = Node.Add<Senses>(s => { s.Sight = Perch ? 95 : 62; s.Angle = Perch ? 100 : 130; s.Doubt = .9f; s.Memory = 12; }); eyes.Noticed += Notice; eyes.Lost += () => { if (mood == Mood.Fight) Seek(eyes.LastSeen); }; eyes.Heard += Hear;
-        arm = Node.Spawn("Carbine"); arm.Add<MeshView>(v => v.Mesh = Arms.Carbine.Value); arm.Spawn("Magazine").Add<MeshView>(v => v.Mesh = Arms.Magazine.Value);
+        arm = Arms.Carry(Node);
         gun = arm.Add<Gun>(g => { g.Muzzle = Arms.CarbineEnd; g.Owner = Node; g.Damage = 9; g.Rate = 560; g.Spread = 1.7f; g.Magazine = 30; g.ReloadTime = 2.6f; g.Punch = 6; g.Loudness = .8f; g.Flash = 1.7f; }); gun.Fired += () => Reveal(3.5f);
-        Node.Add<Grip>(g => { g.Item = arm; g.Right = Arms.PistolGrip; g.Left = Arms.CarbineHand; });
-        arm.LocalPosition = Low; arm.LocalRotation = Slung;
     }
     public override void Stop() => All.Remove(this);
 
-    static readonly Vector3 Low = new(.10f, 1.12f, .27f), Shoulder = new(.13f, 1.43f, .30f); static readonly Quaternion Slung = Maths.Angles(28, -52, 8);
+    public static readonly Vector3 Low = new(.10f, 1.12f, .27f), Shoulder = new(.13f, 1.43f, .30f); public static readonly Quaternion Slung = Maths.Angles(28, -52, 8);
     float Rest(float low, float high) => (float)Time.Now + dice.Range(low, high);
 
     // ---- being noticed: whoever shoots gives himself away, and a sight held on a guard marks him for a while
@@ -72,7 +82,7 @@ sealed class Guard : Component
     void Seek(Vector3 at) { mood = Mood.Search; act = Act.Move; goal = at; until = Rest(10, 16); if (!Perch) Run(at, 2.6f); }
     void Hurt(Damage d)
     {
-        if (life.Dead) return; figure.Overlay("hurt", "Bip01 Spine1", .08f, 1.4f, additive: false, done: () => figure.Overlay("aim", "Bip01 Spine1", .15f, hold: true));
+        if (life.Dead) return; figure.Fire("hurt");
         if (d.From?.Get<Health>() is { Team: 1 } who) { eyes.Tell(who); Reveal(8); } if (act == Act.Fire) { act = Act.Peek; until = Rest(.2f, .5f); }
     }
     void Die()
@@ -110,6 +120,7 @@ sealed class Guard : Component
         }
         if (going.Length() > .4f && (mood != Mood.Fight || act == Act.Move)) Turn(MathF.Atan2(going.X, going.Z) / Maths.Degrees, 9);
         Node.Rotation = Maths.Yaw(facing); crouch = Maths.Toward(crouch, low ? 1 : 0, Time.Step * 4.5f); feet.Resize(low ? 1.15f : 1.78f);
+        figure["low"] = crouch > .5f; figure["calm"] = mood == Mood.Calm;
     }
 
     /// <summary>Run to cover, duck, come up, fire a few bursts, duck again. Whoever hides too long gets a grenade.</summary>
@@ -157,7 +168,7 @@ sealed class Guard : Component
     /// <summary>A high throw that lands where the target was seen.</summary>
     void Toss(Vector3 at)
     {
-        figure.Overlay("strike", "Bip01 Spine1", .1f, 1.3f, done: () => figure.Overlay("aim", "Bip01 Spine1", .2f, hold: true)); Sound.Play("engine/sounds/whoosh", Position, .6f);
+        figure.Fire("throw"); Sound.Play("engine/sounds/whoosh", Position, .6f);
         var from = Position + Vector3.UnitY * 1.8f + Node.Forward * .5f; var d = (at - from).Flat() + dice.Direction.Flat() * 1.5f; float g = -Physics.Gravity.Y, t = .55f + d.Length() * .045f; var v = d / t + Vector3.UnitY * ((at.Y - from.Y) / t + g * t / 2);
         var n = World.Show(Arms.Grenade.Value, null, from, null, BodyKind.Dynamic); n.Name = "Grenade"; var b = n.Get<Body>()!; b.Mass = .4f; b.Bounce = .25f; b.Fast = true; b.Drag = 0; b.Velocity = v; b.Spin = dice.Direction * 8;
         n.Add<Explosive>(e => { e.Radius = 5; e.Damage = 90; e.Force = 14; e.Fuse = t + 1.5f; e.From = Node; }); n.Add<Trail>(r => { r.Width = .03f; r.Life = .3f; r.Add = false; r.Color = new(.8f, .8f, .8f, .3f); });
@@ -166,8 +177,7 @@ sealed class Guard : Component
     public override void Frame()
     {
         if (life.Dead) return;
-        // Legs follow the ground, arms follow the weapon
-        float dt = Time.Delta, speed = feet.Velocity.Flat().Length(); if (crouch > .5f && speed < .5f) figure.Play("crouch", .22f); else figure.Blend(speed, ("idle", 0), ("walk", 1.5f), ("run", 4.6f));
+        float dt = Time.Delta;
         var at = Vector3.Lerp(Low, Shoulder, Maths.Smooth(.4f, 1, ready)) - Vector3.UnitY * crouch * .55f; bool aims = mood == Mood.Fight && act is Act.Peek or Act.Fire; var to = Slung;
         if (ready > .4f) to = Quaternion.Slerp(Slung, Maths.Angles(12, -8), Maths.Unlerp(.4f, .8f, ready));
         if (aims) { var local = Vector3.Transform(aimed - Node.ToWorld(Shoulder), Quaternion.Conjugate(Node.Rotation)); to = Maths.Look(local.Z > .1f ? local : Vector3.UnitZ); figure.LookAt("Bip01 Head", aimed, 1, 50); } else figure.LookAt("Bip01 Head", aimed, 0);

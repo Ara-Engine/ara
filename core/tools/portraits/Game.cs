@@ -1,8 +1,8 @@
 // Photographs the people and animals of the library for "ara find", the editor and agents. Run core/tools/portraits.py after the list has changed.
 return App.Run(args, "Portraits", () =>
 {
-    World.Weather = new() { Sky = Sky.Colors, Horizon = "#a9aeb8", Zenith = "#8a909b", Clouds = 0, SkyPower = 1.5f, Haze = 0 };
-    World.Picture = Picture.For(Quality.Ultra); World.Picture.Bloom = .2f; World.Picture.AutoExposure = false; World.Picture.Volumetric = false;
+    World.Weather = new() { Sky = Sky.Colors, Horizon = "#a9aeb8", Zenith = "#8a909b", Clouds = 0, SkyPower = 1.8f, Haze = 0 };
+    World.Picture = Picture.For(Enum.Parse<Quality>(Environment.GetEnvironmentVariable("Q") ?? "Ultra")); World.Picture.Bloom = .2f; World.Picture.AutoExposure = false; World.Picture.Exposure = 1.4f; World.Picture.Volumetric = false;
     World.Sun(215, 34, 6);
     var files = File.ReadAllLines(Path.Combine(App.Root, ".ara", "list.txt"));
     for (int i = 0; i < files.Length; ++i)
@@ -22,7 +22,8 @@ sealed class Tour : Component
     void Turn(int i)
     {
         last = i; if (World.Tagged("sitter").ElementAtOrDefault(i) is not { } n) return; var box = n.Get<ModelView>()!.Model!.Bounds; var at = n.Position + new Vector3(box.Center.X, 0, box.Center.Z);
-        bool animal = box.Size.Z > box.Size.Y * .75f; float tall = animal ? MathF.Max(box.Size.Y, box.Size.Z * .82f) * 1.12f : box.Max.Y * .72f; var middle = at + new Vector3(0, animal ? box.Max.Y * .5f : box.Max.Y * 1.03f - tall / 2, 0);
+        bool animal = box.Size.Z > box.Size.Y * .75f, forged = n.Name is "goblin" or "ogre" or "knight" or "raider"; // their heads are larger than the ones they were made from
+        float tall = animal ? MathF.Max(box.Size.Y, box.Size.Z * .82f) * 1.3f : box.Max.Y * (forged ? .85f : .62f); var middle = at + new Vector3(0, animal ? box.Max.Y * .5f : box.Max.Y * (forged ? 1.18f : 1.03f) - tall / 2, 0);
         var way = Vector3.Normalize(animal ? new(.95f, .22f, .75f) : new(.34f, .1f, 1)); Node.Teleport(middle + way * (tall / 2 / MathF.Tan(10 * Maths.Degrees)), Maths.Look(-way));
     }
 }

@@ -246,6 +246,8 @@ def light_ray_scene(text):
     where = "wiScene.cpp"
     text = replace(text, "assert(uint32_t(mesh.BLASes.size()) == lod_count);\n				for (uint32_t lod = 0; lod < lod_count; ++lod)", "for (uint32_t lod = std::min(lod_count > 6 ? 3u : 2u, lod_count - 1), once = 0; once < 1; ++once)", where)
     text = replace(text, "auto& geometry = mesh.BLASes[lod].desc", "auto& geometry = mesh.BLASes[0].desc", where)
+    # Hair with two sides must not give two sides to the whole figure: rays that start below its lighter version would end inside it and darken the coat.
+    text = replace(text, "if (material.IsDoubleSided())\n\t\t\t\t\t\t{\n\t\t\t\t\t\t\tmesh._flags |= MeshComponent::TLAS_FORCE_DOUBLE_SIDED;", "if (material.IsDoubleSided() && !mesh.IsSkinned())\n\t\t\t\t\t\t{\n\t\t\t\t\t\t\tmesh._flags |= MeshComponent::TLAS_FORCE_DOUBLE_SIDED;", where)
     text = replace(text, "						if (flags != geometry.flags)\n", "						if (flags != geometry.flags && !(mesh._flags & (1u << 30))) // that bit marks a copy, see core/native/resources.cpp\n", where)
     text = replace(text, "						if (mesh.streamoutBuffer.IsValid())\n						{\n							if (mesh.BLAS_state", "						if (mesh.streamoutBuffer.IsValid() && mesh.so_pre.IsValid())\n						{\n							if (mesh.BLAS_state", where)
     # Particles would rebuild theirs in every frame, and no ray looks for them.

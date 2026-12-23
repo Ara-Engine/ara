@@ -398,7 +398,7 @@ public sealed unsafe class Mesh
 }
 
 /// <summary>A loaded glTF, GLB, FBX or OBJ file. Spawn it with World.Model or a ModelView.</summary>
-public sealed unsafe class Model
+public sealed unsafe partial class Model
 {
     internal int Id { get; }
     public string Source { get; }
@@ -406,7 +406,14 @@ public sealed unsafe class Model
     public int Triangles { get; }
     public IReadOnlyList<Clip> Clips => clips;
     /// <summary>Stride is the speed over the ground in m/s at which its feet do not slide, 0 for movements on the spot.</summary>
-    public readonly record struct Clip(string Name, float Seconds, float Stride);
+    public readonly record struct Clip(string Name, float Seconds, float Stride)
+    {
+        /// <summary>Metres from where the figure stands at the start to where it stands at the end.</summary>
+        public float Travel { get; init; }
+        /// <summary>Pairs of steps in it, 0 when it does not walk.</summary>
+        public int Cycles { get; init; }
+        internal float Phase { get; init; }
+    }
     public sealed class Part
     {
         public required string Name { get; init; }
@@ -452,7 +459,7 @@ public sealed unsafe class Model
         AraModelInfo info;
         Native.ara_model_info(Id, &info);
         clips.Clear();
-        for (int i = 0; i < info.clips; ++i) { float s; var name = Text(Native.ara_model_clip(Id, i, &s)); clips.Add(new(name, s, Native.ara_model_stride(Id, i))); }
+        for (int i = 0; i < info.clips; ++i) { float s, phase; Vector3 way; var name = Text(Native.ara_model_clip(Id, i, &s)); int steps = Native.ara_model_steps(Id, i, &phase); Native.ara_model_travel(Id, i, 0, 0, s, &way); clips.Add(new(name, s, Native.ara_model_stride(Id, i)) { Cycles = steps, Phase = phase, Travel = way.Length() }); }
     }
     /// <summary>Load a model, or get it again. Another scale shares the meshes and materials. Large meshes get detail levels.</summary>
     public static Model? Load(string path, float scale = 1)
@@ -503,8 +510,8 @@ public sealed unsafe class Model
         var key = $"{Source}*{scale}";
         return cache.TryGetValue(key, out var m) ? m : cache[key] = new(Native.ara_model_scaled(Id, scale), Source, this);
     }
-    /// <summary>Add the animations of another file that has the same skeleton.</summary>
-    public Model AddClips(string path) { if (Assets.Find(path) is { } full && Native.ara_model_append(Id, full) < 0) Log.Error($"No matching animations in {path}"); ReadClips(); return this; }
+    /// <summary>Add the animations of another file: one with the same bones, or any human figure for another, whatever their bones are called and however they are built.</summary>
+    public Model AddClips(string path) { if (Assets.Find(path) is { } full && Native.ara_model_append(Id, full) == 0) Log.Error($"No matching animations in {path}: {Text(Native.ara_error())}"); ReadClips(); return this; }
     int Slot(string name) { int i = names.FindIndex(n => n.Equals(name, StringComparison.OrdinalIgnoreCase)); return i >= 0 ? i : names.FindIndex(n => n.Contains(name, StringComparison.OrdinalIgnoreCase)); }
     /// <summary>What stands for a material the file calls by this name.</summary>
     public Material? Material(string name) => Slot(name) is >= 0 and var i ? materials[i] : null;
@@ -517,7 +524,7 @@ public sealed unsafe class Model
     }
     public IReadOnlyList<Material> Materials => materials;
     public Mesh? MeshAt(int i) => i >= 0 && i < meshes.Count ? meshes[i] : null;
-    public Part? Find(string name) => nodes.Find(n => n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? nodes.Find(n => n.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
+    public Part? Find(string name) => nodes.Find(n => n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? nodes.Find(n => n.Name.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? Named(name);
     internal int ClipIndex(string name)
     {
         int i = clips.FindIndex(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));

@@ -24,7 +24,7 @@ static class Castle
         {
             var man = World.Model("engine/models/knight.glb", at + new Vector3(x, x == 0 ? 7.05f : Wall, z), 1.5f, Maths.Yaw(yaw)); Liveries.Defender(man);
             man.Hold(Arms.Spear()).Get<Held>()!.Tilt = 62; man.Strap(Arms.Shield("#2b4f94", cross: "#d9a93c"));
-            guards.Add(man.Node.Add<Animator>(a => { a.Clip = "idle"; a.Speed = Rng.Game.Range(.85f, 1.1f); }));
+            guards.Add(man.Node.Add<Animator>(a => { a.Clip = "idle"; a.Speed = Rng.Game.Range(.85f, 1.1f); })); man.Node.Add<Springs>();
         }
     }
     public static void Cheer(bool on) { foreach (var g in guards) if (g.Alive) g.Play(on ? "cheer" : "idle", .4f); }

@@ -21,7 +21,10 @@ static class Studio
     /// <summary>File shown in the inspector while no node is selected.</summary>
     public static string? Asset;
     public static int Panel;       // inspector, world, picture
-    static int below;              // assets, console, profiler
+    public const int FilmTab = 4, MovesTab = 5; static int below;    // assets, library, console, profiler, film, movements
+    public static int Tab { get => State.BottomOpen ? below : -1; set { below = value; State.BottomOpen = true; Tall(); } }
+    /// <summary>A panel that needs some height.</summary>
+    static void Tall() { if (below >= FilmTab && State.Bottom < 300) State.Bottom = 300; }
     static bool wide;              // only the view
     static bool code;              // the game's code builds this world, no scene file
     static bool plain;
@@ -110,13 +113,13 @@ static class Studio
     {
         if (World.Playing) { Skin.Say("Stop the game first. Changes during play are not kept", "triangle-alert", Skin.Warm); return; }
         if (code || World.ScenePath == null) { SaveAs(then); return; }
-        World.Save(World.ScenePath); World.ForgetPrefab(World.ScenePath); History.Saved(); Keep(); Skin.Say("Saved " + World.ScenePath); then?.Invoke();
+        Timeline.Rest(); Papers.SaveAll(); World.Save(World.ScenePath); World.ForgetPrefab(World.ScenePath); History.Saved(); Keep(); Skin.Say("Saved " + World.ScenePath); then?.Invoke();
     }
     static void SaveAs() => SaveAs(null);
     static void SaveAs(Action? then) => Skin.AskText("Save the scene as", World.ScenePath != null ? Path.ChangeExtension(World.ScenePath, null) : "main", "Save", name =>
     {
         if (name == "") return; var path = Path.ChangeExtension(name, ".scene"); bool was = code;
-        World.Save(path); code = false; State.Scene = path; History.Saved(); Files.Refresh(); Keep(); Skin.Say("Saved " + path);
+        Timeline.Rest(); Papers.SaveAll(); World.Save(path); code = false; State.Scene = path; History.Saved(); Files.Refresh(); Keep(); Skin.Say("Saved " + path);
         if (was) Log.Info($"Saved {path}. The game still builds its world in code. Put World.Load(\"{path}\") at its start to use the scene.");
         then?.Invoke();
     });
@@ -137,7 +140,7 @@ static class Studio
     public static void Play(bool fromStart = false)
     {
         if (World.Playing) return;
-        Remember(); chosen = [.. Selected.Select(n => n.Id)]; Selected.Clear(); Brush.Active = Painter.Active = false; var path = World.ScenePath;
+        Timeline.Rest(); Remember(); chosen = [.. Selected.Select(n => n.Id)]; Selected.Clear(); Brush.Active = Painter.Active = false; var path = World.ScenePath;
         kept = code && !History.Dirty ? null : World.Keep(); Net.Reset(); World.Clear();
         if (kept != null && code) Skin.Say("The code builds its world again, without the changes made here. Save a scene to play with them", "braces", Skin.Accent, 6);
         World.ResetClock(); Rng.Game = new(1); App.Failures = 0; App.Paused = false; ejected = false;
@@ -270,7 +273,7 @@ static class Studio
         if (GameFocused) { if (Input.Pressed(Key.Escape)) { GameFocused = false; App.Capture(); } return; }
         if (Ui.Editing || Finder.IsOpen || Skin.Asking || Flying) return;
         bool ctrl = Input.Down(Key.LeftCtrl) || Input.Down(Key.RightCtrl) || Input.Down(Key.LeftSuper), shift = Input.Down(Key.LeftShift) || Input.Down(Key.RightShift);
-        bool P(Key k) => Input.Pressed(k);
+        bool P(Key k) => Input.Pressed(k); if (Timeline.Keys() || Graph.Keys()) return;
         if (P(Key.Num7)) Stage.Face(ctrl ? -Vector3.UnitY : Vector3.UnitY); if (P(Key.Num1)) Stage.Face(ctrl ? Vector3.UnitZ : -Vector3.UnitZ); if (P(Key.Num3)) Stage.Face(ctrl ? -Vector3.UnitX : Vector3.UnitX); if (P(Key.Num5)) Stage.Flat = 0;
         if (ctrl)
         {
@@ -292,7 +295,7 @@ static class Studio
 
     // ---- each frame
     /// <summary>Before the world is drawn: placing the view and its camera.</summary>
-    public static void Update() { Built(); Stage.Update(); Highlight(); }
+    public static void Update() { Built(); Timeline.Update(); Graph.Update(); Stage.Update(); Highlight(); }
     static ulong[] lit = [];
     static unsafe void Highlight()
     {
@@ -368,7 +371,7 @@ static class Studio
         if (building != null) { var b = a.CutRight(118, 6); float t = (float)(App.Clock % 1.2 / 1.2); Ui.Text("Compiling…", new Rect(b.X + 24, b.Y, b.W, b.H), 13, Skin.Dim); Ui.Arc(new(b.X + 11, b.Center.Y), 7, 2, t * 360, 260, Skin.Accent, Skin.Accent.Fade(0)); }
         else if (changed) { var b = a.CutRight(118, 6); if (Skin.Flat(b, "Use new code", "hammer", "Compile the code and continue. Ctrl R", true)) Rebuild(); }
     }
-    static readonly string[] sideNames = ["Inspector", "Weather", "Picture"], sideIcons = ["sliders-horizontal", "cloud-sun", "aperture"], lowNames = ["Assets", "Library", "Console", "Profiler"], lowIcons = ["folder", "library", "square-terminal", "activity"];
+    static readonly string[] sideNames = ["Inspector", "Weather", "Picture"], sideIcons = ["sliders-horizontal", "cloud-sun", "aperture"], lowNames = ["Assets", "Library", "Console", "Profiler", "Film", "Movements"], lowIcons = ["folder", "library", "square-terminal", "activity", "film", "workflow"];
     static Texture Mark => field ??= Texture.Load(Path.Combine(App.EngineRoot, "fonts", "ara.png"), compress: false)!;
     /// <summary>The top of a panel, for its name or its tabs.</summary>
     static Rect Strip(ref Rect r) => r.CutTop(36).Shrink(6, 0);
@@ -380,9 +383,9 @@ static class Studio
     static void Right(Rect r) { Skin.Tabs(Strip(ref r), sideNames, sideIcons, ref Panel); r.H -= 4; using var _ = Ui.Clip(r); if (Panel == 0) Inspector.Draw(r); else Inspector.Environment(r, Panel == 2); }
     static void Below(Rect r)
     {
-        var strip = Strip(ref r); int was = below; var rest = Skin.Tabs(strip, lowNames, lowIcons, ref below, [0, 0, Messages.Errors, 0]); if (was != below) State.BottomOpen = true;
+        var strip = Strip(ref r); int was = below; var rest = Skin.Tabs(strip, lowNames, lowIcons, ref below, [0, 0, Messages.Errors, 0, 0, 0]); if (was != below) { State.BottomOpen = true; Tall(); }
         if (Skin.Tool(rest.CutRight(28).Middle(26, 26), State.BottomOpen ? "chevron-down" : "chevron-up", State.BottomOpen ? "Fold away" : "Open")) State.BottomOpen = !State.BottomOpen; if (!State.BottomOpen) return;
-        r.H -= 4; using var _ = Ui.Clip(r); if (below == 0) Files.Draw(r); else if (below == 1) Library.Draw(r); else if (below == 2) Messages.Draw(r); else Meter.Draw(r);
+        r.H -= 4; using var _ = Ui.Clip(r); if (below == 0) Files.Draw(r); else if (below == 1) Library.Draw(r); else if (below == 2) Messages.Draw(r); else if (below == 3) Meter.Draw(r); else if (below == 4) Timeline.Draw(r); else Graph.Draw(r);
     }
     static void Status(Rect r)
     {

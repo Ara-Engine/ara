@@ -11,7 +11,7 @@ import json
 import os
 import struct
 import sys
-import urllib.request
+import urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -44,7 +44,7 @@ def fetch(path):
     file = source/path
     if not file.exists():
         file.parent.mkdir(parents=True, exist_ok=True)
-        request = urllib.request.Request(SITE+path, headers={"User-Agent": "asset-fetch/1.0"})
+        request = urllib.request.Request(SITE+urllib.parse.quote(path), headers={"User-Agent": "asset-fetch/1.0"})
         data = urllib.request.urlopen(request, timeout=120).read()
         file.write_bytes(data)
     return file
@@ -97,10 +97,14 @@ def dress(glb, folder, animal):
         textures.append({"source": len(images)-1})
         return {"index": len(textures)-1}
 
-    keys = sorted({k.rsplit("_", 1)[0] for k in files})
+    # A few have a remark behind the name of the part: f110_head_color_a, f154_body_color_blue
+    for name in [k for k in files if k.rsplit("_", 1)[0].endswith(("_color", "_normal", "_specular"))]:
+        files.setdefault(name.rsplit("_", 1)[0], files[name])
+        files.setdefault(name.rsplit("_", 1)[0].replace("_head_", "_a_head_"), files[name])
+    saddled = next((k.removesuffix("_color") for k in files if k.endswith("saddle_color")), "")
     for m in glb.json["materials"]:
         name = m["name"].lower()
-        key = {"main": "horse_brown_saddle", "horse_brown_saddle slot #2": "horse_reins", "reins": "horse_reins", "donkey_grey": "donkey_gray"}.get(name) or next((k for k in keys if k == name), None)
+        key = {"main": saddled, saddled+" slot #2": "horse_reins", "reins": "horse_reins", "donkey_grey": "donkey_gray"}.get(name, name).replace("equpiment", "equipment")
         seen = next((k for k in (key, f"{key}_opacity") if f"{k}_color" in files), None)  # the colours of glasses come with holes
         if seen is None:
             continue
@@ -129,7 +133,7 @@ def dress(glb, folder, animal):
         m["pbrMetallicRoughness"] = pbr
         if hair:
             m |= {"alphaMode": "MASK", "alphaCutoff": .35, "doubleSided": True}
-        m["name"] = key.split("_", 1)[1] if not animal else key.split("_")[-1]
+        m["name"] = key.rsplit("_", 1)[-1] if animal else key.partition("_")[2] or key
     glb.json["images"], glb.json["textures"] = images, textures
 
 

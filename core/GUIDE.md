@@ -148,6 +148,56 @@ That runs, jumps, scrolls and is lit. The 2D world is the plane where Z is 0, X 
 
 **Drawing with code.** `Flat.Draw`, `Box`, `Disc`, `Burst` and `Puff` in `Frame` show for one picture and cost next to nothing, so a thousand bullets need no nodes.
 
+## Moving figures
+
+`Animator` and `Gait` are enough for whoever only walks about. The feet find stairs and slopes, stand still while they stand, and step around when the figure turns on the spot; the body leans into a turn. When a figure does more than that, say what it does and what leads from one to the other:
+
+```csharp
+var moves = new Moves();
+moves.Any("stand", ("idle", 4), ("look", 1));                            // another one each time, idle four times as often
+moves.Blend("go", "speed", ("walk", 1.5f), ("run", 4.6f));               // anything between walking and running; sideways and backwards too
+moves.Once("hurt", "hurt", then: "stand");
+moves.Go("stand", "go", "speed > .3"); moves.Go("go", "stand", "speed < .2", fade: .3f);
+moves.Go("*", "hurt", "hit");                                            // * is from anywhere
+moves.Layer("arms", "upper body", weight: "ready").State("aim", "aim");  // only the arms, as much as "ready" says
+moves.On("strike", .4f, "blow");                                         // .4 seconds into the clip
+
+var figure = guard.Node.Add<Animator>(a => a.Moves = moves); guard.Node.Add<Feet>();
+figure["ready"] = .8f;                                                   // a value of your own
+figure.Fire("hit");                                                      // something that happens once
+figure.Moment += name => { if (name == "blow") Swing(); };
+```
+
+A `Moves` already knows `speed forward side up` in metres a second, `turn` in degrees a second, `grounded`, `swimming`, `time` in the state, and `done` for whether its clip is over. `Go` takes a C# condition as well, and `after: .8f` waits for that part of the clip. One `Moves` serves any number of figures. With clips of your own for going sideways, mix by two values: `Blend("go", "side", "forward", ("walk", 0, 1.5f), ("walk left", -1.5f, 0), …)`. `travel: true` lets the clip carry the figure along, for a roll or a climb. `additive: true` makes a layer that is added to what is below it, such as breathing hard.
+
+`moves.Save("Guard.moves")` writes it to a file, and `Moves.Load` reads it. In the editor it opens in the Movements panel as a graph: double-click for a state, pull a way out of its right end to another one, click the way to say when. While the game runs, the panel shows what the selected figure does.
+
+**Figures from elsewhere.** Any figure with a human skeleton uses the engine's movements as it is, whatever its bones are called and however long its legs are: `World.Model("Models/robot.glb", at)` with `Animator` and `Gait` walks. The other way round, `Model.Load("engine/models/knight.glb").AddClips("Models/dances.glb")` teaches a knight what somebody else can do.
+
+**What hangs, swings.** Bones named like a tail, cape, skirt, ear, braid, strap or antenna swing by themselves on everything with a `Gait`. `Springs` sets it for other names: `Add<Springs>(s => s.List.Add(new() { Bones = "lantern", Stiffness = .8f }))`.
+
+**Faces.** People blink and look about by themselves. `Get<Face>()!.Say("Who goes there?")` moves the mouth to the words, `Say(sound)` to a recording. `Smile` and `Brows` go from -1 to 1.
+
+## Films
+
+A `Film` moves cameras, things, people, light and sound over time: a cutscene, an opening door, a lift.
+
+```csharp
+new Film()
+    .Shot(0, 4, new(-31, 1.5f, -99), new(-27, 10, -91), toward: new(0, 6, 0), fov: 46)       // from second 0 for 4 seconds
+    .Shot(4, 3, new(2, 1.6f, -40), look: "Guard", fov: 20, focus: 9, aperture: 4)            // a cut to somebody, whom it follows
+    .Move("Gate", (4, default), (6, new(0, 4, 0)))
+    .Act("Guard", 4.5f, "wave", part: "right arm")
+    .Say("Guard", 5, "Open the gate!")
+    .Set("Lamp", "Light.Power", (0, 0), (1, 400))                                            // any number, colour or switch of any component
+    .Black((0, 1), (1, 0)).Event(6, "open")
+    .Play().On("open", () => gate.Open = true).Done += Begin;
+```
+
+Usually it is easier to make one in the Film panel of the editor and play the file with `Film.Play("intro.film")`. Fly the view to where a shot should be and press **Cut** for a new one or **Camera here** to go on with the last. Drag along the ruler to see any moment. While it records (R), whatever you move or change in the scene becomes part of the film at the time where the clock stands. K adds what is true now to the chosen track, C shows its curves, and Ctrl+Z takes anything back.
+
+People in a film walk by themselves when the film moves them, and the game gets them back where the film leaves them. Holding Space, Enter, or A skips a film: everything still ends as if it had been seen, and every event still comes. `Film.Showing` is true meanwhile. A `Cinema` component plays a film on its node, with `Loop` for things that never stop, and `ara film . a.mp4` records it.
+
 ## Physics, damage, destruction
 
 `Body` makes a node solid. It fits a shape to what the node looks like; add to `Shapes` for exact ones. `Joint` holds two together, `Zone` tells who is inside, `Physics.Ray`, `Sweep` and `Overlap` ask questions, `Layers` choose who meets whom.

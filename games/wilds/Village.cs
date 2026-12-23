@@ -14,21 +14,21 @@ public sealed class Spot : Component
 public sealed class Person : Component
 {
     public string Who = "man", Name = "", Clip = "idle"; public Func<string>? Words; public Vector3[] Round = [];
-    Animator figure = null!; Gait? gait; float yaw; double talking, wait; int stop; Walker? walker; bool cheering;
+    Animator figure = null!; Face face = null!; Gait? gait; float yaw; double talking, wait; int stop; Walker? walker; bool cheering;
     public override void Start()
     {
-        yaw = Node.Angles.Y; var v = World.Model($"engine/models/{Who}.glb"); v.Node.SetParent(Node, false); figure = v.Node.Add<Animator>(); v.DrawDistance = 300;
+        yaw = Node.Angles.Y; var v = World.Model($"engine/models/{Who}.glb"); v.Node.SetParent(Node, false); figure = v.Node.Add<Animator>(); face = v.Node.Add<Face>(); v.DrawDistance = 300;
         if (Round.Length > 0) { Node.Add<Character>(c => c.Speed = 1.25f); walker = Node.Add<Walker>(w => w.Turn = 300); gait = v.Node.Add<Gait>(); }
         else { figure.Play(Clip); Node.Add<Body>(b => { b.Kind = BodyKind.Static; b.Shapes = [Shape.Capsule(.3f, 1.7f).At(new(0, .85f, 0))]; }); }
         if (Words != null) Node.Add<Spot>(s => { s.Verb = "Talk to " + Name; s.Up = 1.95f; s.Reach = 2.8f; s.Use = Talk; });
     }
     void Talk()
     {
-        var words = Words!(); talking = Time.Now + 2 + words.Length * .055f; Hud.Say(Name, words, (float)(talking - Time.Now)); walker?.Halt();
+        var words = Words!(); talking = Time.Now + 2 + words.Length * .055f; Hud.Say(Name, words, (float)(talking - Time.Now)); walker?.Halt(); face.Say(words);
         if (Clip == "idle") figure.Overlay("talk", null, .3f);
     }
     /// <summary>Everybody looks up and is glad.</summary>
-    public void Cheer() { cheering = true; walker?.Halt(); if (gait != null) gait.Control = false; figure.Play(Rng.Game.Pick(["cheer", "clap", "wave"]), .4f); }
+    public void Cheer() { cheering = true; face.Smile = 1; walker?.Halt(); if (gait != null) gait.Control = false; figure.Play(Rng.Game.Pick(["cheer", "clap", "wave"]), .4f); }
     public override void Tick()
     {
         if (Explorer.Me is not { } me) return;

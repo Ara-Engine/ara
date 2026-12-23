@@ -305,6 +305,16 @@ ARA float ara_sound_length(uint32_t id) {
     if (!id || id>=sounds.size() || !sounds[id]->ready) return 0;
     return float(sounds[id]->frames)/(rate*sounds[id]->pitch);
 }
+ARA float ara_sound_loudness(uint32_t id,float at,float span) {
+    std::scoped_lock hold(lock);
+    if (!id || id>=sounds.size() || !sounds[id]->ready) return 0;
+    auto& s=*sounds[id];
+    const float per=rate*s.pitch;
+    int64_t from=std::max<int64_t>(0,int64_t((at-span/2)*per)),to=std::min(s.frames,int64_t((at+span/2)*per));
+    double sum=0;
+    for (int64_t f=from;f<to;++f) {float v=s.data[size_t(f*s.channels)]*(1/32768.f);sum+=v*v;}
+    return to>from?float(std::sqrt(sum/double(to-from))):0;
+}
 ARA uint32_t ara_voice_play(const AraVoice* set) {
     std::scoped_lock hold(lock);
     if (!set->sound || set->sound>=sounds.size()) return 0;

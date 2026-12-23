@@ -1,0 +1,120 @@
+{
+  "Return": 0.15,
+  "Tracks": [
+    {
+      "Cues": [
+        {
+          "Place": [-31, 1.54089, -99],
+          "Turn": [-0.02593, 0.1646, 0.00433, 0.98601],
+          "Cut": true,
+          "Fov": 46,
+          "Shake": 0.15
+        },
+        {
+          "At": 5.4,
+          "Place": [-27, 10.26562, -91],
+          "Turn": [0.01656, 0.15853, -0.00266, 0.98721],
+          "Fov": 40,
+          "Shake": 0.15
+        },
+        {
+          "At": 5.4,
+          "Place": [-0.4, 1.2651, -59.5],
+          "Turn": [-0.0028, -0.08479, -0.00024, 0.9964],
+          "Cut": true,
+          "Fov": 13,
+          "Focus": 24.8,
+          "Aperture": 10,
+          "Shake": 0.15
+        },
+        {
+          "At": 8.8,
+          "Place": [0.7, 1.25755, -59.2],
+          "Turn": [-0.00295, -0.10759, -0.00032, 0.99419],
+          "Fov": 13,
+          "Focus": 24.8,
+          "Aperture": 10,
+          "Shake": 0.15
+        },
+        {
+          "At": 8.8,
+          "Place": [15.4, 0.55859, 10],
+          "Turn": [-0.06251, 0.286, 0.0187, 0.95601],
+          "Cut": true,
+          "Fov": 58,
+          "Shake": 0.15
+        },
+        {
+          "At": 12.2,
+          "Place": [14.8, 0.75859, 9.4],
+          "Turn": [-0.53722, 0.24439, 0.1662, 0.78997],
+          "Fov": 58,
+          "Shake": 0.15
+        },
+        {
+          "At": 12.2,
+          "Place": [-24.6, 4.77916, -119.6],
+          "Cut": true,
+          "Look": "Scout",
+          "Frame": [0.18, 0.1],
+          "Fov": 28,
+          "Aperture": 5,
+          "Shake": 0.15
+        },
+        {
+          "At": 15.6,
+          "Place": [-24.4, 4.99141, -118.2],
+          "Look": "Scout",
+          "Frame": [0.18, 0.1],
+          "Fov": 28,
+          "Aperture": 5,
+          "Shake": 0.15
+        },
+        {
+          "At": 15.6,
+          "Place": [-28.1, 5.50104, -122.6],
+          "Turn": [0.01524, 0.12794, -0.00197, 0.99166],
+          "Cut": true,
+          "Fov": 50,
+          "Shake": 0.15,
+          "Ease": "In"
+        },
+        { "At": 18.5, "Place": [-26, 5.89146, -118], "Turn": [0, 0.12187, 0, 0.99255], "Fov": 75 }
+      ]
+    },
+    {
+      "Kind": "Move",
+      "Target": "Scout",
+      "Ground": true,
+      "Cues": [{ "At": 11.8, "Place": [-31.4, 3.46953, -124.9] }, { "At": 16.8, "Place": [-26, 4.16146, -118] }]
+    },
+    {
+      "Kind": "Say",
+      "Name": "Control",
+      "Cues": [
+        { "At": 1.4, "Length": 3.4, "Text": "Station Nine went on the air this morning." },
+        { "At": 5.7, "Length": 3, "Text": "By tonight every convoy in the valley will follow its orders." },
+        { "At": 9.1, "Length": 3, "Text": "Two charges at the foot of the mast. That is all it takes." }
+      ]
+    },
+    {
+      "Kind": "Say",
+      "Target": "Scout",
+      "Cues": [{ "At": 13.4, "Length": 2, "Text": "Copy. Going in on foot." }]
+    },
+    {
+      "Kind": "Sound",
+      "Cues": [
+        { "Length": 18.5, "Sound": "engine/sounds/wind.ogg", "Gain": 0.5, "Fade": 1.5 },
+        { "At": 1.2, "Sound": "engine/sounds/beep.ogg", "Gain": 0.2 },
+        { "At": 13.2, "Sound": "engine/sounds/beep.ogg", "Gain": 0.2, "Speed": 1.2 },
+        { "At": 17.6, "Sound": "engine/sounds/whoosh_1.ogg", "Gain": 0.5 }
+      ]
+    },
+    {
+      "Kind": "Value",
+      "Field": "Film.Black",
+      "Cues": [{ "Value": [1, 1, 1, 1] }, { "At": 1.4, "Value": [0, 0, 0, 1] }]
+    }
+  ]
+}

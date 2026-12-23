@@ -26,6 +26,8 @@ public sealed class FirstPerson : Component
     [Hide] public Vector3 Look => Vector3.Transform(Vector3.UnitZ, Maths.Angles(Pitch, Yaw));
     /// <summary>Footsteps by themselves. Add a Steps component to change them.</summary>
     public bool Sounds { get; set; } = true;
+    /// <summary>The feet find the ground, stand still while they stand, and step around when it turns. Add a Feet component to change how.</summary>
+    public bool Grounds { get; set; } = true;
     /// <summary>Raised at every footstep with the ground speed.</summary>
     public event Action<float>? Stepped;
     float eye, stride, dip, tilt; int steps; Vector2 kick;
@@ -148,39 +150,41 @@ public sealed class Gait : Component
     public float WalkSpeed { get; set; } public float RunSpeed { get; set; }
     /// <summary>Footsteps by themselves. Add a Steps component to change them.</summary>
     public bool Sounds { get; set; } = true;
+    /// <summary>The feet find the ground, stand still while they stand, and step around when it turns. Add a Feet component to change how.</summary>
+    public bool Grounds { get; set; } = true;
     /// <summary>Off while something else plays, such as sitting or climbing.</summary>
     [Hide] public bool Control { get; set; } = true;
     float air, speed; bool jumped; (string, float)[] paces = []; Model? measured;
     (string, float)[] Paces(Model model)
     {
         if (measured == model) return paces;
-        measured = model; var list = new List<(string, float)>();
+        if (model.ClipIndex(Walk) < 0) model.Borrow(); measured = model; var list = new List<(string, float)>();
         void Add(string name, float set, float usual) { int i = model.ClipIndex(name); if (i >= 0) { float s = set > 0 ? set : model.Clips[i].Stride; list.Add((name, usual == 0 ? 0 : s > 0 ? s : usual)); } }
         Add(Idle, 0, 0); Add(Walk, WalkSpeed, 1.5f); Add(Trot, 0, 3.4f); Add(Run, RunSpeed, 5);
         return paces = [.. list.OrderBy(p => p.Item2)];
     }
-    public override void Start() { if (Sounds && Get<Steps>() == null) Node.Add<Steps>(); }
+    public override void Start() { if (Sounds && Get<Steps>() == null) Node.Add<Steps>(); if (Grounds && Get<Feet>() == null) Node.Add<Feet>(); if (Get<ModelView>()?.Model is not { } m) return; if (Get<Springs>() == null && Springs.Any(m)) Node.Add<Springs>(); if (Get<Face>() == null && Face.Any(m)) Node.Add<Face>(); }
     protected override void Apply() => measured = null;
     public override void Tick()
     {
-        if (!Control || Node.Get<Animator>() is not { } figure || Node.Get<ModelView>()?.Model is not { } model) return;
+        if (Node.Get<Animator>() is not { } figure || Node.Get<ModelView>()?.Model is not { } model) return; var feet = figure.feet; if (feet != null) feet.Off = !Control; if (!Control) return;
         float size = MathF.Max(.01f, new Vector3(Node.Matrix.M31, Node.Matrix.M32, Node.Matrix.M33).Length()); // a giant takes giant steps
-        if (Node.Above<Character>() is not { } body)
+        if (Node.Above<Character>() is not { Enabled: true } body)
         {
             // Something else moves it: a Traveller, a tween, code of the game
             var here = Node.Position; float went = last is { } l ? (here - l).Flat().Length() / Time.Step : 0; last = here; if (went > 60) return;
             speed = Maths.Damp(speed, went, 12, Time.Step); Step(figure, model, size); return;
         }
         bool Has(string name) => name != "" && figure.Has(name);
-        if (body.Swimming && Has(Swim)) { air = 0; jumped = false; float way = body.Velocity.Flat().Length(); figure.Play(way > .5f || !Has(Tread) ? Swim : Tread, .35f, speed: Math.Clamp(way / 2.3f, .8f, 1.4f)); return; }
+        if (body.Swimming && Has(Swim)) { if (feet != null) feet.Off = true; air = 0; jumped = false; float way = body.Velocity.Flat().Length(); figure.Play(way > .5f || !Has(Tread) ? Swim : Tread, .35f, speed: Math.Clamp(way / 2.3f, .8f, 1.4f)); return; }
         air = body.Grounded || body.Swimming ? 0 : air + Time.Step;
         if (air > .08f && (body.Velocity.Y > 1 || air > .3f)) { if (body.Velocity.Y < -3 && Has(Fall)) figure.Play(Fall, .35f); else if (!jumped && Has(Jump)) figure.Play(Jump, .1f, model.Clips[model.ClipIndex(Jump)].Seconds > .5f); jumped = true; return; }
         if (jumped && body.Grounded) { jumped = false; if (Has(Land) && speed < 2) figure.Overlay(Land); }
-        speed = Maths.Damp(speed, new Vector2(body.Velocity.X, body.Velocity.Z).Length(), 12, Time.Step);
+        figure.Walks = true; speed = new Vector2(figure.Going.X, figure.Going.Z).Length() * size;
         Step(figure, model, size);
     }
     Vector3? last;
-    void Step(Animator figure, Model model, float size) { var ways = Paces(model); if (ways.Length > 1) figure.Blend(speed / size, ways); else if (ways.Length > 0) figure.Play(ways[0].Item1); }
+    void Step(Animator figure, Model model, float size) { var ways = Paces(model); if (ways.Length > 1) figure.Blend(speed / size * (figure.feet?.Backwards(figure.Going) == true ? -1 : 1), ways); else if (ways.Length > 0) figure.Play(ways[0].Item1); }
 }
 
 /// <summary>Follows something that moves fast: cars, boats, planes, balls. Goes on the camera's node.</summary>

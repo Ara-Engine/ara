@@ -86,7 +86,7 @@ public sealed unsafe class Ragdoll : Component
 
     (Vector3 at, Quaternion turn) Now(Limb l)
     {
-        Matrix4x4 m; Native.ara_instance_node(View!.Root, l.Part.Index, &m);
+        Matrix4x4 m, root = View!.Node.Matrix; Native.ara_instance_node(View.Root, l.Part.Index, &root, &m);
         return Matrix4x4.Decompose(m * View.Node.Matrix, out _, out var r, out var t) ? (t, r) : (View.Position, View.Node.Rotation);
     }
     /// <summary>Go limp in the pose it has now, moving at this speed. Topple is a speed at the head that tips it over instead of

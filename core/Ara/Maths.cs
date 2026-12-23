@@ -1,8 +1,8 @@
 using System.Globalization;
 namespace Ara;
 
-/// <summary>Curves for tweens.</summary>
-public enum Ease { Linear, In, Out, InOut, Back, Elastic, Bounce }
+/// <summary>Curves for tweens and films. Step waits and jumps at the end. Smooth is InOut in a tween, and in a film it runs through its points without stopping. Custom is a curve drawn in a film.</summary>
+public enum Ease { Linear, In, Out, InOut, Back, Elastic, Bounce, Step, Smooth, Custom }
 
 public static class Maths
 {
@@ -71,7 +71,8 @@ public static class Maths
     {
         Ease.In => t * t * t,
         Ease.Out => 1 - MathF.Pow(1 - t, 3),
-        Ease.InOut => t * t * (3 - 2 * t),
+        Ease.InOut or Ease.Smooth => t * t * (3 - 2 * t),
+        Ease.Step => t >= 1 ? 1 : 0,
         Ease.Back => 1 + 2.70158f * MathF.Pow(t - 1, 3) + 1.70158f * MathF.Pow(t - 1, 2),
         Ease.Elastic => t is <= 0 or >= 1 ? t : MathF.Pow(2, -10 * t) * MathF.Sin((t * 10 - .75f) * MathF.Tau / 3) + 1,
         Ease.Bounce => 1 - MathF.Abs(MathF.Cos(t * MathF.PI * 2.5f)) * MathF.Pow(1 - t, 2),
