@@ -12,6 +12,7 @@ sealed partial class Exhibit : Component
 
     public static void Set(string path)
     {
+        if (path.StartsWith('@')) { World.Spawn<Wall>(default, w => w.List = path[1..]); return; }
         World.Weather = Weather.Clear; World.Weather.Clouds = .2f; World.Sun(heading: 215, height: 48);
         if (path.StartsWith("Assets/")) path = path[7..]; string[] places = [path, $"engine/models/{path}.glb", $"Models/{path}.glb", $"Models/{path}/{path}.gltf"];
         var node = World.Model(places.FirstOrDefault(Assets.Exists) ?? throw new App.Unknown($"There is no model {path}. This game has: {string.Join(", ", Directory.EnumerateFiles(Path.Combine(App.Root, "Assets"), "*.*", SearchOption.AllDirectories).Where(f => f.EndsWith(".glb") || f.EndsWith(".gltf")).Select(f => Path.GetRelativePath(Path.Combine(App.Root, "Assets"), f)).DefaultIfEmpty("none"))}")); World.Spawn<Exhibit>(default, e => { e.view = node.Get<ModelView>()!; e.box = e.view.Model!.Bounds; });
@@ -60,4 +61,22 @@ sealed partial class Exhibit : Component
     }
     /// <summary>Fingers and faces: nobody hangs something on them, and they fill the list.</summary>
     [System.Text.RegularExpressions.GeneratedRegex("Finger|Thumb|Index|Middle|Ring|Pinky|Eye|Lip|Mouth|Cheek|Tongue|Jaw|Nose|Masseter|Caninus|_end$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)] private static partial System.Text.RegularExpressions.Regex Small();
+}
+
+/// <summary>Small pictures side by side with their names, for "ara find WORDS OUT.png". The list has a line for each: file|name|remark.</summary>
+sealed class Wall : Component
+{
+    /// <summary>How many stand in a row, and how large each is, in pixels.</summary>
+    public const int Across = 6, Wide = 240, High = 300;
+    public string List = ""; (Texture? image, string name, string about)[] all = [];
+    public override void Start() { all = [.. File.ReadLines(List).Select(l => l.Split('|')).Select(p => (Texture.Load(p[0], compress: false), p[1], p[2]))]; Node.Add<Camera>(); }
+    public override void Draw()
+    {
+        float k = Ui.Width / (Across * Wide); Ui.Box(Ui.Screen, "#1a1b1f");
+        for (int i = 0; i < all.Length; ++i)
+        {
+            var r = new Rect(i % Across * Wide * k, i / Across * High * k, Wide * k, High * k).Shrink(6 * k); Ui.Box(r, "#26282e", 10 * k); var (image, name, about) = all[i];
+            if (image != null) Ui.Image(new(r.X, r.Y, r.W, r.W), image, radius: 10 * k); Ui.Text(name, new Rect(r.X + 8 * k, r.Bottom - 56 * k, r.W - 12 * k, 26 * k), 17 * k, "#ffffff", font: Font.Medium); Ui.Text(about, new Rect(r.X + 8 * k, r.Bottom - 31 * k, r.W - 12 * k, 24 * k), 14 * k, "#ffffff90");
+        }
+    }
 }

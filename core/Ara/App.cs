@@ -545,7 +545,7 @@ public static unsafe class App
     {
         float dt = options.Film != null ? 1f / options.Fps : Time.Step;
         if (options.Film != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Film(dt); }
-        if (options.Model != null) return Exhibit.Save(options.Shot!) ? 0 : 1;
+        if (options.Model != null && !options.Model.StartsWith('@')) return Exhibit.Save(options.Shot!) ? 0 : 1;
         if (options.Shots.Count == 0) options.Shots.Add(options.At);
         options.Shots.Sort();
         int saved = 0; Contacts? sheet = null;

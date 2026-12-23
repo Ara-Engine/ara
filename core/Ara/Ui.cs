@@ -806,7 +806,9 @@ public static unsafe class Ui
         Box(r, Color.Mix(t.Fill, t.Hover, a.Warm), t.Radius);
         if (bar && max > min) { float k = Maths.Unlerp(min, max, value); if (k > 0) Box(new Rect(r.X, r.Y, MathF.Max(t.Radius * 2, r.W * k), r.H), t.Accent.Fade(.28f), t.Radius); }
         if (mark is { } m) Box(new Rect(r.X, r.Y, 3, r.H), m, new Vector4(t.Radius, 0, 0, t.Radius));
-        Text(Plain(value, format), r.Shrink(t.Pad * .5f, 0), t.Size, t.Text);
+        var shown = Plain(value, format); var room = r.Shrink(t.Pad * .5f, 0); // fewer digits where there is little room
+        for (int cut = format.Length; cut > 0 && format[cut - 1] == '#' && Measure(shown, t.Size) > room.W;) shown = Plain(value, format[..--cut].TrimEnd('.'));
+        Text(shown, room, t.Size, t.Text);
         if (a.Clicked && !moved) { Edit(id, Plain(value, format)); return false; }
         if (a.Pressed) moved = false;
         if (a.Held && Dragging(id)) moved = true;

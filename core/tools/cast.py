@@ -101,10 +101,11 @@ def dress(glb, folder, animal):
     for m in glb.json["materials"]:
         name = m["name"].lower()
         key = {"main": "horse_brown_saddle", "horse_brown_saddle slot #2": "horse_reins", "reins": "horse_reins", "donkey_grey": "donkey_gray"}.get(name) or next((k for k in keys if k == name), None)
-        if key not in keys:
+        seen = next((k for k in (key, f"{key}_opacity") if f"{k}_color" in files), None)  # the colours of glasses come with holes
+        if seen is None:
             continue
-        hair = "opacity" in key or "reins" in key
-        color = Image.open(files[key+"_color"])
+        hair = "opacity" in seen or "reins" in key
+        color = Image.open(files[seen+"_color"])
         side = 1024 if hair or "head" in key and not animal else 2048
         color = color.convert("RGBA" if hair and color.mode == "RGBA" else "RGB")
         color.thumbnail((min(side, color.width), min(side, color.height)), Image.LANCZOS)

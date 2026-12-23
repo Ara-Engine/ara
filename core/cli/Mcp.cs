@@ -41,7 +41,13 @@ sealed class Mcp
             a => Say(Report(Shell.Read(At(a).Build(), ["--film", Path.GetFullPath(Text(a, "file")!), .. Pass(a, "at", "seconds", "input", "size", "look", "eye")]))));
         Add("test", "Run the [Test] methods of a game.", [("game", game), ("filter", "Only tests with this in their name")], a => Say(Report(Shell.Read(At(a).Build(), Text(a, "filter") is { } f ? ["--test", f] : ["--test"]))));
         Add("pack", "Make a folder and a zip that run on any PC. Takes a minute or more.", [("game", game), ("for", "windows or linux. Without it this system")], a => Say(Quiet(() => Pack.Run(Text(a, "for") is { } system ? [At(a).Folder, "--for", system] : [At(a).Folder]))));
-        Add("models", "Search free models: props, plants, rocks, furniture, people of every trade, animals. Without words: the categories.", [("words", "Such as 'wooden barrel' or 'police woman'")], a => Say(Quiet(() => Models.Find([.. (Text(a, "words") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)]))));
+        Add("models", "Search free models: props, plants, rocks, furniture, people of every trade, animals. The first ones come with a small picture. Without words: the categories.", [("words", "Such as 'wooden barrel' or 'police woman'"), ("pictures", "So many of them, 12 without it, up to 40", "integer")], a =>
+            {
+                List<Models.Offer> found = []; var text = Quiet(() => found = Models.Find([.. (Text(a, "words") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)]));
+                var some = found.Take(Math.Clamp((int?)a["pictures"] ?? 12, 0, 40)).ToList(); var files = new string?[some.Count]; Parallel.For(0, some.Count, new() { MaxDegreeOfParallelism = 8 }, i => files[i] = Models.Picture(some[i]));
+                var answer = Say(text); for (int i = 0; i < files.Length; ++i) if (files[i] is { } f) { answer.Add(Say(some[i].Name)[0]!.DeepClone()); answer.Add(Show(f, "")[0]!.DeepClone()); }
+                return answer;
+            });
         Add("get", "Put models from that search into a game. People and animals come with movements.", [("game", game), ("!models", "Names, separated by spaces"), ("detail", "1k, 2k or 4k textures")],
             a => Say(Quiet(() => Models.Get([At(a).Folder, .. Text(a, "models")!.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries), "--detail", Text(a, "detail") ?? "1k"]))));
         Add("show", "What a model looks like from four sides on squares of a metre, how large it is, and its parts, materials, bones and movements. Look before you place it.", [("game", game), ("!model", "A file such as Models/car/car.gltf, its name, or a figure of the engine: " + "knight, raider, ogre, goblin, scout, hunter, soldier, guard, worker, man, woman, elder, horse, deer, dog, sheep, goat")],

@@ -14,7 +14,7 @@ static class Program
           ara film [GAME] OUT.mp4           save a film with sound    --at 0   --seconds 10   --fps 60   --size 1920x1080
           ara test [GAME] [FILTER]          run its [Test] methods
           ara pack [GAME]                   make a folder and a zip that run on any PC    --for linux|windows   --to FOLDER
-          ara find [WORDS]                  search free models: props, plants, rocks, furniture, people of every trade, animals
+          ara find [WORDS] [OUT.png]        search free models: props, plants, rocks, furniture, people of every trade, animals. With OUT.png also what they look like
           ara get [GAME] MODEL...           add some of them to a game    --detail 1k|2k|4k   (textures, 1k unless told otherwise)
           ara show [GAME] MODEL [OUT.png]   a model from four sides, its size, parts, materials and movements. MODEL is a file or an engine figure such as knight
           ara games                         list the examples
@@ -59,7 +59,7 @@ static class Program
                 case "shot": return Picture(rest, "--shot", ".png", ".jpg");
                 case "film": return Picture(rest, "--film", ".mp4", ".webm");
                 case "pack": Pack.Run(rest); break;
-                case "find": Models.Find(rest); break;
+                case "find": var wall = rest.Find(a => a.EndsWith(".png") || a.EndsWith(".jpg")); if (wall != null) rest.Remove(wall); var found = Models.Find(rest); if (wall != null) Models.Wall(found, Path.GetFullPath(wall)); break;
                 case "get": Models.Get(rest); break;
                 case "show": return Shown(rest);
                 case "games": foreach (var e in Game.Examples) Console.WriteLine($"  {e.Name,-12}{e.About}"); break;

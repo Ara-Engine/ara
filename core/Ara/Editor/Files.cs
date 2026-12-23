@@ -72,6 +72,8 @@ static class Files
         bool flat = search != "" || only != Editor.Kind.Other; string root = folder == "" ? "" : folder + "/";
         var files = all.Where(f => (only == Editor.Kind.Other || Kind(f) == only) && (search == "" || f.Contains(search, StringComparison.OrdinalIgnoreCase)) && f.StartsWith(root) && (flat || !f[root.Length..].Contains('/'))).ToList();
         var folders = flat ? [] : Directory.Exists(Assets.Full(folder)) ? Directory.EnumerateDirectories(Assets.Full(folder)).Select(d => root + Path.GetFileName(d)).Order(StringComparer.OrdinalIgnoreCase).ToList() : [];
+        // A folder that only wraps one model, as "ara get" makes them, is that model.
+        for (int i = folders.Count - 1; i >= 0; --i) if (all.Where(f => Kind(f) == Editor.Kind.Model && f.StartsWith(folders[i] + "/")).Take(2).ToList() is [var single] && single.IndexOf('/', folders[i].Length + 1) < 0) { files.Insert(0, single); folders.RemoveAt(i); }
         var ground = Ui.Press(Ui.Id("assets ground"), r, false);
         if (ground.RightClicked) Skin.Menu(New());
         if (ground.Pressed) { picked = ""; Studio.Asset = null; }
@@ -128,7 +130,7 @@ static class Files
         if (!a.RightClicked) return;
         picked = path; Studio.Select(); Studio.Asset = path;
         Skin.Menu([new("Open", "folder-open", Do: () => Open(path)), new("Place in the scene", "plus", Enabled: kind is Editor.Kind.Model or Editor.Kind.Scene, Do: () => { if (Instance(path) is { } n) { n.Position += Stage.Center(); World.Settle(n); History.Made($"add {n.Name}", [n]); } }),
-            Skin.Item.Break, new("Copy the path", "copy", Do: () => Native.ara_clipboard_set(path)), new("Rename…", "text-cursor-input", Do: () => Skin.AskText("Rename the file", Path.GetFileName(path), "Rename", to => Move(path, (Path.GetDirectoryName(path) is { Length: > 0 } d ? d + "/" : "") + to))), new("Show in the file manager", "external-link", Do: () => Outside(Path.GetDirectoryName(Assets.Full(path))!)),
+            Skin.Item.Break, .. (Path.GetDirectoryName(path)?.Replace('\\', '/') ?? "") is var home && home != folder ? (Skin.Item[])[new("Open its folder", "folder-open", Do: () => { folder = home; search = ""; only = Editor.Kind.Other; })] : [], new("Copy the path", "copy", Do: () => Native.ara_clipboard_set(path)), new("Rename…", "text-cursor-input", Do: () => Skin.AskText("Rename the file", Path.GetFileName(path), "Rename", to => Move(path, (Path.GetDirectoryName(path) is { Length: > 0 } d ? d + "/" : "") + to))), new("Show in the file manager", "external-link", Do: () => Outside(Path.GetDirectoryName(Assets.Full(path))!)),
             Skin.Item.Break, new("Delete…", "trash-2", Danger: true, Do: () => Skin.Ask("Delete " + Path.GetFileName(path) + "?", "It moves to .ara/trash inside the game's folder, so you can still get it back.", "Delete", () => Trash(path), true))]);
     }
     static void Move(string from, string to) { if (to == "" || File.Exists(Assets.Full(to))) { Skin.Say("That name is taken", "triangle-alert", Skin.Warm); return; } File.Move(Assets.Full(from), Assets.Full(to)); Refresh(); Log.Warn($"{from} is now {to}. Scenes and code that use the old name need the new one."); }
@@ -158,7 +160,7 @@ static class Files
 /// <summary>Small pictures of files and materials, made in the background and kept on disk.</summary>
 static unsafe class Thumbs
 {
-    const int Side = 128;
+    public const int Side = 128;
     static readonly Dictionary<string, Texture?> made = []; static readonly ConcurrentQueue<(string path, uint[] pixels, Vector2 size)> ready = []; static readonly HashSet<string> asked = []; static readonly ConcurrentQueue<string> forgotten = [];
     static readonly Dictionary<string, Vector2> sizes = []; static readonly Dictionary<ulong, (Texture texture, long key)> balls = [];
     public static Vector2 Size(string path) => sizes.GetValueOrDefault(path);
@@ -184,6 +186,8 @@ static unsafe class Thumbs
         });
         return null;
     }
+    /// <summary>A picture file, small enough for a tile, or null.</summary>
+    public static uint[]? Small(string file) { var into = new uint[Side * Side]; int w, h; fixed (uint* p = into) return Native.ara_image_small(file, Side, (byte*)p, &w, &h) != 0 ? into : null; }
     /// <summary>A lit ball with the look of a material.</summary>
     public static Texture Ball(Material m, int side = 48)
     {

@@ -29,12 +29,14 @@ static class Tree
             foreach (var n in all)
             {
                 if (n.Helper) continue; if (!many.TryGetValue(n.Name, out var same)) { Walk(n, depth); continue; }
-                if (!done.Add(n.Name)) continue; rows.Add((n, depth, true, same)); if (open.Contains(-n.Id)) foreach (var m in same) Walk(m, depth + 1);
+                if (!done.Add(n.Name)) continue; rows.Add((n, depth, true, same)); if (open.Contains(Group(n))) foreach (var m in same) Walk(m, depth + 1);
             }
         }
         void Walk(Node n, int depth) { bool parent = n.children.Any(c => !c.Helper); rows.Add((n, depth, parent, null)); if (parent && open.Contains(n.Id)) Among(n.children, depth + 1); }
         Among(World.roots, 0);
     }
+    /// <summary>What tells whether nodes of one name are folded out. It is below zero, where no node has its number.</summary>
+    static int Group(Node n) => HashCode.Combine(n.Name, n.Parent?.Id) | int.MinValue;
     static bool Match(Node n) => n.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || n.Tags.Any(t => t.Contains(search, StringComparison.OrdinalIgnoreCase)) || n.components.Any(c => c.GetType().Name.StartsWith(search, StringComparison.OrdinalIgnoreCase));
     public static void Draw(Rect r)
     {
@@ -49,11 +51,11 @@ static class Tree
         for (int i = Math.Max(0, (int)((list.Y - inside.Y) / h)); i < rows.Count; ++i)
         {
             var row = new Rect(inside.X, inside.Y + i * h, inside.W, h); if (row.Y > list.Bottom) break;
-            var (n, depth, parent, same) = rows[i]; bool on = same != null ? same.All(Studio.Selected.Contains) : Studio.Selected.Contains(n), dim = same == null && !n.ActiveInWorld; int key = same != null ? -n.Id : n.Id;
+            var (n, depth, parent, same) = rows[i]; bool on = same != null ? same.All(Studio.Selected.Contains) : Studio.Selected.Contains(n), dim = same == null && !n.ActiveInWorld; int key = same != null ? Group(n) : n.Id;
             var id = Ui.Id("node" + key);
             float x = row.X + 8 + depth * 14;
             var arrow = new Rect(x, row.Y, 16, h); bool folded = false;
-            if (parent) { var f = Ui.Press(id + 1, arrow, false); if (f.Pressed) { if (!open.Remove(key)) open.Add(key); if (same == null && Input.Down(Key.LeftAlt)) Deep(n, open.Contains(n.Id)); } folded = f.Hover || f.Held; }
+            if (parent) { var f = Ui.Press(id + 1, arrow, false); if (f.Pressed) { if (!open.Remove(key)) open.Add(key); if (same == null && Input.Down(Key.LeftAlt)) Deep(n, open.Contains(n.Id)); } folded = f.Held || Ui.Over(arrow); }
             var eye = new Rect(row.Right - 26, row.Y, 22, h); bool hover = Ui.Over(row);
             if (same == null && (hover || !n.Active)) { if (Ui.Press(id + 2, eye, false) is { Clicked: true }) { bool v = !n.Active; var ids = (on ? Studio.Selected.Select(s => s.Id) : [n.Id]).ToArray(); void Go(bool to) { foreach (int k in ids) if (World.ById(k) is { } m) m.Active = to; } Go(v); History.Add(v ? "show" : "hide", () => Go(!v), () => Go(v)); } }
             var a = folded || Ui.Over(eye) ? default : Ui.Press(id, row, false);

@@ -168,11 +168,11 @@ static class Studio
     public static void Copy() { if (Selected.Count > 0) { clipboard = World.Keep(Tops); Skin.Say(Selected.Count == 1 ? "Copied " + Selected[0].Name : $"Copied {Selected.Count} nodes", "copy", Skin.Dim, 1.4f); } }
     public static void Cut() { Copy(); History.Delete(Tops); }
     public static void Paste() { if (clipboard != null) Place(clipboard, "paste", Selected.Count == 1 ? Selected[0].Parent : null); }
-    public static void Duplicate() { if (Selected.Count > 0) Place(World.Keep(Tops), "duplicate", Tops[0].Parent); }
-    static void Place(World.Snapshot s, string what, Node? parent)
+    public static void Duplicate() { if (Selected.Count > 0) Place(World.Keep(Tops), "duplicate", Tops[0].Parent, Tops[^1].Order + 1); }
+    static void Place(World.Snapshot s, string what, Node? parent, int order = -1)
     {
         var made = World.Return(s, false, fresh: true);
-        foreach (var n in made) { if (parent != null) n.SetParent(parent, false); n.Name = FreeName(n.Name, n); }
+        foreach (var n in made) { if (parent != null) n.SetParent(parent, false); n.Name = FreeName(n.Name, n); if (order >= 0) n.Order = order++; }
         if (made.Count > 0) History.Made(made.Count == 1 ? $"{what} {made[0].Name}" : $"{what} {made.Count} nodes", made);
     }
     public static void Group()
@@ -220,7 +220,7 @@ static class Studio
         if (!b.Result.ok)
         {
             foreach (var line in b.Result.output.Split('\n').Where(l => l.Contains("error")).Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @" \[[^\]]*\]$", "")).Distinct().Take(30)) Log.Error(line.Replace(App.Root + Path.DirectorySeparatorChar, ""));
-            below = 1; State.BottomOpen = true; Skin.Say("The code does not compile. See the console", "circle-x", Skin.Red, 5); return;
+            below = 2; State.BottomOpen = true; Skin.Say("The code does not compile. See the console", "circle-x", Skin.Red, 5); return;
         }
         StopNow(); State.Chosen = [.. Selected.Select(Where)]; Keep(); List<string> args = ["--edit"];
         if (!code) { var temporary = Path.Combine(App.Root, ".ara", "resume.scene"); if (History.Dirty) { World.Resume(temporary); args.AddRange(["--resume", World.ScenePath ?? ""]); } else if (World.ScenePath != null) args.AddRange(["--scene", World.ScenePath]); }
@@ -331,7 +331,7 @@ static class Studio
         }
         Carrying(); Skin.DrawToasts(stage); Finder.Draw(); Skin.DrawMenu(); Skin.DrawAsk(); Skin.DrawTip();
         Ui.Theme = game;
-        var run = later.ToArray(); later.Clear(); foreach (var act in run) try { act(); } catch (Exception e) { Log.Error(e); }
+        Library.Run(); var run = later.ToArray(); later.Clear(); foreach (var act in run) try { act(); } catch (Exception e) { Log.Error(e); }
         if (Input.Released(Key.Mouse1)) Carried = null;
     }
     static void Carrying()
@@ -368,7 +368,7 @@ static class Studio
         if (building != null) { var b = a.CutRight(118, 6); float t = (float)(App.Clock % 1.2 / 1.2); Ui.Text("Compiling…", new Rect(b.X + 24, b.Y, b.W, b.H), 13, Skin.Dim); Ui.Arc(new(b.X + 11, b.Center.Y), 7, 2, t * 360, 260, Skin.Accent, Skin.Accent.Fade(0)); }
         else if (changed) { var b = a.CutRight(118, 6); if (Skin.Flat(b, "Use new code", "hammer", "Compile the code and continue. Ctrl R", true)) Rebuild(); }
     }
-    static readonly string[] sideNames = ["Inspector", "Weather", "Picture"], sideIcons = ["sliders-horizontal", "cloud-sun", "aperture"], lowNames = ["Assets", "Console", "Profiler"], lowIcons = ["folder", "square-terminal", "activity"];
+    static readonly string[] sideNames = ["Inspector", "Weather", "Picture"], sideIcons = ["sliders-horizontal", "cloud-sun", "aperture"], lowNames = ["Assets", "Library", "Console", "Profiler"], lowIcons = ["folder", "library", "square-terminal", "activity"];
     static Texture Mark => field ??= Texture.Load(Path.Combine(App.EngineRoot, "fonts", "ara.png"), compress: false)!;
     /// <summary>The top of a panel, for its name or its tabs.</summary>
     static Rect Strip(ref Rect r) => r.CutTop(36).Shrink(6, 0);
@@ -380,9 +380,9 @@ static class Studio
     static void Right(Rect r) { Skin.Tabs(Strip(ref r), sideNames, sideIcons, ref Panel); r.H -= 4; using var _ = Ui.Clip(r); if (Panel == 0) Inspector.Draw(r); else Inspector.Environment(r, Panel == 2); }
     static void Below(Rect r)
     {
-        var strip = Strip(ref r); int was = below; var rest = Skin.Tabs(strip, lowNames, lowIcons, ref below, [0, Messages.Errors, 0]); if (was != below) State.BottomOpen = true;
+        var strip = Strip(ref r); int was = below; var rest = Skin.Tabs(strip, lowNames, lowIcons, ref below, [0, 0, Messages.Errors, 0]); if (was != below) State.BottomOpen = true;
         if (Skin.Tool(rest.CutRight(28).Middle(26, 26), State.BottomOpen ? "chevron-down" : "chevron-up", State.BottomOpen ? "Fold away" : "Open")) State.BottomOpen = !State.BottomOpen; if (!State.BottomOpen) return;
-        r.H -= 4; using var _ = Ui.Clip(r); if (below == 0) Files.Draw(r); else if (below == 1) Messages.Draw(r); else Meter.Draw(r);
+        r.H -= 4; using var _ = Ui.Clip(r); if (below == 0) Files.Draw(r); else if (below == 1) Library.Draw(r); else if (below == 2) Messages.Draw(r); else Meter.Draw(r);
     }
     static void Status(Rect r)
     {

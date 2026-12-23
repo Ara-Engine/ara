@@ -11,7 +11,8 @@ static class Models
     static JsonObject Catalog()
     {
         var file = Path.Combine(Book.Folder, "models.json");
-        if (!File.Exists(file) || DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromDays(7)) Shell.Fetch("https://api.polyhaven.com/assets?type=models", file);
+        if (!File.Exists(file) || DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromDays(7))
+            try { Shell.Fetch("https://api.polyhaven.com/assets?type=models", file); } catch (HttpRequestException) when (File.Exists(file)) { } // an old list is better than none
         return JsonNode.Parse(File.ReadAllText(file))!.AsObject();
     }
     static IEnumerable<string> Words(JsonNode? list) => list?.AsArray().Select(w => (string)w!) ?? [];
@@ -29,36 +30,79 @@ static class Models
     }
     static bool Animal(string words) => words.Contains("animal");
 
-    /// <summary>Models whose name, tags or categories have all the words. With none, the categories.</summary>
-    public static void Find(List<string> words)
+    /// <summary>Something that can be put into a game. Kind is thing, person or animal, Picture a file or an address, Fame how often it was taken.</summary>
+    public sealed record Offer(string Name, string Title, string Kind, string About, string Size, long Triangles, string Picture, long Fame, string Words)
     {
-        var all = Catalog();
+        public string Line => Kind == "thing" ? $"  {Name,-34} {Triangles,8} triangles   {Size,-20} {About}" : $"  {Name,-34} {Kind,-20} moves   {About}{(File.Exists(Path.Combine(Engine.Built, "assets", "models", Name + ".glb")) ? $"   there already: engine/models/{Name}.glb" : "")}";
+    }
+    /// <summary>The figures every game has without getting them.</summary>
+    static readonly Dictionary<string, string> own = new()
+    {
+        ["knight"] = "armour sword medieval fantasy soldier", ["raider"] = "bandit viking medieval fantasy enemy", ["ogre"] = "monster giant fantasy enemy", ["goblin"] = "monster green fantasy enemy", ["hunter"] = "hood bow medieval fantasy", ["scout"] = "adventurer backpack explorer", ["soldier"] = "army military gun",
+        ["guard"] = "security enemy military gun", ["worker"] = "helmet construction builder", ["man"] = "casual jacket", ["woman"] = "casual", ["elder"] = "old man jacket", ["lark"] = "robot machine friendly", ["horse"] = "animal riding saddle farm", ["deer"] = "animal wild forest", ["dog"] = "animal pet", ["sheep"] = "animal farm wool", ["goat"] = "animal farm"
+    };
+    /// <summary>Everything on offer. Without a network only people and animals.</summary>
+    static List<Offer> Offers()
+    {
+        var all = new List<Offer>(); JsonObject things; try { things = Catalog(); } catch (HttpRequestException) { things = []; }
+        foreach (var (name, m) in things)
+        {
+            var size = m!["dimensions"] is JsonArray d ? string.Join(" x ", d.Select(v => ((double)v! / 1000).ToString("0.0"))) + " m" : ""; var title = (string)m["name"]!;
+            all.Add(new(name, title, "thing", string.Join(", ", Words(m["categories"]).Take(3)), size, (long?)m["polycount"] ?? 0, $"https://cdn.polyhaven.com/asset_img/thumbs/{name}.png?width=256&height=256", (long?)m["download_count"] ?? 0, string.Join(' ', [name, title, .. Words(m["tags"]), .. Words(m["categories"])])));
+        }
+        foreach (var (name, about) in own.Concat(Figures))
+        {
+            var title = name.Replace('_', ' '); bool animal = Animal(about); if (all.Any(o => o.Name == name)) continue;
+            all.Add(new(name, char.ToUpperInvariant(title[0]) + title[1..], animal ? "animal" : "person", about, "", 0, Path.Combine(Engine.Core, "tools", "figures", name + ".jpg"), 0, $"{name} {title} {about}{(animal ? "" : " person people human character")}"));
+        }
+        return all;
+    }
+    /// <summary>The ones with the most of the words, and how many of the words those are.</summary>
+    public static (List<Offer> Found, int Most) Search(IReadOnlyCollection<string> words)
+    {
+        int Fits(string text) => words.Count(w => Regex.IsMatch(text, $@"(\b|_){Regex.Escape(w.Length > 4 && w.EndsWith('s') ? w[..^1] : w)}", RegexOptions.IgnoreCase));
+        var found = Offers().Select(o => (Offer: o, Words: Fits(o.Words))).ToList(); int most = found.Count == 0 ? 0 : found.Max(f => f.Words);
+        return (words.Count > 0 && most == 0 ? [] : [.. found.Where(f => f.Words == most).Select(f => f.Offer).OrderBy(o => o.Triangles > 700_000).ThenByDescending(o => o.Fame).ThenBy(o => o.Name, StringComparer.Ordinal)], most);
+    }
+
+    /// <summary>Models whose name, tags or categories have all the words. With none, the categories. --json prints everything about them, for programs.</summary>
+    public static List<Offer> Find(List<string> words)
+    {
+        bool json = words.Remove("--json"); var (hits, most) = Search(words);
+        if (json) { Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(hits, Plain.Default.ListOffer)); return hits; }
         if (words.Count == 0)
         {
-            foreach (var g in all.SelectMany(m => Words(m.Value!["categories"])).CountBy(c => c).OrderByDescending(g => g.Value)) Console.WriteLine($"  {g.Key,-22} {g.Value}");
-            Console.WriteLine($"  {"person",-22} {Figures.Values.Count(w => !Animal(w))}\n  {"animal",-22} {Figures.Values.Count(Animal)}");
-            return;
+            foreach (var g in hits.Where(o => o.Kind == "thing").SelectMany(o => o.About.Split(", ")).CountBy(c => c).OrderByDescending(g => g.Value)) Console.WriteLine($"  {g.Key,-22} {g.Value}");
+            foreach (var g in hits.Where(o => o.Kind != "thing").CountBy(o => o.Kind)) Console.WriteLine($"  {g.Key,-22} {g.Value}");
+            return [];
         }
-        var found = new List<(int Words, string Line)>();
-        int Fits(string text) => words.Count(w => Regex.IsMatch(text, $@"(\b|_){Regex.Escape(w.Length > 4 && w.EndsWith('s') ? w[..^1] : w)}", RegexOptions.IgnoreCase));
-        foreach (var (name, m) in all.OrderBy(m => m.Key, StringComparer.Ordinal))
-        {
-            var size = m!["dimensions"] is JsonArray d ? string.Join(" x ", d.Select(v => ((double)v! / 1000).ToString("0.0"))) + " m" : "";
-            found.Add((Fits(string.Join(' ', [name, (string)m["name"]!, .. Words(m["tags"]), .. Words(m["categories"])])), $"  {name,-34} {(long?)m["polycount"] ?? 0,8} triangles   {size,-20} {string.Join(", ", Words(m["categories"]).Take(3))}"));
-        }
-        foreach (var (name, about) in Figures) found.Add((Fits($"{name} {name.Replace('_', ' ')} {about}{(Animal(about) ? "" : " person people human character")}"), $"  {name,-34} {(Animal(about) ? "animal" : "person"),-20} moves   {about}"));
-        // All of the words if anything has them all, else as many as possible
-        int most = found.Max(f => f.Words); if (most == 0) { Console.WriteLine("Nothing found. Other words, or none for the categories."); return; }
-        var hits = found.Where(f => f.Words == most).ToList(); if (most < words.Count) Console.WriteLine($"Nothing has all of these words. With {(most == 1 ? "one" : most.ToString())} of them:");
-        foreach (var f in hits.Take(80)) Console.WriteLine(f.Line);
+        if (most == 0) { Console.WriteLine("Nothing found. Other words, or none for the categories."); return []; }
+        if (most < words.Count) Console.WriteLine($"Nothing has all of these words. With {(most == 1 ? "one" : most.ToString())} of them:");
+        foreach (var o in hits.Take(80)) Console.WriteLine(o.Line);
         Console.WriteLine(hits.Count > 80 ? $"and {hits.Count - 80} more. Another word makes it fewer" : $"{hits.Count} models");
+        return hits;
+    }
+    /// <summary>The first ones side by side on one picture, with their names.</summary>
+    public static void Wall(List<Offer> found, string file)
+    {
+        const int across = 6; var some = found.Take(36).ToList(); if (some.Count == 0) throw new Stop("Nothing to show: ara find WORDS OUT.png"); var files = new string?[some.Count]; Parallel.For(0, some.Count, new() { MaxDegreeOfParallelism = 8 }, i => files[i] = Picture(some[i]));
+        var list = Path.Combine(Path.GetTempPath(), $"ara-wall-{Environment.ProcessId}.txt"); File.WriteAllLines(list, some.Select((o, i) => $"{files[i]}|{o.Name}|{(o.Kind == "thing" ? o.Size : o.About)}"));
+        try { var (code, text) = Shell.Read(new Game(Path.Combine(Engine.Root, "games", "blank")).Build(), ["--shot", file, "--model", "@" + list, "--at", "0.1", "--size", $"{across * 240}x{(some.Count + across - 1) / across * 300}"]); if (code != 0) throw new Stop(text); } finally { File.Delete(list); }
+        Console.WriteLine($"Picture: {file}{(found.Count > some.Count ? $", the first {some.Count}" : "")}");
+    }
+    /// <summary>The small picture of something on offer as a file, which stays for the next time.</summary>
+    public static string? Picture(Offer o)
+    {
+        if (!o.Picture.StartsWith("http")) return File.Exists(o.Picture) ? o.Picture : null;
+        var file = Path.Combine(Book.Folder, "pictures", o.Name + ".png");
+        try { if (!File.Exists(file)) Shell.Fetch(o.Picture, file); return file; } catch (HttpRequestException) { return null; }
     }
 
     public static void Get(List<string> args)
     {
         var detail = args.Option("--detail") ?? "1k"; var game = Game.Take(args);
         if (args.Count == 0) throw new Stop("Which model? Look for one with: ara find WORDS");
-        var things = args.Where(n => !Figures.ContainsKey(n)).ToList(); var known = things.Count > 0 ? Catalog() : [];
+        bool Moves(string n) => Figures.ContainsKey(n) || own.ContainsKey(n); var things = args.Where(n => !Moves(n)).ToList(); var known = things.Count > 0 ? Catalog() : [];
         foreach (var n in things) if (!known.ContainsKey(n))
         {
             var close = known.Select(k => k.Key).Concat(Figures.Keys).Where(k => Regex.Split(n.ToLowerInvariant(), @"\W|_").Any(w => w.Length > 2 && k.Contains(w, StringComparison.OrdinalIgnoreCase))).Take(6).ToList();
@@ -115,3 +159,4 @@ static class Models
         return Shell.Read(game.Build(), ["--shot", picture, "--model", args[0]]);
     }
 }
+[System.Text.Json.Serialization.JsonSerializable(typeof(List<Models.Offer>))] sealed partial class Plain : System.Text.Json.Serialization.JsonSerializerContext;
