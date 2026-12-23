@@ -3,7 +3,7 @@ namespace Ara;
 /// <summary>A solid shape for digging and filling: ball, box, capsule, tunnel along a path, or any function that gives distances.</summary>
 public sealed class Form
 {
-    internal enum Is : byte { Ball, Box, Capsule, Tunnel, Own }
+    internal enum Is : byte { Ball, Box, Capsule, Tunnel, Cone, Own }
     internal Is kind; internal Vector3[] points = []; internal float radius; internal Vector3 size; internal Quaternion turn = Quaternion.Identity;
     internal float rough, grain = 3; internal int seed;
     Func<Vector3, float>? own;
@@ -15,6 +15,8 @@ public sealed class Form
     public static Form Box(Vector3 at, Vector3 size, Quaternion? turn = null, float round = 0) => new Form { kind = Is.Box, points = [at], size = size, turn = turn ?? Quaternion.Identity, radius = round }.Measured();
     /// <summary>Everything within the radius of a straight line.</summary>
     public static Form Capsule(Vector3 from, Vector3 to, float radius) => new Form { kind = Is.Capsule, points = [from, to], radius = radius }.Measured();
+    /// <summary>A round pillar that is as thick as a at one end and as b at the other: a stalagmite, a heap.</summary>
+    public static Form Cone(Vector3 from, Vector3 to, float a, float b) => new Form { kind = Is.Cone, points = [from, to], radius = MathF.Max(a, b), size = new(a, b, 0) }.Measured();
     /// <summary>Everything within the radius of a path. floor cuts it off this far below the path, so that one can walk in it: 0 leaves it round.</summary>
     public static Form Tunnel(IReadOnlyList<Vector3> path, float radius, float floor = 0) => new Form { kind = Is.Tunnel, points = [.. path], radius = radius, size = new(floor, 0, 0) }.Measured();
     /// <summary>Any shape: your function gets a point and returns how far outside it lies in metres, less than 0 inside. bounds must hold all of it.</summary>
@@ -49,6 +51,9 @@ public sealed class Form
             case Is.Box:
                 var q = Vector3.Abs(Vector3.Transform(p - points[0], Quaternion.Conjugate(turn))) - size / 2 + new Vector3(radius);
                 d = Vector3.Max(q, Vector3.Zero).Length() + MathF.Min(0, MathF.Max(q.X, MathF.Max(q.Y, q.Z))) - radius; break;
+            case Is.Cone:
+                Vector3 axis = points[1] - points[0]; float along = Maths.Clamp01(Vector3.Dot(p - points[0], axis) / MathF.Max(axis.LengthSquared(), 1e-9f));
+                d = Vector3.Distance(p, points[0] + axis * along) - Maths.Lerp(size.X, size.Y, along); break;
             case Is.Own: d = own!(p); break;
             default:
                 float best = float.MaxValue, level = 0;

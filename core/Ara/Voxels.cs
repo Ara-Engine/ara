@@ -100,7 +100,7 @@ abstract class Voxels
         void One(int i) => Change(parts[i], what, form, kind, strength, x0, x1, y0, y1, z0, z1);
         // Softening looks at its neighbours, so nothing is written before all is read
         if ((long)(x1 - x0) * (y1 - y0) * (z1 - z0) > 60000) Parallel.For(0, parts.Count, One); else for (int i = 0; i < parts.Count; ++i) One(i);
-        var moved = new float[2 + Ores.Count];
+        var moved = new float[2 + Ores.Count]; bool touched = false;
         foreach (var p in parts)
         {
             if (p.x1 < 0) continue;
@@ -108,8 +108,9 @@ abstract class Voxels
             c.at = p.at; c.kind = p.kind; c.changed = true;
             for (int i = 0; i < p.moved.Length; ++i) moved[i] += p.moved[i];
             Mark(p.key.x * N + p.x0 - 2, p.key.x * N + p.x1 + 1, p.key.y * N + p.y0 - 2, p.key.y * N + p.y1 + 1, p.key.z * N + p.z0 - 2, p.key.z * N + p.z1 + 1);
-            foreach (var (x, from, to, z) in p.columns) Changed(p.key.x * N + x, p.key.y * N + from, p.key.y * N + to, p.key.z * N + z);
+            touched = true; foreach (var (x, from, to, z) in p.columns) Changed(p.key.x * N + x, p.key.y * N + from, p.key.y * N + to, p.key.z * N + z);
         }
+        if (touched) { Vector3 a = Vector3.Transform(b.Min, Parent.Matrix), c = Vector3.Transform(b.Max, Parent.Matrix), half = Vector3.Abs(a - c) / 2 + Vector3.One; Skylight.Changed((a + c) / 2 - half, (a + c) / 2 + half); }
         return new(moved, Ores);
     }
     /// <summary>Everything that shows these squares has to be made again.</summary>
@@ -136,7 +137,9 @@ abstract class Voxels
                 switch (what)
                 {
                     case Do.Dig: now = MathF.Max(was, -far[y]); break;
-                    case Do.Fill: now = MathF.Min(was, far[y]); if (now < 0 && was >= 0 || now < was && now < band * .5f && was > -Cell) make = (byte)kind; break;
+                    case Do.Fill:
+                        now = MathF.Min(was, far[y]); if (now < 0) { float h = MathF.Max(0, 1 - MathF.Abs(was - far[y]) / band); now -= h * h * band * .25f; } // no weak spot stays where the two meet
+                        if (now < 0 && was >= 0 || now < was && now < band * .5f && was > -Cell) make = (byte)kind; break;
                     case Do.Paint: if (was < band && was > -band) make = (byte)kind; break;
                     case Do.Soften:
                         if (MathF.Abs(was) >= band) break;
@@ -166,10 +169,11 @@ abstract class Voxels
     /// <summary>What the next batch makes besides chunks: work on another thread that returns how to put its result in place.</summary>
     internal readonly List<Func<Action>> also = [];
     sealed class Batch { public required Task work; public required Action?[] place; public long due; }
-    Batch? batch;
+    Batch? batch; bool hides; Func<Vector3, Action<Skylight.Map>?>? hide;
     /// <summary>Show what is due and begin with what changed since. Call it every tick; now waits for everything, for the start and for tools.</summary>
     internal void Step(bool now = false)
     {
+        if (chunks.Count > 0 && !hides) { hides = true; Skylight.Add(hide ??= Hide); }
         if (batch is { } b && (now || (World.Playing ? Time.Tick >= b.due : b.work.IsCompleted)))
         {
             using (new App.Timed("Waiting for dug ground")) b.work.Wait();
@@ -183,7 +187,41 @@ abstract class Voxels
         batch = new() { place = place2, due = Time.Tick + 2 + work.Count / 8, work = Task.Run(() => Parallel.For(0, work.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount - 2) }, i => place2[i] = work[i]())) };
         if (now) Step(true);
     }
-    internal void Clear() { batch?.work.Wait(); batch = null; foreach (var c in chunks.Values) c.node?.Destroy(); chunks.Clear(); dirty.Clear(); also.Clear(); }
+    // For caves: what is solid and what lies under the old surface, see Skylight. The chunks never change in place, so another thread can read them.
+    protected Action<Skylight.Map>? Hide(Vector3 from)
+    {
+        if (chunks.Count == 0) return null;
+        var parent = Parent; Vector3 low = new(float.MaxValue), high = new(float.MinValue); bool turned = parent.Rotation != Quaternion.Identity || parent.LocalScale != Vector3.One; Matrix4x4.Invert(parent.Matrix, out var inward);
+        for (int i = 0; i < 8; ++i) { var p = Vector3.Transform(from + new Vector3((i & 1) * Skylight.W, (i >> 1 & 1) * Skylight.H, (i >> 2) * Skylight.W), inward); low = Vector3.Min(low, p); high = Vector3.Max(high, p); }
+        (int, int, int) Key(Vector3 p) { p = (p - Origin) / (Cell * N); return ((int)MathF.Floor(p.X), (int)MathF.Floor(p.Y), (int)MathF.Floor(p.Z)); }
+        var (x0, y0, z0) = Key(low); var (x1, y1, z1) = Key(high); var near = new Dictionary<(int, int, int), short[]>();
+        foreach (var (key, c) in chunks) if (c.at != null && key.x >= x0 && key.x <= x1 && key.y >= y0 && key.y <= y1 && key.z >= z0 && key.z <= z1) near[key] = c.at;
+        if (near.Count == 0) return null;
+        float band = Band, cell = Cell; var origin = Origin;
+        return map => Parallel.For(0, Skylight.W, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, mz =>
+        {
+            Span<float> made = stackalloc float[1]; bool any = false; int step = turned ? 0 : (int)MathF.Round(1 / cell); Span<float> run = stackalloc float[turned ? 1 : Skylight.H * Math.Max(1, step)];
+            for (int mx = 0; mx < Skylight.W; ++mx)
+            {
+                // Most ground stands upright, so a whole column can be asked at once
+                (int, int, int) held = (int.MinValue, 0, 0); short[]? at = null; bool roof = false; int bx = 0, by = 0, bz = 0;
+                if (step > 0) { var p = (Vector3.Transform(from + new Vector3(mx + .5f, .5f, mz + .5f), inward) - origin) / cell; bx = (int)MathF.Round(p.X); by = (int)MathF.Round(p.Y); bz = (int)MathF.Round(p.Z); Column(bx, by, bz, run); }
+                for (int my = Skylight.H - 1; my >= 0; --my)
+                {
+                    float was; int x, y, z;
+                    if (step > 0) { x = bx; y = by + my * step; z = bz; was = run[my * step]; }
+                    else { var p = (Vector3.Transform(from + new Vector3(mx + .5f, my + .5f, mz + .5f), inward) - origin) / cell; x = (int)MathF.Round(p.X); y = (int)MathF.Round(p.Y); z = (int)MathF.Round(p.Z); Column(x, y, z, made); was = made[0]; }
+                    var key = (Down(x), Down(y), Down(z)); if (key != held) { held = key; near.TryGetValue(key, out at); }
+                    float now = at != null && at[Index(x & 31, y & 31, z & 31)] is not Same and var s ? s * band / Full : was; int i = (mz * Skylight.H + my) * Skylight.W + mx;
+                    float free = Maths.Clamp01(.5f + now); if (free < map.Free[i]) map.Free[i] = free;
+                    if (was < 0 || roof) { map.Inner[i] = true; if (free > .05f && was < -.6f) any = true; } else if (now < -.5f && !turned) { roof = true; any = true; }
+                }
+            }
+            if (any) map.Any = true;
+        });
+    }
+
+    internal void Clear() { batch?.work.Wait(); batch = null; if (hides) Skylight.Remove(hide!); hides = false; foreach (var c in chunks.Values) c.node?.Destroy(); chunks.Clear(); dirty.Clear(); also.Clear(); }
 
     sealed class Piece { public (int x, int y, int z) key; public required short[] at; public byte[]? kind; }
     static readonly ConcurrentBag<short[]> spare = [];

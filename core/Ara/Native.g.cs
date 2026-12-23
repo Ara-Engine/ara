@@ -734,6 +734,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_weather(AraWeather* value);
     [DllImport(Library)] public static extern void ara_globals(Vector4* values, int count);
     [DllImport(Library)] public static extern void ara_dry(Vector4* boxes, int count);
+    [DllImport(Library)] public static extern void ara_open_sky(byte* cells, int x, int y, int z);
     [DllImport(Library)] public static extern void ara_shallows(Vector4* water);
     [DllImport(Library)] public static extern int ara_ocean_height(int count, Vector3* at, Vector3* surface);
     [DllImport(Library)] public static extern void ara_picture(AraPicture* value);

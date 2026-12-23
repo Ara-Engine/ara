@@ -56,7 +56,7 @@ public sealed partial class Terrain : Component
         Material ??= new() { Surface = "Terrain", Roughness = 1 };
         if (Data != null && heights.Length == 0 && Assets.Exists(Data)) Load(Assets.Full(Data));
         All();
-        Rebuild(); earth?.Step(true);
+        Rebuild(); Hollow(); earth?.Step(true);
     }
     public override void Tick() => earth?.Step();
     protected override void Apply() { foreach (var t in tiles.Values) t.view.Material = Material; earth?.Dress(); if (painted != null) Material?.Bind(0, painted); }
@@ -67,14 +67,14 @@ public sealed partial class Terrain : Component
         if (App.Editing && !World.Playing && (dirty.Count > 0 || paintDirty)) replant = App.Clock + .4;
         if (replant > 0 && App.Clock > replant) { replant = 0; foreach (var s in World.All<Scatter>().ToArray()) if (s.running) s.Regrow(); }
         foreach (var c in cuts) { var at = c.Owner.Node.Matrix; if (at == c.Last && at != c.Place) { c.Place = at; c.Owner.Touched(); } c.Last = at; }
-        Rebuild(); if (!World.Playing) earth?.Step();
+        Rebuild(); if (earth != null) { if (!World.Playing) earth.Step(); Skylight.Frame(); }
     }
     public override void Stop() { earth?.Clear(); if (Main == this) Main = World.All<Terrain>().FirstOrDefault(t => t != this); foreach (var t in tiles.Values) t.view.Node.Destroy(); tiles.Clear(); }
 
     // ---- ask
     /// <summary>World height of the ground at a point on the map.</summary>
     public float Height(float x, float z) => gaps != null && Dug(x, z) ? Top(x, z) : Untouched(x, z);
-    float Untouched(float x, float z)
+    internal float Untouched(float x, float z)
     {
         var h = Heights; var p = Position;
         float u = Math.Clamp((x - p.X) / Cell + Cells * .5f, 0, Cells - .001f), v = Math.Clamp((z - p.Z) / Cell + Cells * .5f, 0, Cells - .001f);

@@ -8,19 +8,19 @@ float3 Tinted(AraScan r, uint slot, float3 wanted) { return any(wanted) ? r.colo
 // Lumps of ore in the rock with broken faces, big and close together in the middle of a vein, small and rare at its edge
 AraScan Ore(AraScan r, float3 p, float share, float4 look, float3 up, inout AraSurface s)
 {
-	float close = Detail(0.05), body = 0; float3 tilt = 0; float lit = 1;
+	float close = Detail(0.3), body = 0; float3 tilt = 0; float lit = 1; share = smoothstep(0.2, 0.85, share + (Fbm(p * 1.3, 3) - 0.5) * 0.9);
 	p += (Fbm(p * 2.1, 2) - 0.5) * 0.35;
 	for (int i = 0; i < 2; ++i)
 	{
 		float grid = i == 0 ? 0.34 : 0.15; float3 q = p / grid + i * 7.3, cell = floor(q); float4 own = float4(Hash2(cell.xy + cell.z * 17.3), Hash2(cell.zy * 1.7 + cell.x * 9.1));
-		float size = lerp(0.2, 0.44, own.w) * smoothstep(own.x * 0.75 - 0.12, own.x * 0.75 + 0.3, share); if (size < 0.05) continue;
+		float seen = Detail(grid), size = lerp(0.2, 0.44, own.w) * smoothstep(own.x * 0.8 - 0.1, own.x * 0.8 + 0.35, share); if (size < 0.05) continue;
 		float3 far = (q - cell - lerp(size, 1 - size, own.xyz)) / size, side = normalize(own.zxy - 0.5 + 0.001), across = normalize(cross(side, float3(0.31, 0.83, 0.47)));
 		// Cut by planes in the lump's own directions
 		float3 w = float3(dot(far, side), dot(far, across), dot(far, cross(side, across))), m = abs(w); float d = max(max(m.x, m.y), max(m.z, (m.x + m.y + m.z) * 0.62));
-		float on = smoothstep(1, 0.88, d); [flatten] if (on > body) { body = on; float3 n = m.x >= d ? side * sign(w.x) : m.y >= d ? across * sign(w.y) : m.z >= d ? cross(side, across) * sign(w.z) : normalize(far); tilt = n - up * dot(n, up); lit = lerp(0.55, 1.25, own.y) * lerp(1, 0.6, smoothstep(0.6, 1, d)); }
+		float on = smoothstep(1, 0.88, d) * seen; [flatten] if (on > body) { body = on; float3 n = m.x >= d ? side * sign(w.x) : m.y >= d ? across * sign(w.y) : m.z >= d ? cross(side, across) * sign(w.z) : normalize(far); tilt = n - up * dot(n, up); lit = lerp(0.55, 1.25, own.y) * lerp(1, 0.6, smoothstep(0.6, 1, d)); }
 	}
 	// Threads between them, and from far away only how much there is
-	float thread = smoothstep(0.045, 0.015, abs(Noise(p * 3.7) - 0.5)) * smoothstep(0.35, 0.7, share); body = lerp(share * 0.55, max(body, thread * 0.8), close);
+	float thread = smoothstep(0.045, 0.015, abs(Noise(p * 3.7) - 0.5)) * smoothstep(0.35, 0.7, share) * Detail(0.05); body = max(max(body, thread * 0.7), share * 0.3 * (1 - close));
 	r.color = lerp(r.color, look.rgb * lit, body); r.roughness = lerp(r.roughness, look.w < 0 ? 0.38 : 0.45, body); r.tilt = lerp(r.tilt, tilt * 0.8 + r.tilt * 0.4, body * close);
 	s.metalness = max(s.metalness, body * saturate(-look.w)); s.emissive += look.rgb * max(0, look.w) * body * lit * lit;
 	return r;

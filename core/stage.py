@@ -517,14 +517,40 @@ def traced_first(where, light, uv):
     return patch
 
 
+def open_sky(text):
+    """Caves see little of the sky, see araOpen.hlsli."""
+    text = replace(text, "inline half3 GetAmbient(in float3 N)\n", '#include "araOpen.hlsli"\ninline half3 GetAmbient(in float3 N)\n', "lightingHF")
+    text = replace(text, "#endif // NO_FLAT_AMBIENT\n\n	return ambient;\n", "#endif // NO_FLAT_AMBIENT\n\n	return ambient * ara_open;\n", "lightingHF")
+    a, b = text.index("inline half3 EnvironmentReflection_Global("), text.index("half4 EnvironmentReflection_Local(")
+    return text[:a]+replace(text[a:b], "MIP).rgb", "MIP).rgb * ara_open", "lightingHF", text[a:b].count("MIP).rgb"))+text[b:]
+
+
+def open_place(where, line, place="surface.P, surface.N"):
+    return lambda text: replace(text, line, f"	ara_open = AraOpen({place});\n"+line, where)
+
+
+def open_probes(text):
+    """Probes in the rock over a cave would hand the light of the sky down from one to the next."""
+    text = replace(text, "			radiance += envColor;\n", "			radiance += envColor * smoothstep(0, 0.05, AraOpen(ray.Origin, 0));\n", "ddgi")
+    return replace(text, "				ddgi *= energy_conservation;\n", "				ddgi *= energy_conservation; { const half open = AraOpen(surface.P, surface.facenormal); ddgi *= surface.IsBackface() ? open : lerp(0.4, 1, open); }\n", "ddgi")
+
+
+def open_fog(text):
+    text = replace(text, '#include "araDeck.hlsli"\n', '#include "araDeck.hlsli"\n#include "araOpen.hlsli"\n', "fogHF")
+    return replace(text, "	return half4(fogColor, GetFogAmount(distance, O, V));\n", """	half amount = GetFogAmount(distance, O, V);
+	[branch] if (amount > 0.002) { const half open = AraOpenWay(O, V, distance); amount *= open; fogColor *= lerp(0.3, 1, open); }
+	return half4(fogColor, amount);
+""", "fogHF")
+
+
 patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_first("objectHF", "	TiledLighting(surface, lighting, flat_tile_index, camera);\n", "ScreenCoord")(object_shader(t)),
            "visibility_shadeCS.hlsl": traced_first("visibility_shadeCS", "	TiledLighting(surface, lighting, entity_flat_tile_index, camera);\n", "surface.screenUV"), "surfaceHF.hlsli": ray_surface, "skyHF.hlsli": sky,
-           "rtdiffuseCS.hlsl": emission_once, "ddgi_raytraceCS.hlsl": probes, "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
+           "rtdiffuseCS.hlsl": emission_once, "ddgi_raytraceCS.hlsl": lambda t: open_probes(probes(t)), "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
            "emittedparticle_emitCS.hlsl": emit, "emittedparticle_simulateCS.hlsl": simulate, "emittedparticleHF.hlsli": haze_input, "emittedparticleVS_shadow.hlsl": ball_shadow, "emittedparticlePS_shadow.hlsl": ball_depth,
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
            "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: film(dithering(t)), "volumetricCloud_reprojectCS.hlsl": clouds,
-           "fogHF.hlsli": fog, "lightingHF.hlsli": lambda t: lamp_size(mirrored_once(far_lights(glow_in_gas(sky_light(sun_shadow(t)))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": figure_shade, "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: sky_detail(emission_once(t))}
+           "fogHF.hlsli": lambda t: open_fog(fog(t)), "lightingHF.hlsli": lambda t: open_sky(lamp_size(mirrored_once(far_lights(glow_in_gas(sky_light(sun_shadow(t))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: replace(figure_shade(t), "surface.dominant_lightdir, surface.dominant_lightcolor);\n", "surface.dominant_lightdir, surface.dominant_lightcolor) * lerp(0.6, 1, ara_open);\n", "shadingHF"), "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: sky_detail(emission_once(t))}
 for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "rtdiffuseCS", "raytraceCS", "raytraceCS_rtapi",
              "renderlightmapPS", "renderlightmapPS_rtapi"):
     patches[name+".hlsl"] = (lambda first: lambda text: every_surface(first(text) if first else text))(patches.get(name+".hlsl"))
@@ -624,6 +650,14 @@ def upscaler_input(text):
 
 patches["ffx-fsr2/ffx_fsr2_callbacks_hlsl.h"] = upscaler_input
 patches["temporalaaCS.hlsl"] = lambda text: (here/"shaders/araTemporalCS.hlsl").read_text()
+
+
+patches["aerialPerspectiveCS.hlsl"] = lambda text: replace(text, "		luminance *= 1.0 - fogAmount;\n", "		fogAmount = 1 - (1 - fogAmount) * AraOpenWay(rayOrigin, rayDirection, distance);\n		luminance *= 1.0 - fogAmount;\n", "aerialPerspectiveCS")
+for name, line in {"objectHF.hlsli": "	half3 ambient = GetAmbient(surface.N);\n", "visibility_shadeCS.hlsl": "	if (!surface.IsGIApplied())\n	{\n		half3 ambient = GetAmbient(surface.N);\n",
+                   "hairparticlePS.hlsl": "	lighting.create(0, 0, GetAmbient(surface.N), 0);\n", "impostorPS.hlsl": "	lighting.create(0, 0, GetAmbient(surface.N), 0);\n",
+                   "rtreflectionCS.hlsl": "				float3 ambient = GetAmbient(surface.N);\n"}.items():
+    patches[name] = (lambda first, at: lambda text: at(first(text) if first else text))(patches.get(name), open_place(name, line))
+patches["emittedparticlePS_soft.hlsl"] = (lambda first: lambda text: open_place("emittedparticlePS_soft", "		lighting.create(0, 0, GetAmbient(N), 0);\n", "pos3D, 0")(first(text)))(patches["emittedparticlePS_soft.hlsl"])
 
 
 def functions(text):

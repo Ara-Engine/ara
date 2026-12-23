@@ -9,6 +9,16 @@ public sealed partial class Terrain
     /// <summary>What else runs through the ground in veins, for digging: coal, copper, crystal. The first three are seen on the walls.</summary>
     public List<Earth> Ores { get; set; } = [];
 
+    /// <summary>Halls and tunnels that follow from a seed. Give them to the land before you dig in it.</summary>
+    [Section("Digging")] public Caves? Caves { get; set { field = value; if (started) Hollow(); } }
+    // Caves are how the land was made, so they do not count as changes
+    void Hollow()
+    {
+        if (Caves == null) return; using var clock = new App.Timed("Caves"); var soils = Soils; float half = Size / 2;
+        foreach (var (form, fill) in Caves.Plan(this)) soils.Change(fill ? Voxels.Do.Fill : Voxels.Do.Dig, form.Moved(-Position), fill ? 2 : 0);
+        foreach (var c in soils.chunks.Values) c.changed = false; soils.Step(true);
+    }
+
     // The grid of points that were dug or filled, and the points of the heights around which the land is drawn by it instead of by a tile.
     Digs? earth; bool[]? gaps; readonly HashSet<(int, int)> holed = [];
     Digs Soils
@@ -69,7 +79,7 @@ public sealed partial class Terrain
     float Top(float x, float z)
     {
         var e = earth!; var p = Position; float start = Untouched(x, z) - p.Y, cell = e.Cell; int cx = (int)MathF.Floor((x - p.X + Size / 2) / (cell * Voxels.N)), cz = (int)MathF.Floor((z - p.Z + Size / 2) / (cell * Voxels.N));
-        float y = start + cell; int high = (int)MathF.Floor(y / (cell * Voxels.N)); while (e.chunks.TryGetValue((cx, high + 1, cz), out var c) && c.at != null) { ++high; y = (high + 1) * cell * Voxels.N; }
+        float y = start + cell; int high = (int)MathF.Floor(y / (cell * Voxels.N)); while (e.chunks.TryGetValue((cx, high, cz), out var c) && c.at != null) y = ++high * cell * Voxels.N;
         float before = e.At(new Vector3(x - p.X, y, z - p.Z));
         for (int i = 0; i < 2000; ++i)
         {

@@ -46,7 +46,7 @@ float4 AraVolume(VertextoPixel input, ShaderMaterial material, float3 P, min16ui
 		Lighting lighting;
 		lighting.create(0, 0, 0, 0);
 		TiledLighting(surface, lighting, GetFlatTileIndex(pixel, camera), camera);
-		half3 sky = 0;
+		half3 sky = 0; ara_open = AraOpen(P, 0);
 		[branch] if (GetScene().ddgi.probe_buffer >= 0)
 			sky = lighting.indirect.diffuse * dot(a.rgb + b.rgb, 1.0 / 6);
 		else
