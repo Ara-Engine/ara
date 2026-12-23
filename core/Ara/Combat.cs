@@ -15,7 +15,7 @@ static class Combat
     public readonly record struct Harm(Health? Who, Damage Blow);
     public readonly record struct Blow(Health? Who, Damage Damage, float Life);
     public readonly record struct Shot(Gun? Gun, Vector3 From, Vector3 Way, uint Chance);
-    public readonly record struct Boom(Vector3 At, float Radius, float Damage, float Force, Node? By);
+    public readonly record struct Boom(Vector3 At, float Radius, float Damage, float Force, Node? By, float Crater);
     public readonly record struct Crack(Breakable? What, Vector3 At, Vector3 Push, float Reach);
     internal static void Listen()
     {
@@ -23,7 +23,7 @@ static class Combat
         Net.Own<Harm>((m, _) => { Net.Echo = false; if (m.Who is { Mine: true } h) h.Take(m.Blow); });
         Net.Own<Blow>((m, _) => { if (m.Who is { Mine: false, Dead: false } h) { h.Life = m.Life; h.Suffer(m.Damage); } });
         Net.Own<Shot>((m, _) => { if (m.Gun is { Mine: false } g) g.Fire(m.From, m.Way, m.Chance); });
-        Net.Own<Boom>((m, _) => Explosive.Blast(m.At, m.Radius, m.Damage, m.Force, m.By));
+        Net.Own<Boom>((m, _) => Explosive.Blast(m.At, m.Radius, m.Damage, m.Force, m.By, m.Crater));
         Net.Own<Crack>((m, _) => { if (m.What is not { } b) return; if (b.Mine) { Net.Echo = false; b.Break(m.At, m.Push, m.Reach); } else b.Shatter(m.At, m.Push, m.Reach); });
     }
 }
@@ -117,6 +117,8 @@ public sealed class Explosive : Component
     public float Damage { get; set; } = 140;
     /// <summary>Speed of what it throws, in m/s. It breaks what is weaker.</summary>
     public float Force { get; set; } = 16;
+    /// <summary>Metres of ground around it that it blows away, of a Terrain, Blocks or a Volume. 0 leaves the ground as it is.</summary>
+    public float Crater { get; set; }
     /// <summary>Seconds after it starts. 0 waits.</summary>
     public float Fuse { get; set; }
     /// <summary>Goes off when it hits something faster than this, 0 never.</summary>
@@ -132,12 +134,12 @@ public sealed class Explosive : Component
         if (gone || !Alive) return;
         if (Net.Echo || !Mine) { gone = true; Exploded?.Invoke(); Node.Destroy(); return; } // the blast itself comes from whoever decides
         gone = true; var at = Get<Body>() is { } b ? b.Center : Position; Exploded?.Invoke();
-        Node.Destroy(); Blast(at, Radius, Damage, Force, from ?? From);
+        Node.Destroy(); Blast(at, Radius, Damage, Force, from ?? From, Crater);
     }
-    /// <summary>An explosion at a place, with everything that comes with it: fire, sound, harm, broken walls and flying things.</summary>
-    public static void Blast(Vector3 at, float radius = 5, float damage = 140, float force = 16, Node? from = null)
+    /// <summary>An explosion at a place, with everything that comes with it: fire, sound, harm, broken walls and flying things. crater is how many metres of ground go too.</summary>
+    public static void Blast(Vector3 at, float radius = 5, float damage = 140, float force = 16, Node? from = null, float crater = 0)
     {
-        bool echo = Net.Echo; if (!echo) Net.Others(new Combat.Boom(at, radius, damage, force, from));
+        bool echo = Net.Echo; if (!echo) Net.Others(new Combat.Boom(at, radius, damage, force, from, crater));
         // Who is hurt is decided while the walls still stand
         foreach (var h in Health.all.ToArray())
         {
@@ -152,6 +154,9 @@ public sealed class Explosive : Component
             if (h.Get<Explosive>() != null) World.After(.08f + far * .02f + Rng.Game.Range(0, .08f), () => { bool was = Net.Echo; Net.Echo = echo; h.Take(blow); Net.Echo = was; }, h.Node); else h.Take(blow);
         }
         Fx.Explosion(at, radius); Physics.Blast(at, radius, force); Senses.Noise(at, radius * 14, from);
+        if (crater <= 0) return; var ground = Physics.Overlap(Shape.Ball(crater), at, null, Layers.Only(Layers.World)).Select(h => h.Node).FirstOrDefault(n => n?.Above<Terrain>() != null || n?.Above<Blocks>() != null || n?.Above<Volume>() != null);
+        if (ground != null) for (int i = 0; i < 3; ++i) Fx.Crumbs(at, Vector3.UnitY + Rng.Game.Direction * .8f, Fx.DustOf(ground, at - Vector3.UnitY * crater * .5f), crater * .8f, Stuff.Stone);
+        if (!echo) World.Dig(Form.Ball(at, crater).Rough(crater * .22f, crater * .7f, (int)(Time.Tick & 1023))); // the others hear about the ground by itself
     }
 }
 

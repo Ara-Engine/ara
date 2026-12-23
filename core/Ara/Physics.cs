@@ -25,6 +25,14 @@ public sealed class Shape
     public static Shape Exact(Vector3[] points, uint[] index) => new() { kind = 5, points = points, index = index };
     /// <summary>Square grid of heights, row by row towards +Z, centred on the body.</summary>
     internal static Shape Heights(Vector3[] heights, int side, float cell) => new() { kind = 6, points = heights, grid = (side, side), cell = new(cell, 1, cell) };
+    /// <summary>Do the slow part now, on any thread, so that a body gets this shape at once.</summary>
+    internal unsafe Shape Baked()
+    {
+        using var list = new Physics.ShapeList([this], Vector3.One); ulong id = Native.ara_shape_bake(list.Data);
+        return id == 0 ? this : new() { kind = 7, baked = new(id), offset = offset, rotation = rotation, surface = surface };
+    }
+    internal sealed class Bake(ulong id) { internal readonly ulong Id = id; ~Bake() => Native.ara_shape_free(Id); }
+    internal Bake? baked;
     internal Shape Scaled(float s) => new() { kind = kind, size = size * s, mesh = mesh, points = points, index = index, surface = surface, cell = cell * s, grid = grid };
     /// <summary>Make a shape that comes from a mesh or points larger or smaller.</summary>
     internal Shape Sized(Vector3 scale) { cell = scale; return this; }
@@ -274,7 +282,7 @@ public static unsafe class Physics
                 float round = MathF.Max(MathF.Abs(scale.X), MathF.Abs(scale.Z));
                 Data[i] = new()
                 {
-                    kind = s.kind, rotation = s.rotation, offset = s.offset * scale, mesh = s.mesh?.Id ?? 0, material = s.surface,
+                    kind = s.kind, rotation = s.rotation, offset = s.offset * scale, mesh = s.baked?.Id ?? s.mesh?.Id ?? 0, material = s.surface,
                     size = s.kind switch { 0 => Vector3.Abs(s.size * scale), 1 => new(s.size.X * MathF.Max(round, MathF.Abs(scale.Y)), 0, 0), _ => new(s.size.X * round, s.size.Y * MathF.Abs(scale.Y), 0) },
                     points = (Vector3*)Pin(s.points), count = s.points?.Length ?? 0, index = (uint*)Pin(s.index), index_count = s.index?.Length ?? 0,
                     scale = s.kind == 6 ? s.cell : s.cell * scale

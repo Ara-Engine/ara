@@ -819,6 +819,8 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_weather(AraWeather* value);
     [DllImport(Library)] public static extern void ara_globals(Vector4* values, int count);
     [DllImport(Library)] public static extern void ara_dry(Vector4* boxes, int count);
+    [DllImport(Library)] public static extern void ara_open_fill(byte* cells);
+    [DllImport(Library)] public static extern void ara_open_sky(int on, int x, int y, int z);
     [DllImport(Library)] public static extern void ara_shallows(Vector4* water);
     [DllImport(Library)] public static extern int ara_ocean_height(int count, Vector3* at, Vector3* surface);
     [DllImport(Library)] public static extern void ara_picture(AraPicture* value);
@@ -879,6 +881,8 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_physics_world(Vector3 gravity, int substeps);
     [DllImport(Library)] public static extern void ara_physics_step(float dt);
     [DllImport(Library)] public static extern void ara_physics_reset();
+    [DllImport(Library)] public static extern ulong ara_shape_bake(AraShape* shape);
+    [DllImport(Library)] public static extern void ara_shape_free(ulong shape);
     [DllImport(Library)] public static extern uint ara_body_create(AraBody* body, AraShape* shapes, int count);
     [DllImport(Library)] public static extern void ara_body_remove(uint body);
     [DllImport(Library)] public static extern int ara_bodies_moved(AraBodyState** @out);

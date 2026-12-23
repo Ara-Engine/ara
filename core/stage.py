@@ -98,6 +98,8 @@ def ray_surface(text):
 #ifdef SURFACE_LOAD_QUAD_DERIVATIVES
 		// I need to copy"""
     text = replace(text, "\t\t\tN = normalize(mul(bumpColor, TBN));\n", "\t\t\tN = normalize(N + mul(half3(bumpColor.rg, 0), TBN));\n", "surfaceHF")
+    # A bump that leans away from the eye is not seen flat along. It would shine like water.
+    text = replace(text, "		NdotV = saturate(dot(N, V) + 1e-5);\n", "		NdotV = saturate(abs(dot(N, V)) + 1e-5);\n", "surfaceHF")
     return replace(text, "#ifdef SURFACE_LOAD_QUAD_DERIVATIVES\n\t\t// I need to copy", hook, "surfaceHF")
 
 
@@ -245,7 +247,15 @@ inline void ApplyLighting(""", "lightingHF")
 	float texel = 2 / (length(across.xyz) * light.shadowAtlasMulAdd.x * GetFrame().shadow_atlas_resolution.x);
 	return surface.P + surface.facenormal * min(0.3, texel * mad(light.GetRadius(), 8, 2.5) * sqrt(saturate(1 - NdotL * NdotL)));
 }
+// The same for lamps, as far as a texel of their map reaches there. It is a pyramid for each side of a lamp that shines all around, and one for a spot.
+inline float3 AraLampPoint(in ShaderEntity light, in Surface surface, float3 to, float deep)
+{
+	const float across = dot(surface.facenormal, normalize(to)), texel = 2 * deep / (light.shadowAtlasMulAdd.x * GetFrame().shadow_atlas_resolution.x);
+	return surface.facenormal * min(0.3, texel * mad(light.GetRadius(), 8, 3) * sqrt(saturate(1 - across * across)));
+}
 inline void light_directional(""", "lightingHF")
+    text = replace(text, "light_color *= shadow_cube(light, LunnormalizedShadow, surface.pixel);", "light_color *= shadow_cube(light, LunnormalizedShadow - AraLampPoint(light, surface, LunnormalizedShadow, max3(abs(LunnormalizedShadow))), surface.pixel);", "lightingHF")
+    i = text.index("inline void light_spot("); text = text[:i]+replace(text[i:], "			float4 shadow_pos = mul(load_entitymatrix(light.GetMatrixIndex() + 0), float4(surface.P, 1));\n", "			const float4x4 ara_map = load_entitymatrix(light.GetMatrixIndex() + 0); const float3 ara_to = light.position - surface.P;\n			float4 shadow_pos = mul(ara_map, float4(surface.P + AraLampPoint(light, surface, ara_to, abs(dot(ara_to, light.GetDirection())) / length(ara_map[0].xyz)), 1));\n", "lightingHF", 2)
     text = replace(text, "load_entitymatrix(light.GetMatrixIndex() + cascade), float4(surface.P, 1)", "load_entitymatrix(light.GetMatrixIndex() + cascade), float4(AraShadowPoint(light, surface, cascade, surface_to_light.NdotL), 1)", "lightingHF")
     # The bright clouds around a hidden sun are already in every reflection. Its own sharp highlight would show it twice.
     text = replace(text, "surface.P, L, texture_transmittancelut);\n	}\n\n	lighting.direct.diffuse = mad(light_color, BRDF_GetDiffuse(surface, surface_to_light), lighting.direct.diffuse);\n	lighting.direct.specular = mad(light_color, ",
@@ -300,6 +310,7 @@ def sun_haze(text):
 		}
 		accumulation += shadow;
 """, "volumetricLight_Directional")
+    text = replace(text, "		// Evaluate sample height for height fog", "		shadow *= saturate(AraOpen(P, 0) * 40); // not in caves, see open_sky\n\n		// Evaluate sample height for height fog", "volumetricLight_Directional")
     return replace(text, "* atmosphere_transmittance, 1)));", "* atmosphere_transmittance * (1 - 0.85 * AraOvercast()) * tint, 1)));", "volumetricLight_Directional")
 
 
@@ -386,17 +397,34 @@ def volume_light(text):
     text = replace(text, "\t\tNdotL_sss = saturate(NdotL_sss);\n\t}", "\t\tNdotL_sss = saturate(NdotL_sss);\n#ifdef EMITTEDPARTICLE_LIGHTING\n\t\tif (ara_volume)\n\t\t{\n\t\t\tNdotL = 1;\n\t\t\tNdotL_sss = AraVolumeLight(L);\n\t\t\tF = 0;\n\t\t}\n#endif\n\t}", "brdf")
     # The highlight of a lamp with a size is as large as the lamp, and only as bright as its light spread over that size.
     text = replace(text, "	half3 F;		// fresnel term computed from VdotH\n", "	half3 F;		// fresnel term computed from VdotH\n	half spread;	// how much the size of the lamp widens a highlight\n", "brdf")
-    text = replace(text, "		F = F_Schlick(surface.f0, VdotH);\n", "		F = F_Schlick(surface.f0, VdotH);\n		spread = 0;\n", "brdf")
+    text = replace(text, "		F = F_Schlick(surface.f0, VdotH);\n", "		F = lerp(F_Schlick(surface.f0, VdotH), surface.f0, 0.8 * sqr(surface.roughness)); // seen flat along, a rough wall hides its own shine\n		spread = 0;\n", "brdf")
     text = replace(text, "half3 BRDF_GetSpecular(", "inline half AraSpread(half a, half spread) { return sqr(a / saturate(a + spread)); }\nhalf3 BRDF_GetSpecular(", "brdf")
     text = replace(text, "	half Vis = V_SmithGGXCorrelated_Anisotropic(", "	D *= AraSpread(sqrt(surface.aniso.at * surface.aniso.ab), surface_to_light.spread);\n	half Vis = V_SmithGGXCorrelated_Anisotropic(", "brdf")
-    text = replace(text, "	half Vis = V_SmithGGXCorrelated(roughnessBRDF,", "	D *= AraSpread(roughnessBRDF, surface_to_light.spread);\n	half Vis = V_SmithGGXCorrelated(roughnessBRDF,", "brdf")
+    # Where bumps lean away from the eye the formula has no answer, and a rough wall seen flat along got plain bright patches.
+    text = replace(text, "	half Vis = V_SmithGGXCorrelated(roughnessBRDF, surface.NdotV, surface_to_light.NdotL);", "	D *= AraSpread(roughnessBRDF, surface_to_light.spread);\n	half Vis = V_SmithGGXCorrelated(roughnessBRDF, max(surface.NdotV, surface.roughness * 0.2), max(surface_to_light.NdotL, surface.roughness * 0.2));", "brdf")
+    text = replace(text, "	inline void create(in Surface surface, in highp float3 Lnormalized)\n", """	inline void wrap(in Surface surface, half size)
+	{
+#if !defined(EMITTEDPARTICLE_LIGHTING) && !defined(CARTOON)
+		const half n = dot(L, surface.N);
+		size = min(size, 1);
+		if (size > 0.02 && abs(n) < size)
+		{
+			NdotL = sqr(n + size) / (4 * size);
+			NdotL_sss = max(NdotL_sss, saturate((NdotL + surface.sss.rgb) * surface.sss_inv.rgb));
+		}
+#endif
+	}
+
+	inline void create(in Surface surface, in highp float3 Lnormalized)
+""", "brdf")
     return replace(text, "	Vis = V_Kelemen(", "	D *= AraSpread(clearcoat_roughnessBRDF, surface_to_light.spread);\n	Vis = V_Kelemen(", "brdf")
 
 
 def lamp_size(text):
     text = replace(text, "		// Energy conservation for radius:\n		light_color /= max(1, sphere_volume(light.GetRadius()));\n", "", "lightingHF", 2)
     text = replace(text, "		surface_to_light.create(surface, L); // recompute all surface-light vectors\n", "		surface_to_light.create(surface, L); // recompute all surface-light vectors\n		surface_to_light.spread = light.GetRadius() * rsqrt(dot(Lunnormalized, Lunnormalized)) / 3;\n", "lightingHF", 2)
-    return text
+    # A surface that turns away from the middle of a lamp still sees a part of a large one.
+    return replace(text, "	surface_to_light.create(surface, L);\n		\n", "	surface_to_light.create(surface, L);\n	surface_to_light.wrap(surface, light.GetRadius() * dist_rcp);\n		\n", "lightingHF", 2)
 
 
 def glow_in_gas(text):
@@ -458,8 +486,10 @@ def contact_shadows(text):
 def contact_reach(text):
     """Contact shadows end where a pixel covers more than they could show. Beyond, a surface only shadows itself in dots, and so does
     one seen at a flat angle unless the depth it covers from one pixel to the next is allowed for."""
-    text = replace(text, "					[loop]\n					for (uint i = 0; i < samplecount; ++i)\n					{\n						float4 proj", "					const float ara_near = saturate(2 - ray.Origin.z / 150);\n					const float ara_facing = max(0.05, dot(N, normalize(camera.position - P)));\n					const float ara_step = 3 * ray.Origin.z / (camera.projection[1][1] * postprocess.resolution.y) * sqrt(1 - min(1, ara_facing * ara_facing)) / ara_facing;\n					[loop]\n					for (uint i = 0; i < samplecount && ara_near > 0; ++i)\n					{\n						float4 proj", "screenspaceshadow")
+    text = replace(text, "					[loop]\n					for (uint i = 0; i < samplecount; ++i)\n					{\n						float4 proj", "					const float ara_near = saturate(2 - ray.Origin.z / 150);\n					const float ara_facing = max(0.05, dot(N, normalize(camera.position - P)));\n					const float ara_step = 3 * ray.Origin.z / (camera.projection[1][1] * postprocess.resolution.y) * sqrt(1 - min(1, ara_facing * ara_facing)) / ara_facing;\n					[loop]\n					for (uint i = 0; i < samplecount && ara_near > 0 && (i + offset) * stepsize < ray.TMax - max(0.3, light.GetRadius()); ++i)\n					{\n						float4 proj", "screenspaceshadow") # not as far as the lamp itself, or the body of a lantern would shade the wall behind it
     text = replace(text, "ray_depth_delta > 0.02 &&", "ray_depth_delta > max(max(0.02, ara_step), ray_depth_real * 0.0015) &&", "screenspaceshadow")
+    # What faces away from a light counted as in full shadow. How much a bump, a leaf or something beside a large lamp gets is not decided here, and it had hard black patches.
+    text = replace(text, "					shadow_mask[mask_bucket] |= mask << mask_shift;\n				}\n", "					shadow_mask[mask_bucket] |= mask << mask_shift;\n				}\n				else\n				{\n					shadow_mask[shadow_index / 4] |= 255u << ((shadow_index % 4) * 8);\n				}\n", "screenspaceshadow")
     return replace(text, "float shadow = 1 - occlusion;", "float shadow = 1 - occlusion * ara_near;", "screenspaceshadow")
 
 
@@ -555,14 +585,52 @@ float AraHalf(float coc) { return smoothstep(0.9, 2.2, coc); }
 """+text[b:]
 
 
+def open_sky(text):
+    """Caves see little of the sky, see araOpen.hlsli."""
+    text = replace(text, "inline half3 GetAmbient(in float3 N)\n", '#include "araOpen.hlsli"\ninline half3 GetAmbient(in float3 N)\n', "lightingHF")
+    # Nor does the sun get in where nothing of the sky can be seen. Its shadow map does not reach the mountain far away that a low sun would have to shine through.
+    text = replace(text, "	half3 L = light.GetDirection();\n	SurfaceToLight surface_to_light;\n	surface_to_light.create(surface, L);\n\n	if (!any(surface_to_light.NdotL_sss))\n		return; // facing away from light\n",
+        "	const half ara_sun = saturate(ara_open * 40);\n	if (ara_sun <= 0)\n		return;\n	half3 L = light.GetDirection();\n	SurfaceToLight surface_to_light;\n	surface_to_light.create(surface, L);\n\n	if (!any(surface_to_light.NdotL_sss))\n		return; // facing away from light\n", "lightingHF")
+    text = replace(text, "surface.P, L, texture_transmittancelut);\n	}\n\n	lighting.direct.diffuse = mad(light_color, ", "surface.P, L, texture_transmittancelut);\n	}\n	light_color *= ara_sun;\n\n	lighting.direct.diffuse = mad(light_color, ", "lightingHF")
+    text = replace(text, "#endif // NO_FLAT_AMBIENT\n\n	return ambient;\n", "#endif // NO_FLAT_AMBIENT\n\n	return ambient * ara_open;\n", "lightingHF")
+    a, b = text.index("inline half3 EnvironmentReflection_Global("), text.index("half4 EnvironmentReflection_Local(")
+    return text[:a]+replace(text[a:b], "MIP).rgb", "MIP).rgb * ara_open", "lightingHF", text[a:b].count("MIP).rgb"))+text[b:]
+
+
+def open_place(where, line, place="surface.P, surface.N"):
+    return lambda text: replace(text, line, f"	ara_open = AraOpen({place}, true);\n"+line, where)
+
+
+def open_probes(text):
+    """Probes in the rock over a cave would hand the light of the sky down from one to the next."""
+    text = replace(text, "			radiance += envColor;\n", "			radiance += envColor * smoothstep(0, 0.05, AraOpen(ray.Origin, 0));\n", "ddgi")
+    return replace(text, "				ddgi *= energy_conservation;\n", "				ddgi *= energy_conservation; { const half open = AraOpen(surface.P, surface.facenormal); ddgi *= surface.IsBackface() ? open : lerp(0.4, 1, open); }\n", "ddgi")
+
+
+def open_bounce(text):
+    text = replace(text, "surface.dominant_lightdir, surface.dominant_lightcolor);\n", "surface.dominant_lightdir, surface.dominant_lightcolor) * lerp(0.6, 1, ara_open);\n", "shadingHF")
+    # Where no sky is to be seen metal would have nothing to mirror. It shows the light that the walls throw back.
+    text = replace(text, "		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "		lighting.indirect.specular += irradiance * GetGIBoost() * (1 - ara_open) * surface.F;\n		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "shadingHF")
+    # In a wide land the probes stand far apart, some of them inside of hills, and whole walls would be black. Where the map tells how much of the sky a place sees it gets at least that.
+    return replace(text, "			lighting.indirect.diffuse = irradiance;\n", "			lighting.indirect.diffuse = ara_mapped ? max(irradiance, lighting.indirect.diffuse) : irradiance;\n", "shadingHF")
+
+
+def open_fog(text):
+    text = replace(text, '#include "araDeck.hlsli"\n', '#include "araDeck.hlsli"\n#include "araOpen.hlsli"\n', "fogHF")
+    return replace(text, "	return half4(fogColor, GetFogAmount(distance, O, V));\n", """	half amount = GetFogAmount(distance, O, V);
+	[branch] if (amount > 0.002) { const half open = AraOpenWay(O, V, distance); amount *= open; fogColor *= lerp(0.3, 1, open); }
+	return half4(fogColor, amount);
+""", "fogHF")
+
+
 patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_first("objectHF", "	TiledLighting(surface, lighting, flat_tile_index, camera);\n", "ScreenCoord")(object_shader(t)),
            "visibility_shadeCS.hlsl": traced_first("visibility_shadeCS", "	TiledLighting(surface, lighting, entity_flat_tile_index, camera);\n", "surface.screenUV"), "surfaceHF.hlsli": ray_surface, "skyHF.hlsli": sky,
-           "rtdiffuseCS.hlsl": emission_once, "ddgi_raytraceCS.hlsl": probes, "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
+           "rtdiffuseCS.hlsl": emission_once, "ddgi_raytraceCS.hlsl": lambda t: open_probes(probes(t)), "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
            "emittedparticle_emitCS.hlsl": emit, "emittedparticle_simulateCS.hlsl": simulate, "emittedparticleHF.hlsli": haze_input, "emittedparticleVS_shadow.hlsl": ball_shadow, "emittedparticlePS_shadow.hlsl": ball_depth,
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
            "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: film(dithering(t)), "volumetricCloud_reprojectCS.hlsl": clouds,
-           "fogHF.hlsli": fog, "lightingHF.hlsli": lambda t: lamp_size(mirrored_once(far_lights(glow_in_gas(sky_light(sun_shadow(t)))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": figure_shade, "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: sky_detail(emission_once(t))}
+           "fogHF.hlsli": lambda t: open_fog(fog(t)), "lightingHF.hlsli": lambda t: open_sky(lamp_size(mirrored_once(far_lights(glow_in_gas(sky_light(sun_shadow(t))))))), "ShaderInterop_Renderer.h": light_range, "shadingHF.hlsli": lambda t: open_bounce(figure_shade(t)), "globals.hlsli": mirrored, "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: sky_detail(emission_once(t))}
 for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "rtdiffuseCS", "raytraceCS", "raytraceCS_rtapi",
              "renderlightmapPS", "renderlightmapPS_rtapi"):
     patches[name+".hlsl"] = (lambda first: lambda text: every_surface(first(text) if first else text))(patches.get(name+".hlsl"))
@@ -662,6 +730,14 @@ def upscaler_input(text):
 
 patches["ffx-fsr2/ffx_fsr2_callbacks_hlsl.h"] = upscaler_input
 patches["temporalaaCS.hlsl"] = lambda text: (here/"shaders/araTemporalCS.hlsl").read_text()
+
+
+patches["aerialPerspectiveCS.hlsl"] = lambda text: replace(text, "		luminance *= 1.0 - fogAmount;\n", "		fogAmount = 1 - (1 - fogAmount) * AraOpenWay(rayOrigin, rayDirection, distance);\n		luminance *= 1.0 - fogAmount;\n", "aerialPerspectiveCS")
+for name, line in {"objectHF.hlsli": "	half3 ambient = GetAmbient(surface.N);\n", "visibility_shadeCS.hlsl": "	if (!surface.IsGIApplied())\n	{\n		half3 ambient = GetAmbient(surface.N);\n",
+                   "hairparticlePS.hlsl": "	lighting.create(0, 0, GetAmbient(surface.N), 0);\n", "impostorPS.hlsl": "	lighting.create(0, 0, GetAmbient(surface.N), 0);\n",
+                   "rtreflectionCS.hlsl": "				float3 ambient = GetAmbient(surface.N);\n"}.items():
+    patches[name] = (lambda first, at: lambda text: at(first(text) if first else text))(patches.get(name), open_place(name, line))
+patches["emittedparticlePS_soft.hlsl"] = (lambda first: lambda text: open_place("emittedparticlePS_soft", "		lighting.create(0, 0, GetAmbient(N), 0);\n", "pos3D, 0")(first(text)))(patches["emittedparticlePS_soft.hlsl"])
 
 
 def functions(text):

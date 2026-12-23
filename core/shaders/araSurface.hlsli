@@ -55,6 +55,7 @@ static float3 ara_px = 0, ara_py = 0, ara_at = 0;
 static float2 ara_uv = 0, ara_ux = 0, ara_uy = 0;
 static float3x3 ara_axes = float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1); // rows are the object's axes in the world
 static uint ara_object = 0;
+static float4 ara_tint = 1;
 static float3 ara_beads = 0;    // how drops of water bend the normal here; the clear coat follows it too
 static float ara_unseen = 0;     // how much the bumps vary that were too small to draw, see Bumps
 static SamplerState ara_sampler = bindless_samplers[0];
@@ -67,6 +68,7 @@ inline float4 AraGlobal(uint row) { return AraBuffer().Load<float4>(row * 16); }
 // ---- for games
 inline float4 Param(uint i) { return AraBuffer().Load<float4>(ara_block + i * 16); }          // Material.Params[i]
 inline float4 Global(uint i) { return AraGlobal(i); }                                          // World.Globals[i]
+inline float4 VertexColor(AraSurface s) { return saturate(float4(s.color, s.alpha) / max(0.001, ara_tint)); } // while s.color is still as it arrived
 inline float Time() { return AraGlobal(32).x; }
 inline float Wetness() { return AraGlobal(32).y; }
 inline float Rain() { return AraGlobal(33).y; }
@@ -400,9 +402,10 @@ inline AraScan ScanSides(uint slot, float3 p, float3 n, float3 px, float3 py, fl
 {
 	float3 w = AraWeights(n); w = saturate(w - 0.06); w /= w.x + w.y + w.z;
 	AraScan r; r.color = 0; r.height = 0; r.tilt = 0; r.roughness = 0; r.occlusion = 0; AraScan q;
-	[branch] if (w.y > 0) { q = ScanWide(slot, ScanUV(slot, p.xz, px.xz, py.xz, size), float3(1, 0, 0), float3(0, 0, 1)); r.color += q.color * w.y; r.height += q.height * w.y; r.tilt += q.tilt * w.y; r.roughness += q.roughness * w.y; r.occlusion += q.occlusion * w.y; }
-	[branch] if (w.x > 0) { q = ScanWide(slot, ScanUV(slot, p.zy + float2(0.37 / ScanScale(slot), 0), px.zy, py.zy, size), float3(0, 0, 1), float3(0, 1, 0)); r.color += q.color * w.x; r.height += q.height * w.x; r.tilt += q.tilt * w.x; r.roughness += q.roughness * w.x; r.occlusion += q.occlusion * w.x; }
-	[branch] if (w.z > 0) { q = ScanWide(slot, ScanUV(slot, p.xy, px.xy, py.xy, size), float3(1, 0, 0), float3(0, 1, 0)); r.color += q.color * w.z; r.height += q.height * w.z; r.tilt += q.tilt * w.z; r.roughness += q.roughness * w.z; r.occlusion += q.occlusion * w.z; }
+	const float3 back = step(n, 0) * 7.37; // two walls that face each other are not mirror images
+	[branch] if (w.y > 0) { q = ScanWide(slot, ScanUV(slot, p.xz + back.y, px.xz, py.xz, size), float3(1, 0, 0), float3(0, 0, 1)); r.color += q.color * w.y; r.height += q.height * w.y; r.tilt += q.tilt * w.y; r.roughness += q.roughness * w.y; r.occlusion += q.occlusion * w.y; }
+	[branch] if (w.x > 0) { q = ScanWide(slot, ScanUV(slot, p.zy + float2(0.37 / ScanScale(slot), 0) + back.x, px.zy, py.zy, size), float3(0, 0, 1), float3(0, 1, 0)); r.color += q.color * w.x; r.height += q.height * w.x; r.tilt += q.tilt * w.x; r.roughness += q.roughness * w.x; r.occlusion += q.occlusion * w.x; }
+	[branch] if (w.z > 0) { q = ScanWide(slot, ScanUV(slot, p.xy + back.z, px.xy, py.xy, size), float3(1, 0, 0), float3(0, 1, 0)); r.color += q.color * w.z; r.height += q.height * w.z; r.tilt += q.tilt * w.z; r.roughness += q.roughness * w.z; r.occlusion += q.occlusion * w.z; }
 	return r;
 }
 // A colour other than white takes the place of the scan's average colour
@@ -428,6 +431,7 @@ inline void AraCallVertex(uint id, inout AraVertex v) { ara_own::Vertex(v); }
 #endif
 
 // ---- weather
+#include "araOpen.hlsli"
 inline float AraShelter(float3 P)
 {
 	// The renderer keeps a depth map from above while it rains, to stop drops under roofs.
@@ -512,6 +516,7 @@ inline void AraWeather(inout AraSurface s, float4x4 m, float amount)
 	[branch] if (wet + pools + snow <= 0.001) return;
 	float open = saturate(1 - s.shelter);
 	[branch] if (!s.secondary) open *= 1 - AraShelter(s.position) * 0.85;
+	open *= smoothstep(0.3, 0.65, AraOpen(s.position, s.up)); // neither falls into caves and dug rooms
 	float flat_ground = smoothstep(0.93, 0.995, s.up.y);
 	float faces_up = saturate(s.up.y * 0.7 + 0.5);
 	wet *= open * faces_up;
@@ -574,7 +579,7 @@ void AraApply(ShaderMaterial material, float4x4 m, uint object, float3 P, float3
 	ara_buffer = int(data.z) - 1;
 	ara_block = ARA_GLOBALS + data.y * ARA_BLOCK;
 	ara_px = px; ara_py = py; ara_at = P;
-	ara_uv = uv; ara_ux = ux; ara_uy = uy;
+	ara_uv = uv; ara_ux = ux; ara_uy = uy; ara_tint = material.GetBaseColor();
 	ara_sampler = bindless_samplers[NonUniformResourceIndex(descriptor_index(material.sampler_descriptor))];
 	AraSurface s;
 	s.local = P; s.local_up = facing;

@@ -271,6 +271,8 @@ void init_physics() {
 struct MeshShapes {std::vector<std::pair<std::array<float,5>,ShapeRefC>> made;};
 static std::unordered_map<uint64_t,MeshShapes> mesh_shapes;
 static std::mutex mesh_shapes_lock;
+static std::unordered_map<uint64_t,ShapeRefC> baked; // by ara_shape_bake
+static std::mutex baked_lock;
 void forget_shape(uint64_t mesh) {std::scoped_lock hold(mesh_shapes_lock);mesh_shapes.erase(mesh);}
 
 void shutdown_physics() {
@@ -283,12 +285,14 @@ void shutdown_physics() {
     scratch.reset();
     cloths.clear();
     mesh_shapes.clear();
+    {std::scoped_lock hold(baked_lock);baked.clear();}
 }
 int active_bodies() {return physics?int(physics->GetNumActiveBodies(EBodyType::RigidBody)):0;}
 
 // ---- shapes
 static ShapeRefC make_shape(const AraShape& s,bool moving);
 static ShapeRefC shape_of(const AraShape& s,bool moving) {
+    if (s.kind==7) {std::scoped_lock hold(baked_lock);auto it=baked.find(s.mesh);return it==baked.end()?nullptr:it->second;}
     if (!s.mesh || s.points || (s.kind!=4 && s.kind!=5)) return make_shape(s,moving);
     vec3 k=s.scale;
     if (k.x==0 && k.y==0 && k.z==0) k={1,1,1};
@@ -392,6 +396,16 @@ static ShapeRefC make_shapes(const AraShape* s,int count,bool moving,Vec3Arg cen
     if (shape && center.LengthSq()>0) shape=new OffsetCenterOfMassShape(shape,center);
     return shape;
 }
+
+ARA uint64_t ara_shape_bake(const AraShape* s) {
+    auto shape=make_shape(*s,false);
+    if (!shape) return 0;
+    std::scoped_lock hold(baked_lock);
+    static uint64_t last=0;
+    baked[++last]=shape;
+    return last;
+}
+ARA void ara_shape_free(uint64_t id) {std::scoped_lock hold(baked_lock);baked.erase(id);}
 
 static AraBodyState state_of(const Body& b) {
     AraBodyState s{};

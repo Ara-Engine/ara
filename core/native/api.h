@@ -336,6 +336,8 @@ struct AraWeather {
 ARA void ara_weather(const AraWeather* value);
 ARA void ara_globals(const vec4* values,int count); // Global(0..31) in surface functions
 ARA void ara_dry(const vec4* boxes,int count);       // spaces without sea, four rows each, up to 12
+ARA void ara_open_fill(const uint8_t* cells); // the next map, on any thread, one at a time
+ARA void ara_open_sky(int on,int x,int y,int z); // on: show the map that was filled last
 ARA void ara_shallows(const vec4* water);             // the nearest water, two rows, see AraShallows in araSurface.hlsli. Null for none
 ARA int ara_ocean_height(int count,const vec3* at,vec3* surface);
 
@@ -450,7 +452,7 @@ ARA int ara_model_bones(int model,AraBone* out,int max);
 
 // ---- physics
 struct AraShape {
-    int kind;               // 0 box, 1 sphere, 2 capsule, 3 cylinder, 4 convex hull, 5 triangles, 6 heightfield
+    int kind;               // 0 box, 1 sphere, 2 capsule, 3 cylinder, 4 convex hull, 5 triangles, 6 heightfield, 7 made before by ara_shape_bake, whose number is in mesh
     vec3 size;              // full box size, or x = radius and y = total height
     vec3 offset; quat rotation;
     uint64_t mesh;          // source for 4 and 5
@@ -477,6 +479,9 @@ struct AraContact {uint32_t a,b; uint64_t user_a,user_b; vec3 point,normal; floa
 ARA void ara_physics_world(vec3 gravity,int substeps);
 ARA void ara_physics_step(float dt);
 ARA void ara_physics_reset();
+// The slow part of a triangle or height shape, done ahead on any thread. The offset stays free. Free it when no body will be made from it any more.
+ARA uint64_t ara_shape_bake(const AraShape* shape);
+ARA void ara_shape_free(uint64_t shape);
 ARA uint32_t ara_body_create(const AraBody* body,const AraShape* shapes,int count);
 ARA void ara_body_remove(uint32_t body);
 ARA int ara_bodies_moved(const AraBodyState** out);  // awake movable bodies after the last step

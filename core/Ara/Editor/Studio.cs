@@ -34,7 +34,7 @@ static class Studio
     public static bool Flying, GameFocused; static bool ejected;
     public static bool OwnCamera => !World.Playing || ejected;
     public static bool Snapping => State.Snap != (Input.Down(Key.LeftCtrl) || Input.Down(Key.RightCtrl));
-    public static bool HasTerrain => Terrain.Main != null && !World.Playing;
+    public static bool HasGround => !World.Playing && Digger.Any;
     public static float Zoom => State.Zoom > 0 ? State.Zoom : MathF.Max(1, MathF.Round(App.Height / 1080f * 4) / 4);
 
     static readonly List<Action> later = [];
@@ -306,7 +306,7 @@ static class Studio
         if (Painter.Active && !P(Key.Escape)) { Painter.Keys(); return; }
         if (P(Key.B) && Painter.Map != null) { Painter.Active = true; return; }
         if (P(Key.Q)) Set(Tool.Select); if (P(Key.W)) Set(Tool.Move); if (P(Key.E)) Set(Tool.Turn); if (P(Key.R)) Set(Tool.Scale); if (P(Key.T) && Gizmo.Line != null) Set(Tool.Points);
-        if (P(Key.B) && HasTerrain) Brush.Active = !Brush.Active; if (P(Key.X)) State.Local = !State.Local; if (P(Key.G)) State.Snap = !State.Snap;
+        if (P(Key.B) && HasGround) Brush.Active = !Brush.Active; if (P(Key.X)) State.Local = !State.Local; if (P(Key.G)) State.Snap = !State.Snap;
         if (P(Key.F)) Stage.Frame(Selected); if (P(Key.End)) { if (shift) Settle(); else DropDown(); } if (P(Key.F2) && Selected.Count == 1) Tree.Rename(Selected[0]);
         if ((P(Key.Delete) || P(Key.Backspace)) && !Gizmo.HasPoint) History.Delete(Tops); if (P(Key.Escape)) { if (Painter.Active) Painter.Active = false; else if (Brush.Active) Brush.Active = false; else if (!Ui.AnyOpen) Select(); }
     }

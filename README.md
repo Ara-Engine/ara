@@ -8,6 +8,7 @@ A game engine for people and AI agents to build big games with. You write C#, pr
 |---|---|
 | ![Breach](docs/pictures/breach.jpg) | ![Void](docs/pictures/void.jpg) |
 | ![Coast](docs/pictures/coast.jpg) | ![Splash](docs/pictures/splash.jpg) |
+| ![Ember](docs/pictures/ember.jpg) | ![Burrow](docs/pictures/burrow.jpg) |
 | ![Bastion](docs/pictures/bastion.jpg) | ![Lantern](docs/pictures/lantern.jpg) |
 
 These are pictures of the examples in [`games/`](games). Each is a complete small game, a test of the engine, and a template to start from:
@@ -22,6 +23,7 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 | `splash` | A party game for one to eight, at one screen, over the network or both: robots shove each other off a platform that sinks into the sea |
 | `bastion` | Tower defence seen from above: a castle, three kinds of towers, a hundred and more attackers on the road at once |
 | `ember` | Sword and shield against enemies with minds of their own, a companion, a ruined abbey at dusk, and a last fight in two halves |
+| `burrow` | First person, under ground: dig anywhere for coal, ore and five embers, set lamps, keep warm, and mind the worm |
 | `lantern` | 2D. A platformer in a dark wood with pixel art, soft light and shadows, water, enemies and a last fight |
 
 ## Start
@@ -34,7 +36,7 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 
 ```sh
 ./ara setup                       # once: gets .NET if it is missing and builds the native part. ARA_JOBS=8 uses eight cores for it
-./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, ember, lantern, blank
+./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, ember, burrow, lantern, blank
 cd MyGame
 ../ara edit                       # F5 plays, Esc comes back
 ../ara shot . out.png --at 2      # a picture without a window: this is how an AI looks at its work
@@ -63,7 +65,9 @@ Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with
 
 - **Places.** Lands with erosion, rivers, lakes, an ocean, roads, forests and meadows up to the horizon, weather that wets and snows things in, day and night, scanned surfaces, and thirty materials that need no textures.
 - **Light.** Bounced light without baking, soft shadows, reflections, volumetric fog and clouds, rays on cards that have them, a look for each place.
+- **Digging.** Any land can be dug and filled, by a player or by a shell, down to caves with ore. Asteroids and small planets too, and worlds of blocks.
 - **People and animals.** Figures of many trades with a shared set of movements, movement graphs, feet on the ground, hands on things, faces that speak, capes and tails that swing, ragdolls that get up again.
+- **Minds.** Enemies and companions that see, hear, remember, take turns and flank, described in a few lines, and sword fights with parries and weight.
 - **Play.** First and third person, cars, boats, planes, gliders, riding, guns and explosions, walls that break where they are hit and buildings that fall, dents, cloth, water that carries.
 - **Sound.** Steps, knocks, engines, rain and wind come from what things are made of. Walls muffle, rooms echo, groups duck each other, music has layers.
 - **Stories.** Conversations with conditions and choices in plain text files, films with a timeline, videos, subtitles, interface texts in 21 languages, with their own scripts and from right to left.
@@ -113,7 +117,7 @@ Milliseconds of the graphics card for one picture at 1920×1080, December 2026, 
 | `splash` | the first round, 6 s | 41.8 | 26.8 | 17.4 | 6.5 |
 | `bastion` | the last wave, 14 towers, 7 s | 57.0 | 34.5 | 21.3 | 12.3 |
 
-A window picks a quality for the card by itself, and players can change it. Start to the first picture takes 1 to 4 seconds on Linux once shaders are ready. The very first start compiles them and takes up to a minute.
+A window picks a quality for the card by itself, and players can change it. Start to the first picture takes 1 to 4 seconds on Linux once shaders are ready. The very first start compiles the shaders it needs, which took 13 seconds here and 23 on the PC with Windows; the rest follows in the background while the game runs.
 
 ## What it does not do
 

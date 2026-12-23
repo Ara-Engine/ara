@@ -122,7 +122,7 @@ public static unsafe class App
             if (options.Cook != null) return Shaders.Cook(options.Cook);
             Begin();
             int result = options.Remote ? Remote.Run() : Headless ? Offline() : Live();
-            return Failures > 0 && Headless ? 1 : result;
+            Overrides.Close(); return Failures > 0 && Headless ? 1 : result;
         }
         catch (Unknown e) { Log.Error(e.Message); return 2; }
         catch (Exception e) { Log.Error(e); Tell($"{Title} has to close", $"{e.GetType().Name}: {e.Message}"); return 1; }
@@ -311,7 +311,7 @@ public static unsafe class App
         else if (options.Model != null) Exhibit.Set(options.Model);
         else using (new Timed("your code")) start!();
         foreach (var name in options.Do) Do(name);
-        foreach (var text in options.Overrides) Override(text);
+        Overrides.Take(options.Overrides);
         World.StartPending(); // land is there now, so a camera can stand on it
         if (options.Eye != null || options.Look != null) try { Lens.Set(options.Eye, options.Look); } catch (FormatException e) { Log.Error(e.Message); Environment.Exit(2); }
         World.StartPending(); World.ApplyTouched(); Command();
@@ -415,26 +415,6 @@ public static unsafe class App
         try { m.Invoke(null, null); } catch (TargetInvocationException e) when (e.InnerException != null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerException); }
         World.StartPending(); World.ApplyTouched();
     }
-    /// <summary>--set Weather.Rain=1, Picture.Exposure=1.4, or a value of every component of a kind: Robot.Speed=4.</summary>
-    static void Override(string text)
-    {
-        var parts = text.Split('=', 2); int dot = parts[0].LastIndexOf('.'); string whose = dot > 0 ? parts[0][..dot] : "", field = parts[0][(dot + 1)..];
-        object[] targets = whose.ToLowerInvariant() switch { "weather" => [World.Weather], "picture" => [World.Picture], _ => [.. World.Everything().SelectMany(n => n.Components).Where(c => c.GetType().Name.Equals(whose, StringComparison.OrdinalIgnoreCase))] };
-        if (parts.Length < 2 || dot <= 0) { Log.Error($"--set {text}: write Weather.Rain=1, Picture.Exposure=1.4, or a component and its value: Robot.Speed=4"); return; }
-        if (targets.Length == 0) { Log.Error($"--set {text}: nothing in this world has a {whose}"); return; }
-        var known = Property.Of(targets[0].GetType()); var p = known.FirstOrDefault(p => p.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
-        var all = p != null ? null : targets[0].GetType().GetProperty(field, BindingFlags.Public | BindingFlags.Static | BindingFlags.IgnoreCase); // one value for the whole kind, such as Mind.Show
-        if ((p?.Type ?? all?.PropertyType) is not { } type) { Log.Error($"--set {text}: {whose} has no {field}. It has {string.Join(", ", known.Select(k => k.Name))}"); return; }
-        try
-        {
-            var v = parts[1]; float F(string t) => float.Parse(t, CultureInfo.InvariantCulture);
-            object value = type == typeof(float) ? F(v) : type == typeof(int) ? int.Parse(v) : type == typeof(bool) ? v is "1" or "true" : type == typeof(string) ? v : type.IsEnum ? Enum.Parse(type, v, true)
-                : type == typeof(Color) ? Color.Parse(v) : type == typeof(Vector3) ? new Vector3([.. v.Split(':').Select(F)]) : throw new ArgumentException($"{field} cannot be set from the command line");
-            if (p == null) all!.SetValue(null, value); else foreach (var t in targets) p.Set(t, value);
-        }
-        catch (Exception e) when (e is FormatException or ArgumentException) { Log.Error($"--set {text}: {e.Message}"); }
-    }
-
     /// <summary>Running from a folder made by "ara pack".</summary>
     internal static bool Shipped;
     internal static void DrainLog()

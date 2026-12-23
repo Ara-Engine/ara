@@ -16,6 +16,12 @@ static class InspectionTests
         Has("Double 0", "Double 1", "2 times in one place"); Has("Left half", "Right half", "in one plane"); Has("Hovering", "hangs 1.0 m above"); Has("Ammunition", "Health", "written over each other"); No("Right ("); No("Below"); No("On top"); No("Falls"); No("Fine");
     }
     [Test] static void ItIsSilentWhereAllIsWell() { Room(); World.Box(new(0, .5f, 0), Vector3.One, new Material("#d03020")); App.Simulate(.1f); Inspection.Look(Inspection.Now()); Check.That(!Found.Any(), string.Join("\n", Found)); }
+    [Test] static void WhatStandsInACaveIsNotUnderTheGround()
+    {
+        var land = World.Terrain(128, 64, (_, _) => 0); World.Sun(); World.Camera(new(0, 5, -14), default); Log.Clear(); land.Dig(Form.Tunnel([new(-20, -6, 0), new(20, -6, 0)], 2, 1));
+        var stone = new Material("#777777"); World.Box(new(0, -6.5f, 0), Vector3.One, stone).Name = "Kept"; World.Box(new(0, -12, 30), Vector3.One, stone).Name = "Lost"; App.Simulate(.1f); Inspection.Look(Inspection.Now());
+        var under = Found.Where(f => f.text.Contains("under the ground")).ToList(); Check.That(under.Count == 1 && under[0].text.Contains("Lost"), string.Join("\n", under));
+    }
     static IEnumerable<(bool fault, string text)> Found => Inspection.Findings.Where(f => !f.text.Contains("not in Assets")); // other tests name files that are missing on purpose
     static void Room() { World.Ground(60); World.Sun(); World.Camera(new(0, 5, -14), new(0, 1, 0)); Log.Clear(); }
 }

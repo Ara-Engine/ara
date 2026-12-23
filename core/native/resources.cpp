@@ -287,6 +287,7 @@ static uint64_t levels_key(const MeshComponent& mesh,bool keep_border) {
     uint64_t h=mix(1,&keep_border,1); // the 1 counts up when build_lods itself changes
     h=mix(h,mesh.vertex_positions.data(),mesh.vertex_positions.size()*sizeof(XMFLOAT3));
     h=mix(h,mesh.vertex_normals.data(),mesh.vertex_normals.size()*sizeof(XMFLOAT3));
+    if (keep_border && !mesh.vertex_colors.empty()) h=mix(h,mesh.vertex_colors.data(),mesh.vertex_colors.size()*4);
     h=mix(h,mesh.indices.data(),mesh.indices.size()*4);
     for (auto& s:mesh.subsets) {uint32_t part[2]={s.indexOffset,s.indexCount};h=mix(h,part,8);}
     return h;
@@ -397,9 +398,20 @@ void build_lods(MeshComponent& mesh,bool keep_border) {
     mesh.subsets_per_lod=uint32_t(base.size());
     std::vector<std::vector<uint32_t>> parts;
     for (auto& s:base) parts.emplace_back(mesh.indices.begin()+s.indexOffset,mesh.indices.begin()+s.indexOffset+s.indexCount);
-    const float weights[3]={.4f,.4f,.4f};
+    const float weights[7]={.4f,.4f,.4f,.25f,.25f,.25f,.25f};
     const unsigned border=keep_border?meshopt_SimplifyLockBorder:0; // neighbouring tiles must meet at every level
     bool normals=mesh.vertex_normals.size()==mesh.vertex_positions.size();
+    // The colours of ground say what it is made of, so they hold edges in place as well
+    std::vector<float> marks;
+    const float* looks=normals?&mesh.vertex_normals[0].x:nullptr;
+    size_t many=3;
+    if (keep_border && normals && mesh.vertex_colors.size()==mesh.vertex_positions.size()) {
+        many=7;marks.resize(mesh.vertex_positions.size()*many);looks=marks.data();
+        for (size_t i=0;i<mesh.vertex_positions.size();++i) {
+            std::memcpy(&marks[i*many],&mesh.vertex_normals[i],12);
+            for (int c=0;c<4;++c) marks[i*many+3+c]=float(mesh.vertex_colors[i]>>c*8&255)/255;
+        }
+    }
     for (int level=1;level<8;++level) {
         size_t level_total=0;
         // Small loose pieces go when they are no longer seen. From the third level on, seams in the texture no longer hold edges in place.
@@ -410,7 +422,7 @@ void build_lods(MeshComponent& mesh,bool keep_border) {
             float reached=0,error=float(1<<level)/1500;
             size_t n=from.empty()?0:normals?
                 meshopt_simplifyWithAttributes(lod.data(),from.data(),from.size(),&mesh.vertex_positions[0].x,mesh.vertex_positions.size(),sizeof(XMFLOAT3),
-                    &mesh.vertex_normals[0].x,sizeof(XMFLOAT3),weights,3,nullptr,12,error,options,&reached):
+                    looks,many*4,weights,many,nullptr,12,error,options,&reached):
                 meshopt_simplify(lod.data(),from.data(),from.size(),&mesh.vertex_positions[0].x,mesh.vertex_positions.size(),sizeof(XMFLOAT3),12,error,options,&reached);
             if (n && n<from.size()*9/10) {
                 meshopt_optimizeVertexCache(lod.data(),lod.data(),n,mesh.vertex_positions.size());

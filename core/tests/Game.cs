@@ -144,6 +144,12 @@ static class WorldTests
         App.Simulate(.2f); Check.That(fired == 1, "The timer did not fire once");
         App.Simulate(.6f); Check.Near(value, 1, .001f, "End of the tween");
     }
+    [Test] static void ValuesFromTheCommandLineReachWhatComesLater()
+    {
+        var now = World.Spawn("A").Add<Counter>(); Overrides.Take(["Counter.Level=5", "Boss.Counter.Level=9"]);
+        var later = World.Spawn("B").Add<Counter>(); var boss = World.Spawn("Boss").Add<Counter>(); App.Simulate(.05f); Overrides.Close();
+        Check.That((now.Level, later.Level, boss.Level) == (5, 5, 9), $"{now.Level}, {later.Level}, {boss.Level} in place of 5, 5, 9");
+    }
     [Test] static void ComponentsRunAndStop()
     {
         var n = World.Spawn("A"); var c = n.Add<Counter>();

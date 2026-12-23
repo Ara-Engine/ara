@@ -67,6 +67,7 @@ sealed class Wire
             case char c: Count(c); return;
             case byte or sbyte or short or ushort or int or uint or long: Whole(Convert.ToInt64(v)); return;
             case Vector2 a: Float(a.X); Float(a.Y); return;
+            case byte[] a: Bytes(a); return;
             case Vector3 a: Point(a); return;
             case Vector4 a: Float(a.X); Float(a.Y); Float(a.Z); Float(a.W); return;
             case Quaternion q: Turn(q); return;
@@ -97,6 +98,7 @@ sealed class Wire
         if (t == typeof(Color)) return new Color(Float(), Float(), Float(), Float());
         if (t == typeof(string)) return Byte() == 0 ? null : Text();
         if (t == typeof(Node) || typeof(Component).IsAssignableFrom(t)) return Thing(t);
+        if (t == typeof(byte[])) return Bytes().ToArray();
         if (Element(t) is { } e)
         {
             int n = Many(); var array = Array.CreateInstance(e, n); for (int i = 0; i < n; ++i) array.SetValue(Value(e, depth + 1), i);

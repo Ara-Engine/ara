@@ -2,7 +2,7 @@
 sealed class Knight : Component
 {
     public const int Sips = 3;
-    public int Flask = Sips; public Fighter Fighter = null!; public Health Life = null!; public ThirdPerson View = null!; Mesh? bottle;
+    public int Flask = Sips; public Fighter Fighter = null!; public Health Life = null!; public ThirdPerson View = null!;
     /// <summary>What the button would do here, or "".</summary>
     public string Offer { get; private set; } = "";
     public static Knight Make(Vector3 at, float yaw)

@@ -99,8 +99,26 @@ public static class Fx
     public static void Puff(Vector3 at, Vector3 way, Color color, float size = 1)
         => Shared("puff", p => { Gas(p, "dust", Color.White); p.Life = .55f; p.Size = .2f; p.Grow = 2; p.Random = .6f; p.Turn = .1f; p.Spread = .35f; p.Velocity = Vector3.UnitZ * .8f; p.Drag = .93f; p.FadeIn = 0; p.FadeOut = .2f; }).Burst(3, at, way, color, size);
 
+    /// <summary>Ground or a block that comes away: crumbs that fall and bounce, a little dust in its colour, and its sound. For digging: Fx.Crumbs(hit.Point, hit.Normal, land.Dig(hit.Point, 1.5f).Most.Color).</summary>
+    public static void Crumbs(Vector3 at, Vector3 way, Color color, float size = 1, Stuff of = Stuff.Dirt)
+    {
+        // Sunlit dust is brighter than the ground it comes from
+        Shared("cloud", p => { Gas(p, "dust", Color.White); p.Life = 1.1f; p.LifeRandom = .6f; p.Size = .32f; p.Grow = 3; p.Random = .7f; p.Turn = .15f; p.Spread = 1.5f; p.Velocity = Vector3.UnitZ * .7f; p.Drag = .92f; p.FadeIn = 0; p.FadeOut = .05f; }).Burst(4, at, way, (color * .5f).Fade(Loose(of) ? .22f : .16f), size);
+        Shared("crumbs", p => { p.Material = new(Color.White, .95f) { Map = Clod, Blend = Blend.Alpha }; p.Look = ParticleLook.Lit; p.Max = 3000; p.Life = 1.7f; p.LifeRandom = .6f; p.Size = .042f; p.Random = 1.1f; p.Spread = 2.2f; p.Velocity = Vector3.UnitZ * 2.6f; p.Gravity = Physics.Gravity; p.Turn = .6f; p.Drag = .99f; p.Collide = true; p.Bounce = .25f; p.FadeIn = 0; p.FadeOut = .9f; }).Burst((int)(48 * MathF.Min(3, size)), at, way, color * .5f, size);
+        Foley.Break(at, of, size * .5f);
+    }
+
+    // A chip of ground: a few flat sides, the upper ones lighter
+    static Texture Clod => field ??= Texture.Paint(64, 64, (u, v) =>
+    {
+        float x = u * 2 - 1, y = v * 2 - 1, turn = MathF.Atan2(y, x), edge = .8f + .07f * MathF.Sin(turn * 3 + 1) + .05f * MathF.Sin(turn * 4 + 4), far = MathF.Sqrt(x * x + y * y) / edge, near = 9; int side = 0;
+        for (int i = 0; i < 6; ++i) { float a = i * 1.18f + .4f, r = i == 5 ? 0 : .62f; float d = new Vector2(x - MathF.Cos(a) * r, y - MathF.Sin(a) * r).Length(); if (d < near) (near, side) = (d, i); }
+        float light = side == 5 ? .66f : .60f - .30f * MathF.Sin(side * 1.18f + .4f); light += (Noise.At(u * 16, v * 16, 3) - .5f) * .16f; return new Color(light, light, light, Maths.Smooth(1, .9f, far));
+    });
+
     /// <summary>Colour of the dust a thing gives off when it is hit there. Landscapes give the colour of their soil.</summary>
-    public static Color DustOf(Node? node, Vector3 at) => Foley.Of(node, at) switch
+    public static Color DustOf(Node? node, Vector3 at) => node?.Above<Blocks>()?.Of(at)?.Color ?? (node?.Above<Volume>() is { } v ? v.KindAt(at).Color : node?.Above<Terrain>() is { } land && land.KindBelow(at) is { } earth ? earth.Color : Dust(node, at));
+    static Color Dust(Node? node, Vector3 at) => Foley.Of(node, at) switch
     {
         Stuff.Wood => new(.55f, .42f, .28f), Stuff.Snow => new(.92f, .94f, .97f), Stuff.Glass => new(.8f, .86f, .88f), Stuff.Stone or Stuff.Metal or Stuff.Soft => new(.56f, .53f, .49f),
         var s => node?.Above<Terrain>()?.Material is { } m && m[s == Stuff.Sand ? 4 : 2] is { X: > 0 } c ? Color.FromLinear(c with { W = 1 }) : s == Stuff.Sand ? new Color(.68f, .58f, .43f) : new(.42f, .34f, .26f)
@@ -207,6 +225,9 @@ public static class Fx
         World.After(seconds, () => World.Tween(2, k => { if (d.Alive) d.Color = full.Fade(1 - k); }, Ease.Linear, d.Node.Destroy), d.Node);
         return d;
     }
+    // Marks go with the ground they are on
+    internal static void Wipe(Form form) { if (marks.Count > 0) foreach (var m in marks) if (m.Alive && form.Distance(m.Position) < .15f) m.Node.Destroy(); }
+    internal static void Wipe(Vector3 block) { if (marks.Count > 0) foreach (var m in marks) if (m.Alive && Vector3.Abs(m.Position - block) is var d && MathF.Max(d.X, MathF.Max(d.Y, d.Z)) < .6f) m.Node.Destroy(); }
     public static int MaxMarks { get; set; } = 200;
     static readonly List<Decal> marks = [];
 

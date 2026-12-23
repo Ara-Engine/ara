@@ -129,7 +129,7 @@ static class Tree
         ("Lamp", "lightbulb", "Light", () => One<Light>("Lamp", l => l.Shadows = true)), ("Spotlight", "lamp-desk", "Light", () => One<Light>("Spotlight", l => { l.Kind = LightKind.Spot; l.Power = 150; l.Range = 20; l.Shadows = true; })),
         ("Light panel", "panel-top", "Light", () => One<Light>("Light panel", l => { l.Kind = LightKind.Area; l.Power = 40; })),
         ("Camera", "camera", "Basics", () => One<Camera>("Camera")), ("Zone", "frame", "Basics", () => One<Zone>("Zone")),
-        ("Terrain", "mountain", "World", () => One<Terrain>("Terrain")), ("Meadow", "sprout", "World", () => { var s = World.Meadow(); s.Node.Name = "Meadow"; return s.Node; }), ("Forest", "trees", "World", () => { var s = World.Forest(); s.Node.Name = "Forest"; return s.Node; }),
+        ("Terrain", "mountain", "World", () => One<Terrain>("Terrain")), ("Blocks", "boxes", "World", () => One<Blocks>("Blocks")), ("Asteroid", "orbit", "World", () => Mass(VolumeKind.Asteroid)), ("Floating island", "cuboid", "World", () => Mass(VolumeKind.Island)), ("Planet", "globe", "World", () => Mass(VolumeKind.Planet)), ("Meadow", "sprout", "World", () => { var s = World.Meadow(); s.Node.Name = "Meadow"; return s.Node; }), ("Forest", "trees", "World", () => { var s = World.Forest(); s.Node.Name = "Forest"; return s.Node; }),
         ("Line", "spline", "World", () => One<Spline>("Line", s => s.Points = [new(-8, 0, 0), new(0, 0, 3), new(8, 0, 0)])), ("Road", "road", "World", () => { var n = One<Spline>("Road", s => s.Points = [new(-20, 0, 0), new(0, 0, 8), new(20, 0, 0)]); n.Add<Road>(); return n; }),
         ("River", "waves", "World", () => { var n = One<Spline>("River", s => s.Points = [new(-30, 0, 0), new(0, 0, 10), new(30, 0, 0)]); n.Add<River>(); return n; }), ("Lake", "droplets", "World", () => One<Lake>("Lake")),
         ("Player, seen from behind", "person-standing", "People", () => { var n = One<Character>("Player"); n.Add<ThirdPerson>(); Someone("scout").SetParent(n, false); return n; }),
@@ -145,6 +145,7 @@ static class Tree
     ];
     static Node Solid(string name, Mesh mesh, float y = float.NaN) { var n = World.Show(mesh, new Material("#c9ccd0", .55f) { Name = name.ToLowerInvariant() }, new(0, float.IsNaN(y) ? -mesh.Bounds.Min.Y : y, 0), null, BodyKind.Static); n.Name = name; return n; }
     static Node Someone(string who) { var n = World.Model($"engine/models/{who}.glb").Node; n.Name = char.ToUpperInvariant(who[0]) + who[1..]; n.Add<Animator>(); n.Add<Gait>(); return n; }
+    static Node Mass(VolumeKind kind) { float radius = kind switch { VolumeKind.Planet => 60, VolumeKind.Island => 30, _ => 15 }; var n = One<Volume>(kind == VolumeKind.Island ? "Floating island" : kind.ToString(), v => { v.Kind = kind; v.Radius = radius; }); n.Position = Stage.Center() + Vector3.UnitY * radius * 1.2f; return n; }
     static Node One<T>(string name, Action<T>? set = null) where T : Component, new() { var n = World.Spawn(name); n.Add<T>(c => set?.Invoke(c)); return n; }
     public static IEnumerable<Finder.Entry> Things(string before = "") => things.Select(t => new Finder.Entry(before + t.name, t.icon, () => Put(t.make(), t.group != "World"), t.group));
     static void Put(Node n, bool place)

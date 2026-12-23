@@ -1293,6 +1293,24 @@ ARA void ara_dry(const vec4* boxes,int count) {
     count=std::clamp(count,0,12);uint32_t n=uint32_t(count);
     std::memcpy(&globals.dry_count,&n,4);std::memcpy(globals.dry,boxes,sizeof(vec4)*4*size_t(count));
 }
+static gpu::Texture open_map,open_next;
+ARA void ara_open_fill(const uint8_t* cells) { // takes a few ms, because it waits for the copy
+    gpu::TextureDesc desc;
+    desc.type=gpu::TextureDesc::Type::TEXTURE_3D;desc.width=128;desc.height=64;desc.depth=128;
+    desc.format=gpu::Format::R8_UNORM;desc.bind_flags=gpu::BindFlag::SHADER_RESOURCE;
+    gpu::SubresourceData data{cells,128,128*64};
+    gpu::Texture made;
+    open_next=wi::graphics::GetDevice()->CreateTexture(&desc,&data,&made)?std::move(made):gpu::Texture{};
+}
+ARA void ara_open_sky(int on,int x,int y,int z) {
+    int32_t say[3]{};
+    open_map=on?std::move(open_next):gpu::Texture{};open_next={};
+    if (open_map.IsValid()) {
+        say[0]=wi::graphics::GetDevice()->GetDescriptorIndex(&open_map,gpu::SubresourceType::SRV)+1;
+        say[1]=int32_t(uint32_t(x&0xffff)|uint32_t(z)<<16);say[2]=y;
+    }
+    std::memcpy(globals.spare,say,12);
+}
 ARA void ara_shallows(const vec4* water) {
     if (water) std::memcpy(globals.water,water,sizeof(vec4)*2);else globals.water[1]={};
 }

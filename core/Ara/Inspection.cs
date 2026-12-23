@@ -80,9 +80,10 @@ static unsafe class Inspection
         }
         pieces.RemoveAll(p => !float.IsFinite(p.Box.Min.X + p.Box.Max.X + p.Box.Min.Y + p.Box.Max.Y + p.Box.Min.Z + p.Box.Max.Z));
         if (Terrain.Main is not { } land) return;
-        foreach (var group in pieces.Where(p => !p.Moved).GroupBy(p => p.Node))
+        foreach (var group in pieces.Where(p => !p.Moved && p.Node.Above<Terrain>() == null).GroupBy(p => p.Node))
         {
-            var box = Around(group); if (!Corners(box).All(c => land.Covers(c.X, c.Z) && box.Max.Y < land.Height(c.X, c.Z) - .02f)) continue;
+            // What stands in a cave or in a pit is where it belongs
+            var box = Around(group); if (!Corners(box).All(c => land.Covers(c.X, c.Z) && box.Max.Y < land.Height(c.X, c.Z) - .02f) || !Corners(box).Append(box.Center).All(land.Solid)) continue;
             Say(false, $"{Name(group.Key)} is wholly under the ground, {land.Height(box.Center.X, box.Center.Z) - box.Max.Y:0.0} m deep. land.Height(x, z) says how high the ground is", box.Center with { Y = land.Height(box.Center.X, box.Center.Z) }, box.Radius, Vector3.UnitY, group.Key);
         }
     }

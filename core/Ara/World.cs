@@ -106,7 +106,7 @@ public static partial class World
         c.started = true;
         using (new App.Timed(c.GetType().Name))
         {
-            Guard(c, c.Start);
+            Overrides.Apply(c); Guard(c, c.Start); Overrides.Apply(c);
             c.First = true; Guard(c, c.ApplyNow); c.First = false;
         }
         Guard(c, () => c.InvokeToggled(c.running));
