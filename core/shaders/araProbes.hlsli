@@ -28,18 +28,21 @@ inline uint3 ara_place(uint3 probeCoord) { return uint3(ara_first() + int3(probe
 inline uint ddgi_probe_index(uint3 probeCoord) { return ara_shell * ara_shell_size() + flatten3D(ara_place(probeCoord), ara_dimensions()); }
 inline float3 ddgi_probe_position_rest(uint3 probeCoord) { return (ara_first() + int3(probeCoord) + 0.5) * ddgi_cellsize(); }
 
-// What a probe remembers about itself: bits 16-21 which cell, 22 inside of something solid, 23-31 how often it was updated
+// What a probe remembers about itself: bits 16-21 which cell, 22 inside of something solid, 23-30 how often it was updated, 31 that nobody needs it
 inline uint ara_cell_mark(uint3 probeCoord)
 {
 	const uint3 round = (uint3(ara_first() + int3(probeCoord)) >> firstbithigh(ara_dimensions())) & 3;
 	return round.x | (round.y << 2) | (round.z << 4);
 }
-inline uint ara_age(DDGIProbe probe, uint3 probeCoord) { return ((probe.offset.y >> 16) & 63) == ara_cell_mark(probeCoord) ? probe.offset.y >> 23 : 0; }
+inline uint ara_age(DDGIProbe probe, uint3 probeCoord) { return ((probe.offset.y >> 16) & 63) == ara_cell_mark(probeCoord) ? (probe.offset.y >> 23) & 255 : 0; }
 inline bool ara_buried(DDGIProbe probe) { return (probe.offset.y >> 22) & 1; }
-inline uint2 ara_remember(half3 offset, uint3 probeCoord, uint age, bool buried)
+// In the open air or deep in the ground there is no surface that would ask the probe. In a landscape that is most of them
+inline bool ara_idle(DDGIProbe probe) { return probe.offset.y >> 31; }
+inline float ara_reach() { return 2.3 * max3(ddgi_cellsize()); }
+inline uint2 ara_remember(half3 offset, uint3 probeCoord, uint age, bool buried, bool idle)
 {
 	uint2 data = pack_half3(offset);
-	data.y |= (ara_cell_mark(probeCoord) << 16) | (buried ? 1u << 22 : 0) | (min(age, 511) << 23);
+	data.y |= (ara_cell_mark(probeCoord) << 16) | (buried ? 1u << 22 : 0) | (min(age, 255) << 23) | (idle ? 1u << 31 : 0);
 	return data;
 }
 // Every probe looks around with all rays now and then, to find its place again when something moved
@@ -71,7 +74,7 @@ inline half ara_inside(float3 P)
 }
 
 // A probe has its turn in one frame out of this many. The number of rays tells the quality.
-inline uint ara_turns(uint rays) { return (ara_shell == 0 ? 2 : 8) * (rays < 64 ? 2 : 1); }
+inline uint ara_turns(uint rays, bool idle) { return (ara_shell == 0 ? 2 : 8) * (rays < 64 ? 2 : 1) * (idle ? 4 : 1); }
 // The light a probe has seen so far, with what its rays brought this time.
 // A long average keeps a still room still. It gets shorter while lamps change (hurry, see lamps_changed in view.cpp). Other changes, like a door that opens, show in
 // a short average beside it: where the two disagree by more than chance, the long one follows at once.

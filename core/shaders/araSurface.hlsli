@@ -5,6 +5,7 @@
 // A function is written once and runs for the picture itself, for reflections and for bounced light.
 
 // Rays meet any surface, so their shaders carry every function, with the fine detail compiled out.
+// ARA_ONLY_LIGHT: rays of the light probes, which blur all they see. Scans give them their average.
 #ifdef ARA_EVERY_SURFACE
 #define ARA_LAYERS 2
 #define ARA_ROUGH(value) return value;
@@ -377,6 +378,9 @@ inline AraUV ScanUV(uint slot, float2 at, float2 dx, float2 dy, float size = 1)
 inline AraScan ScanOnce(uint slot, AraUV u, float3 right, float3 up)
 {
 	AraScan r;
+#ifdef ARA_ONLY_LIGHT
+	r.color = ScanMean(slot); r.height = 0.5; r.tilt = 0; r.roughness = 0.9; r.occlusion = 1; return r;
+#endif
 	int2 id = AraBuffer().Load<int2>(ara_block + 176 + slot * 8);
 	[branch] if (id.x < 0) { r.color = 0.5; r.height = 0.5; r.tilt = 0; r.roughness = 0.9; r.occlusion = 1; return r; }
 	float4 a = bindless_textures[NonUniformResourceIndex(id.x)].SampleGrad(ara_sampler, u.at, u.dx, u.dy);

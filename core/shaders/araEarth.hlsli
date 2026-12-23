@@ -1,6 +1,25 @@
 // What the inside of the ground looks like, for the surfaces Terrain and Volume. No guard: every surface that includes it has its own name space.
 // Scans: 1 soil, 3 rock. Param 2 colour of the soil, 3 of the rock, 5, 6 and 7 of the ores, see Terrain.hlsl
 float3 Tinted(AraScan r, uint slot, float3 wanted) { return any(wanted) ? r.color / max(0.02, ScanMean(slot)) * wanted : r.color; }
+// A rock face: the scan's own detail on slabs and ledges. From further away the slabs are larger, from metres up to whole cliffs, so that a mountain
+// shows its shape and never the pattern of a photo. Water leaves dark streaks where it is steep, and no two sides have quite the same colour
+AraScan Face(uint slot, float3 p, float3 up, float3 px, float3 py, float3 wanted)
+{
+	const float metres = 1 / ScanScale(slot), dot_size = PixelSize(); const float3 mean = ScanMean(slot);
+	AraScan q; q.color = mean; q.height = 0.5; q.tilt = 0; q.roughness = 0.9; q.occlusion = 1;
+#ifdef ARA_ONLY_LIGHT
+	q.color = Tinted(q, slot, wanted); return q;
+#endif
+	[branch] if (dot_size * 5 < metres) q = ScanSides(slot, p, up, px, py);
+	const float far = max(0, log2(dot_size * 170 / (5.7 * metres)) * 0.5), step = floor(far), next = smoothstep(0.5, 1, far - step);
+	AraScan big = ScanSides(slot, p, up, px, py, 5.7 * exp2(step * 2));
+	[branch] if (next > 0) big = ScanMix(big, ScanSides(slot, p, up, px, py, 5.7 * exp2(step * 2 + 2)), next);
+	[flatten] if (!any(wanted)) q.color = lerp(dot(q.color, float3(0.3, 0.6, 0.1)), q.color, 0.6); // greyer than the scan, to suit most places
+	const float side = Fbm(p * 0.0045 + 3, 3), streak = smoothstep(0.5, 0.72, Fbm(p * float3(0.13, 0.009, 0.13), 3)) * smoothstep(0.45, 0.8, 1 - up.y);
+	q.color = Tinted(q, slot, wanted) * lerp(1, lerp(dot(big.color, float3(0.3, 0.6, 0.1)) / max(0.02, dot(mean, float3(0.3, 0.6, 0.1))), big.color / max(0.02, mean), 0.6), lerp(0.6, 0.9, saturate(far))) * lerp(float3(1.08, 1.0, 0.91), float3(0.88, 0.95, 1.02), smoothstep(0.3, 0.7, side)) * (1 - 0.42 * streak);
+	q.tilt = q.tilt * 0.8 + big.tilt * lerp(1, 1.5, saturate(far)); q.occlusion *= big.occlusion; q.height = q.height * 0.5 + big.height * 0.5;
+	return q;
+}
 // Lumps of ore in the rock with broken faces, big and close together in the middle of a vein, small and rare at its edge
 AraScan Ore(AraScan r, float3 p, float share, float4 look, float3 up, inout AraSurface s)
 {

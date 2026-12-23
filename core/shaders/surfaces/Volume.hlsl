@@ -16,7 +16,7 @@ void Surface(inout AraSurface s)
 		[branch] if (grass > 0.001) { AraScan q = ScanSides(0, p, up, px, py); q.color = Tinted(q, 0, any(Param(1).rgb) ? Param(1).rgb : float3(0.085, 0.112, 0.034)) * lerp(0.75, 1.3, wide); r = ScanMix(r, q, lerp(grass, ScanOver(grass, q.height, r.height), Detail(0.08))); }
 		[branch] if (steep > 0.001)
 		{
-			AraScan q = ScanSides(3, p, up, px, py), big = ScanSides(3, p, up, px, py, 5.7); q.color = Tinted(q, 3, Param(3).rgb) * lerp(1, big.color / max(0.02, ScanMean(3)), 0.6) * lerp(0.7, 1.1, wide); q.tilt = q.tilt * 0.8 + big.tilt; q.occlusion *= big.occlusion;
+			AraScan q = Face(3, p, up, px, py, Param(3).rgb); q.color *= lerp(0.7, 1.1, wide);
 			r = ScanMix(r, q, ScanOver(steep, q.height, r.height)); stone = max(stone, steep);
 		}
 		float sand = Param(0).y != 0 ? 1 - smoothstep(Param(0).y - 0.4, Param(0).y + 0.6, height + (broad - 0.5) * 1.6) : 0, snow = Param(0).z != 0 ? smoothstep(Param(0).z - 1.5, Param(0).z + 1.5, height + (broad - 0.5) * 5) * smoothstep(0.52, 0.34, lean) : 0;

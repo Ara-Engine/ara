@@ -53,12 +53,7 @@ void Surface(inout AraSurface s)
 	}
 	[branch] if (rock > 0.001)
 	{
-		// The same rock at two sizes: slabs and ledges, with the scan's own detail on them
-		AraScan q = ScanWorld(3, s.up), big = ScanWorld(3, s.up, 5.7);
-		float3 mean = ScanMean(3), tone = big.color / max(0.02, mean);
-		[flatten] if (!any(Param(3).rgb)) q.color = lerp(dot(q.color, float3(0.3, 0.6, 0.1)), q.color, 0.6); // greyer than the scan, to suit most places
-		q.color = Tinted(q, 3, Param(3).rgb) * lerp(1, tone, 0.6) * lerp(0.8, 1.2, wide);
-		q.tilt = q.tilt * 0.8 + big.tilt; q.occlusion *= big.occlusion; q.height = q.height * 0.5 + big.height * 0.5;
+		AraScan q = Face(3, p, s.up, ara_px, ara_py, Param(3).rgb); q.color *= lerp(0.8, 1.2, wide);
 		// Moss and dust settle on what faces up
 		float3 green = any(Param(1).rgb) ? Param(1).rgb : ScanMean(0);
 		q.color = lerp(q.color, green * (0.6 + 0.8 * q.height), smoothstep(0.15, 0.5, normalize(s.up + q.tilt).y - 0.45 + (near - 0.5) * 0.7) * 0.35 * (1 - dry) * (1 - painted.b));

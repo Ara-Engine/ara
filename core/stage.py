@@ -219,11 +219,11 @@ def probe_rays(text):
 
 
 def probe_pace(text):
-    """Half of the probes in the innermost grid and an eighth of the others have their turn in a frame, see ara_turns. One that is new or looks for its place gets all the rays there are, and waits for its turn only on a slow card, see probes_in_turn in renderer.py."""
+    """Half of the probes in the innermost grid and an eighth of the others have their turn in a frame, those nobody needs less often, see ara_turns. One that is new or looks for its place gets all the rays there are, and waits for its turn only on a slow card, see probes_in_turn in renderer.py."""
     text = replace(text, "	const float3 probePos = ddgi_probe_position(probeCoord);\n", """	const float3 probePos = ddgi_probe_position(probeCoord);
 	StructuredBuffer<DDGIProbe> probe_buffer = bindless_structured_ddgi_probes[descriptor_index(GetScene().ddgi.probe_buffer)];
 	const uint age = push.frameIndex == 0 ? 0 : ara_age(probe_buffer[probeIndex], probeCoord);
-	const uint turns = age >= 32 ? ara_turns(push.rayCount) : age >= 2 ? push.newTurns : 1;
+	const uint turns = age >= 32 ? ara_turns(push.rayCount, ara_idle(probe_buffer[probeIndex])) : age >= 2 ? push.newTurns : 1;
 	if ((probeIndex + push.frameIndex) & (turns - 1))
 	{
 		if (groupIndex == 0)
@@ -272,12 +272,12 @@ def probes_settle(text):
     a, b = text.index("		[branch]\n		if(GetScene().voxelgrid.IsValid())"), text.index("#else\n\n	if (GTid.x < DDGI_COLOR_RESOLUTION")
     text = text[:a]+"""		// A probe inside of something solid moves out through the nearest back of a surface, one close to a wall moves away from it, and one that has the room goes home.
 		// None leaves its own cell.
-		bool buried = ara_buried(before);
+		bool buried = ara_buried(before), idle = ara_idle(before) && (buried ? backs * 4 > all_rays : near_front > ara_reach());
 		float3 moved = offset_before;
 		if (ara_full_look(age) || age == 0)
 		{
 			const float keep = ddgi_cellsize().y * 0.2;
-			buried = backs * 4 > all_rays;
+			buried = backs * 4 > all_rays; idle = buried || near_front > ara_reach();
 			if (buried)
 				moved += near_back_way * (near_back + keep * 0.5);
 			else if (near_front < keep)
@@ -287,11 +287,11 @@ def probes_settle(text):
 			if (any(abs(moved) > ddgi_cellsize() * 0.45))
 				moved = offset_before;
 		}
-		ddgiProbeBuffer[probeIndex].offset = ara_remember(moved / (ddgi_cellsize() * 0.5), probeCoord, age == 511 ? 448 : age + 1, buried);
+		ddgiProbeBuffer[probeIndex].offset = ara_remember(moved / (ddgi_cellsize() * 0.5), probeCoord, age == 255 ? 192 : age + 1, buried, idle);
 	}
 """+text[b:]
     text = replace(text, "		if (push.frameIndex == 0)\n		{\n			varianceData = (DDGIVarianceData)0;", "		if (age == 0)\n		{\n			varianceData = (DDGIVarianceData)0;", "ddgi")
-    return replace(text, "		MultiscaleMeanEstimator(result, varianceData, push.blendSpeed);\n", "		ara_settle(result, varianceData, age, push.blendSpeed, ara_turns(push.rayCount));\n", "ddgi")
+    return replace(text, "		MultiscaleMeanEstimator(result, varianceData, push.blendSpeed);\n", "		ara_settle(result, varianceData, age, push.blendSpeed, ara_turns(push.rayCount, ara_idle(before)));\n", "ddgi")
 
 
 def probe_edge(text):
@@ -995,7 +995,7 @@ def mark_clusters(text):
 
 patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_first("objectHF", "	TiledLighting(surface, lighting, flat_tile_index, camera);\n", "ScreenCoord")(depth_of_clusters(object_shader(t))), "meshlet_prepareCS.hlsl": groups_of_the_rest, "visibility_resolveCS.hlsl": mark_clusters,
            "visibility_shadeCS.hlsl": traced_first("visibility_shadeCS", "	TiledLighting(surface, lighting, entity_flat_tile_index, camera);\n", "surface.screenUV"), "surfaceHF.hlsli": ray_surface, "skyHF.hlsli": sky,
-           "rtdiffuseCS.hlsl": emission_once, "ShaderInterop_DDGI.h": probe_shells, "ddgi_rayallocationCS.hlsl": probe_pace, "ddgi_raytraceCS.hlsl": lambda t: open_probes(probe_rays(t)), "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
+           "rtdiffuseCS.hlsl": emission_once, "ShaderInterop_DDGI.h": probe_shells, "ddgi_rayallocationCS.hlsl": probe_pace, "ddgi_raytraceCS.hlsl": lambda t: "#define ARA_ONLY_LIGHT\n"+open_probes(probe_rays(t)), "ddgi_updateCS.hlsl": probes_settle, "rtaoCS.hlsl": occlusion_rays,
            "emittedparticle_emitCS.hlsl": emit, "emittedparticle_simulateCS.hlsl": simulate, "emittedparticleHF.hlsli": haze_input, "emittedparticleVS_shadow.hlsl": ball_shadow, "emittedparticlePS_shadow.hlsl": ball_depth,
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
