@@ -603,8 +603,8 @@ static float lamps_changed(float dt) {
     for (size_t i=0;i<scene->lights.GetCount();++i) {
         const auto& l=scene->lights[i];
         const bool sun=l.type==LightComponent::DIRECTIONAL;
-        const float far=sun ? 0 : gap(l.position,camera.Eye)/8;
-        const Lamp lamp={l.intensity*std::max({l.color.x,l.color.y,l.color.z})/(1+far*far),l.position,l.direction,sun};
+        const float away=sun ? 0 : gap(l.position,camera.Eye)/8;
+        const Lamp lamp={l.intensity*std::max({l.color.x,l.color.y,l.color.z})/(1+away*away),l.position,l.direction,sun};
         const auto it=before.find(scene->lights.GetEntity(i));
         const float was=it==before.end() ? 0 : it->second.power;
         all[sun]+=std::max(lamp.power,was);

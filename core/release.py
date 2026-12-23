@@ -5,7 +5,7 @@
   python3 core/release.py windows         only for one system
   python3 core/release.py --draft         afterwards put it on GitHub as a draft, which nobody sees until somebody presses Publish there
 
-The version stands in core/version.txt. Both engine libraries must have been built: python3 core/build.py, and core/build.py --windows.
+The version stands in core/version.txt. Whatever changed in the engine libraries is built first, for both systems.
 An engine is a folder laid out like this repository, without what only its makers need. ara (ara.exe) lies at its top.
 The one for the system at hand is unpacked and has to pass every test in core/tests.
 """
@@ -127,6 +127,8 @@ def main():
     if set(args) - set(COMPILER) - {"--draft"}:
         sys.exit(__doc__)
     OUT.mkdir(parents=True, exist_ok=True)
+    for system in ([], ["--windows"]):  # every engine holds both, and an old one would not be noticed here
+        run(sys.executable, "core/build.py", *system)
     made = []
     hubs = {s: hub(s) for s in systems}  # one after the other: each starts the Hub once to collect what it makes
     tools = [publish("core/cli", s, ROOT / f"out/core/publish/cli-{s}") for s in systems]
