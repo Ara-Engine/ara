@@ -7,7 +7,7 @@ sealed class Knight : Component
     public string Offer { get; private set; } = "";
     public static Knight Make(Vector3 at, float yaw)
     {
-        var view = World.Model("engine/models/knight.glb", at, 1, Maths.Yaw(yaw)); view.Node.Name = "Knight"; foreach (var m in view.Model!.Materials) m.Weathering = .25f; view.Dress("cloth", new Material("#7d2a1c", .95f) { Map = view.Model!.Material("cloth")?.Map, Weathering = .25f }); view.Node.Add<Health>(h => { h.Team = 1; h.Max = 100; });
+        var view = World.Model("engine/models/knight.glb", at, 1, Maths.Yaw(yaw)); view.Node.Name = "Knight"; foreach (var m in view.Model!.Materials) m.Weathering = 0; view.Dress("cloth", new Material("#7d2a1c", .95f) { Map = view.Model!.Material("cloth")?.Map, Weathering = 0 }); view.Node.Add<Health>(h => { h.Team = 1; h.Max = 100; });
         view.Node.Add<ThirdPerson>(t => { t.Distance = 3.7f; t.Height = 1.45f; t.WalkSpeed = 2; t.RunSpeed = 5.2f; t.Shoulder = .35f; t.Fov = 60; }); return view.Node.Add<Knight>();
     }
     public override void Start()
@@ -37,7 +37,7 @@ sealed class Bran : Component
     public Mind Mind = null!; Knight hero = null!; bool with; double quiet;
     public static Bran Make(Vector3 at, float yaw, Knight hero, bool with)
     {
-        var view = World.Model("engine/models/raider.glb", at, 1.03f, Maths.Yaw(yaw)); view.Node.Name = "Bran"; view.Node.Add<Health>(h => { h.Team = 1; h.Max = 260; h.Regain = 7; h.Rest = 3; });
+        var view = World.Model("engine/models/raider.glb", at, 1.03f, Maths.Yaw(yaw)); view.Node.Name = "Bran"; foreach (var m in view.Model!.Materials) m.Weathering = 0; view.Node.Add<Health>(h => { h.Team = 1; h.Max = 260; h.Regain = 7; h.Rest = 3; });
         view.Node.Add<Fighter>(f => { f.Weapon = Arms.Axe(.95f, .22f, true); f.Shield = Arms.Shield("#2f4a52", true, "#b9a57a"); f.Strength = .55f; f.Bulk = 1.3f; }); var b = view.Node.Add<Bran>(); b.hero = hero; b.with = with; view.Node.Get<Health>()!.Ignored = !with; return b;
     }
     public override void Start() => Mind = Node.Add<Mind>(m =>

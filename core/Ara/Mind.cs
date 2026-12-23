@@ -211,7 +211,7 @@ public sealed partial class Mind : Component
 
     // ---- seen from outside
     public override void Guide() => Draw(this);
-    public override void Draw() { if (Show) Draw(this); }
+    public override void Draw() { if (Show && Vector3.DistanceSquared(Camera.Eye.at, Position) < 80 * 80) Draw(this); }
     static void Draw(Mind m)
     {
         if (m.Senses == null || m.Life == null || m.Life.Dead) return; var up = Vector3.UnitY; var eye = m.Position + up * m.Senses.Eyes; float high = m.body.Height; Color calm = "#8fd3ff", doubt = "#ffc14d", angry = "#ff5a3c", tint = m.Sees ? angry : m.Lost || m.Noise != null || m.Senses.Alarm > 0 ? doubt : calm;
@@ -222,6 +222,7 @@ public sealed partial class Mind : Component
         foreach (var k in m.Senses.Known) { var at = k.At + up * 1.1f; if (k.Seen) Sketch.Line(eye, at, k == m.fact ? angry : tint.Fade(.5f), k == m.fact ? 2.5f : 1.2f); else { Sketch.Line(eye, at, doubt.Fade(.6f)); Sketch.Ball(k.At + up * .5f, .5f, doubt); if (k.Way.LengthSquared() > .2f) Sketch.Arrow(k.At + up * .5f, k.At + up * .5f + k.Way, doubt); Sketch.Text(k.At + up * 1.3f, $"{(k.Told ? "told" : "seen")} {Time.Now - k.When:0} s ago", doubt); } }
         if (m.Noise is { } n) { Sketch.Ring(n + up * .1f, up, .5f, doubt); Sketch.Ring(n + up * .1f, up, .9f, doubt.Fade(.6f)); Sketch.Text(n + up * .4f, "heard", doubt); }
         if (m.turn) Sketch.Ring(floor, up, m.body.Radius + .25f, angry, 3); else if (m.siege != null) Sketch.Ring(floor, up, m.body.Radius + .25f, doubt.Fade(.6f));
+        if (Vector3.DistanceSquared(m.Position, Camera.Eye.at) > 28 * 28 && !m.Sees) return; // words that far away only cover each other
         var head = m.Position + up * (high + .35f); var line = up * MathF.Max(.12f, Vector3.Distance(head, Camera.Eye.at) * .019f); Sketch.Text(head + line * 2, m.Wants, tint); Sketch.Text(head + line, "because " + m.Why, Color.White.Fade(.8f)); if (m.Courage < .99f) Sketch.Text(head, $"courage {m.Courage:0%}", m.Afraid ? angry : Color.White.Fade(.6f));
     }
 
