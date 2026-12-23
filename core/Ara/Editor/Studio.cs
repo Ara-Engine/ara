@@ -5,7 +5,7 @@ namespace Ara.Editor;
 sealed class StudioState
 {
     public float Left { get; set; } = 264; public float Right { get; set; } = 336; public float Bottom { get; set; } = 232; public float Zoom { get; set; }
-    public bool BottomOpen { get; set; } = true; public bool Grid { get; set; } = true; public bool Icons { get; set; } = true; public bool Colliders { get; set; } public bool Wires { get; set; }
+    public bool BottomOpen { get; set; } = true; public bool Grid { get; set; } = true; public bool Icons { get; set; } = true; public bool Colliders { get; set; } public bool Wires { get; set; } public bool WorkLight { get; set; }
     public bool Snap { get; set; } public bool Local { get; set; } public float MoveStep { get; set; } = .5f; public float TurnStep { get; set; } = 15; public float ScaleStep { get; set; } = .1f;
     public string Scene { get; set; } = ""; public Dictionary<string, float[]> Views { get; set; } = [];
     /// <summary>Selected when the code was compiled again, as places in the tree.</summary>
@@ -292,7 +292,7 @@ static class Studio
         yield return C("Add component to the selection", "puzzle", "", () => { if (Selected.Count > 0) Later(() => Inspector.Parts(Selected)); });
         yield return C("Duplicate", "copy-plus", "Ctrl D", Duplicate); yield return C("Delete", "trash-2", "Del", () => History.Delete(Tops)); yield return C("Group", "folder", "Ctrl G", Group); yield return C("Drop to the ground", "arrow-down-to-line", "End", DropDown); yield return C("Let it fall and settle", "package-open", "Shift End", Settle);
         yield return C("Show the selection", "focus", "F", () => Stage.Frame(Selected)); yield return C("Move the game camera here", "camera", "Ctrl Shift F", Stage.CameraHere); yield return C("Only the view", "maximize", "F11", () => wide = !wide);
-        yield return C("Grid", "grid-3x3", "", () => State.Grid = !State.Grid); yield return C("Collision shapes", "shapes", "", () => State.Colliders = !State.Colliders); yield return C("Triangles", "triangle", "", () => { State.Wires = !State.Wires; Native.ara_wireframe(State.Wires ? 1 : 0); });
+        yield return C("Grid", "grid-3x3", "", () => State.Grid = !State.Grid); yield return C("Work light", "flashlight", "L", () => State.WorkLight = !State.WorkLight); yield return C("Collision shapes", "shapes", "", () => State.Colliders = !State.Colliders); yield return C("Triangles", "triangle", "", () => { State.Wires = !State.Wires; Native.ara_wireframe(State.Wires ? 1 : 0); });
         yield return C("View in perspective", "video", "Num 5", () => Stage.Flat = 0); yield return C("View from above", "video", "Num 7", () => Stage.Face(Vector3.UnitY)); yield return C("View from the front", "video", "Num 1", () => Stage.Face(-Vector3.UnitZ)); yield return C("View from the right", "video", "Num 3", () => Stage.Face(Vector3.UnitX));
         yield return C("Weather settings", "cloud-sun", "", () => { Select(); Panel = 1; }); yield return C("Picture settings", "aperture", "", () => { Select(); Panel = 2; });
         foreach (var z in new[] { 0f, 1, 1.25f, 1.5f, 2 }) yield return new(z == 0 ? "Interface size automatic" : $"Interface size {z * 100:0} %", "scaling", () => State.Zoom = z);
@@ -322,7 +322,7 @@ static class Studio
         if (Painter.Active && !P(Key.Escape)) { Painter.Keys(); return; }
         if (P(Key.B) && Painter.Map != null) { Painter.Active = true; return; }
         if (P(Key.Q)) Set(Tool.Select); if (P(Key.W)) Set(Tool.Move); if (P(Key.E)) Set(Tool.Turn); if (P(Key.R)) Set(Tool.Scale); if (P(Key.T) && Gizmo.Line != null) Set(Tool.Points);
-        if (P(Key.B) && HasGround) Brush.Active = !Brush.Active; if (P(Key.X)) State.Local = !State.Local; if (P(Key.G)) State.Snap = !State.Snap;
+        if (P(Key.B) && HasGround) Brush.Active = !Brush.Active; if (P(Key.X)) State.Local = !State.Local; if (P(Key.L)) State.WorkLight = !State.WorkLight; if (P(Key.G)) State.Snap = !State.Snap;
         if (P(Key.F)) Stage.Frame(Selected); if (P(Key.End)) { if (shift) Settle(); else DropDown(); } if (P(Key.F2) && Selected.Count == 1) Tree.Rename(Selected[0]);
         if ((P(Key.Delete) || P(Key.Backspace)) && !Gizmo.HasPoint) History.Delete(Tops); if (P(Key.Escape)) { if (Painter.Active) Painter.Active = false; else if (Brush.Active) Brush.Active = false; else if (!Ui.AnyOpen) Select(); }
     }

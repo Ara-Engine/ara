@@ -136,10 +136,18 @@ public sealed unsafe class Animator : Component
     /// <summary>Set by a film: it shows these clips in the next frame, over its own as far as they leave room.</summary>
     internal readonly List<(int clip, float time, float weight, float[]? bones, int path)> Shown = [];
     /// <summary>Show them now, while nothing plays. The pose of the model itself when there are none.</summary>
-    internal void Show() { if (Model == null || Root == 0) return; var f = new Frames(stackalloc AraClipState[16]); foreach (var (clip, time, weight, bones, path) in Shown) f.Add(clip, time, weight, bones, path: path); Shown.Clear(); fixed (AraClipState* s = f.List) Native.ara_instance_pose(Root, s, f.Count, 0); }
+    internal void Show() { if (Model == null || Root == 0) return; shown = App.Clock; posed = default; var f = new Frames(stackalloc AraClipState[16]); foreach (var (clip, time, weight, bones, path) in Shown) f.Add(clip, time, weight, bones, path: path); Shown.Clear(); fixed (AraClipState* s = f.List) Native.ara_instance_pose(Root, s, f.Count, 0); }
+    protected internal override bool InEditor => true;
+    double shown = -1; (ulong, string) posed; bool lived; // it has played, and stays as it was
+    /// <summary>While editing it stands as its animation begins, or idle if it walks by itself.</summary>
+    void Stand(Model model)
+    {
+        var name = Clip != "" ? Clip : Get<Gait>()?.Idle ?? ""; if (name == "" || posed == (Root, name) || App.Clock - shown < .25) return; posed = (Root, name); if (!Has(name)) model.Borrow(); if (!Has(name)) return;
+        var f = new Frames(stackalloc AraClipState[16]); f.Add(model.ClipIndex(name), 0, 1); fixed (AraClipState* s = f.List) Native.ara_instance_pose(Root, s, f.Count, 0);
+    }
     public override void Frame()
     {
-        if (Model is not { } model || view!.Root == 0) return;
+        if (Model is not { } model || view!.Root == 0) return; if (!World.Playing) { if (!lived) Stand(model); return; } lived = true;
         var f = new Frames(stackalloc AraClipState[16]); float back = (1 - Time.Blend) * Time.Step * Speed;
         int Path(in Playing p) => p.loop ? 1 : RootMotion || model.Clips[p.clip].Travel > model.Bounds.Size.Y * .35f ? 2 : 0;
         if (!Shown.Exists(s => s.bones == null && s.weight >= 1))

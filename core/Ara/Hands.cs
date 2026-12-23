@@ -54,6 +54,7 @@ public sealed class Held : Component
     [Range(.01f, .08f)] public float Thick { get; set; } = .032f;
     /// <summary>Turns the item in the fist, in degrees: positive lifts the point of a sword that hangs down.</summary>
     [Range(-90, 90)] public float Tilt { get; set; }
+    protected internal override bool InEditor => true;
     Hand? hand, other; ModelView.Handle? bone; Model? made;
     public override void LateFrame()
     {

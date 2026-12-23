@@ -13,12 +13,12 @@ sealed class Suit : Component
     /// <summary>One of them, on its feet at a place, with sword and shield.</summary>
     public static Suit Stand(Vector3 at, float yaw, Color cloth, bool walks = false)
     {
-        var knight = World.Model("engine/models/knight.glb", at, 1.04f, Maths.Yaw(yaw)); knight.Dress("cloth", new Material(cloth, .95f)); knight.Hold(Arms.Sword()); knight.Strap(Arms.Shield(cloth, cross: "#8d8468")); knight.Node.Name = "Suit of armour";
+        var knight = World.Model("engine/models/knight.glb", at, 1.04f, Maths.Yaw(yaw)); knight.Dress("cloth", new Material(cloth, .95f)); knight.Hold(Arms.Sword()); knight.Strap(Arms.Shield(cloth, cross: "#8d8468")); knight.Node.Name = "Suit of armour"; knight.Node.Add<Animator>(a => { a.Clip = "idle"; a.Speed = 0; });
         var suit = knight.Node.Add<Suit>(s => s.Walks = walks); return walks ? Walking = suit : suit;
     }
     public override void Start()
     {
-        moves = Node.Add<Animator>(a => { a.Clip = "idle"; a.Speed = 0; }); if (!Walks) { Node.Add<Body>(b => { b.Kind = BodyKind.Static; b.Shapes = [Shape.Capsule(.3f, 1.8f).At(new(0, .9f, 0))]; }); return; }
+        moves = Get<Animator>()!; if (!Walks) { Node.Add<Body>(b => { b.Kind = BodyKind.Static; b.Shapes = [Shape.Capsule(.3f, 1.8f).At(new(0, .9f, 0))]; }); return; }
         body = Node.Add<Character>(c => { c.Radius = .3f; c.Speed = 1.5f; c.Grip = 60; }); Node.Add<Gait>(); Node.Add<Steps>(s => { s.Sounds = "engine/sounds/step_metal"; s.Weight = 1.8f; }); walker = Node.Add<Walker>(w => w.Near = .5f);
     }
     public override void Tick()

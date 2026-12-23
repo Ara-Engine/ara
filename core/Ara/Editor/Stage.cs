@@ -30,8 +30,16 @@ static unsafe class Stage
         if (Ui.Dock is not { } d || !d.Equals(px)) { Ui.Dock = px; Native.ara_viewport((int)px.X, (int)px.Y, (int)px.W, (int)px.H); }
 
         if (Studio.OwnCamera) { World.EditorCamera = Send; Fly(); } else { World.EditorCamera = null; Studio.Flying = false; cut = true; }
-        App.Capture();
+        App.Capture(); Shine();
     }
+    /// <summary>A lamp that goes with this view, for places that are dark on purpose. The game never has it.</summary>
+    static void Shine()
+    {
+        if (!Studio.State.WorkLight || !Studio.OwnCamera) { lamp?.Node.Destroy(); lamp = null; return; }
+        if (lamp is not { Alive: true }) { var n = World.Spawn("Work light"); n.Helper = true; World.Ready(lamp = n.Add<Light>(l => { l.Power = 90; l.Range = 90; l.Color = "#fff4e6"; })); }
+        lamp.Node.Position = At + Vector3.UnitY * .4f;
+    }
+    static Light? lamp;
     static void Send()
     {
         if (Timeline.Lens is { } l) { Plane.Leave(); Camera.Send(l.At, l.Turn, l.Fov, .05f, 20000, 0, l.Focus, l.Aperture, l.Shot != shot); shot = l.Shot; cut = true; return; }
@@ -322,7 +330,7 @@ static unsafe class Stage
         float w = 30 * 2 + 8;
         var right = Bar(r.Right - 10 - w - 100, w);
         if (Skin.Tool(right.CutLeft(28, 2), "eye", "What to show")) Skin.Menu([
-            new("Grid", On: s.Grid, Do: () => s.Grid = !s.Grid), new("Icons", On: s.Icons, Do: () => s.Icons = !s.Icons),
+            new("Grid", On: s.Grid, Do: () => s.Grid = !s.Grid), new("Icons", On: s.Icons, Do: () => s.Icons = !s.Icons), new("Work light", Keys: "L", On: s.WorkLight, Do: () => s.WorkLight = !s.WorkLight),
             new("Collision shapes", On: s.Colliders, Do: () => s.Colliders = !s.Colliders), new("Triangles", On: s.Wires, Do: () => { s.Wires = !s.Wires; Native.ara_wireframe(s.Wires ? 1 : 0); }),
             Skin.Item.Break, new("Weather effects", On: !Studio.PlainWeather, Do: () => Studio.PlainWeather = !Studio.PlainWeather), Skin.Item.Break,
             .. App.Alone.Select((name, i) => new Skin.Item(i == 0 ? "The picture" : "Only " + name, On: alone == i, Do: () => Native.ara_look(alone = i)))]);

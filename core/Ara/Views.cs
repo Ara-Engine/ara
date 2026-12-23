@@ -507,7 +507,8 @@ public static partial class World
     /// <summary>A mesh in the world. Add a body to make it solid. Without a name it is called after the mesh, so Kit.Barrel makes a Barrel.</summary>
     public static Node Show(Mesh mesh, Material? material = null, Vector3 at = default, Quaternion? rotation = null, BodyKind? body = null, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(mesh))] string? name = null)
     {
-        var kind = mesh.Source?.Split(' ', '/')[0] ?? name?.Split('(', '[', ' ')[0].Split('.').LastOrDefault(w => w is not ("" or "Value" or "Mesh" or "Build" or "Pick" or "Get")) ?? "mesh";
+        bool told = name != null && char.IsUpper(name[0]) && name.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '\'' or ','); // a name, and not the code that made the mesh
+        var kind = told ? name! : mesh.Source?.Split(' ', '/')[0] ?? name?.Split('(', '[', ' ')[0].Split('.').LastOrDefault(w => w is not ("" or "Value" or "Mesh" or "Build" or "Pick" or "Get")) ?? "mesh";
         var n = Spawn(char.ToUpperInvariant(kind[0]) + kind[1..], at, rotation);
         n.Add<MeshView>(v => { v.Mesh = mesh; v.Material = material; });
         if (body is { } k) n.Add<Body>(b => b.Kind = k);

@@ -690,7 +690,7 @@ The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` w
 
 ## Things that surprise people
 
-- The editor holds the game still and starts only what is made for looking at. A component of yours that builds things in its `Start` takes part with `protected override bool InEditor => true;`. If nothing would be there or no light, the editor lets the whole game run for a third of a second and shows what it built.
+- The editor holds the game still and starts only what is made for looking at. Figures stand as their animation begins. `L` lights a dark level with a lamp that only the editor has. A component of yours that builds things in its `Start` takes part with `protected override bool InEditor => true;`. If nothing would be there or no light, the editor lets the whole game run for a third of a second and shows what it built.
 - Set a component up in the callback, `Node.Add<Light>(l => l.Range = 30)`, so its `Start` sees the values. `World.Ready(component)` starts one at once when the next lines need it.
 - `World.Model(path, at, scale)`: the third argument is the scale.
 - A static thing with a `Body` does not move. Use `BodyKind.Kinematic` for doors and lifts, and move it in `Tick`.

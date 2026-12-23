@@ -873,7 +873,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `bool Both` The other hand closes around it as well. Bringing it there is up to the movement.
 - `float Thick` How thick the handle is.
 - `float Tilt` Turns the item in the fist, in degrees: positive lifts the point of a sword that hangs down.
-- `ModelView View; bool Left`
+- `ModelView View; bool Left; bool InEditor`
 
 ## Lake
 
@@ -1773,7 +1773,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `bool RootMotion` Animations played with Play and Overlay move the figure over the ground, instead of code. In Moves, each state decides for itself.
 - `Moves Moves` States and what leads from one to another. Play and Overlay still work on top.
 - `string Current` Name of the animation or state that has the most influence now.
-- `float Speed`
+- `float Speed; bool InEditor`
 - `event Action<string> Moment` A moment of a movement has come, see Moves.On.
 - `bool Has(string name)` Whether the model has an animation with this name.
 - `void Play(string name, float fade = 0.2, bool loop = true, float speed = 1, bool restart = false, Action done = null)` Change to an animation. Playing the current one again does nothing unless restart is set. Over Moves it plays until Go, or until it ends when it does not loop.

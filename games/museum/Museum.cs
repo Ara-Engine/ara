@@ -102,7 +102,7 @@ static class Museum
     static void Sign(string room, Side side, float along, string text, float up = 2.72f) { var (at, turn) = Wall(room, side, along, up); World.Show(Mesh.Build(b => { b.Part(brass); b.Letters(text, .17f, .04f); }), null, at + Vector3.Transform(Vector3.UnitZ, turn) * .02f, turn, name: "Sign"); }
     static void Case(Vector3 at, Mesh what, string name)
     {
-        Plinth(at, new(1.3f, .85f, .6f), 180, name); World.Show(what, null, at + new Vector3(-.3f, .93f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI / 2)); World.Show(Mesh.Box(new(1.26f, .42f, .56f)), Material.Glass("#dfeee8"), at + Vector3.UnitY * 1.06f, null, BodyKind.Static, "Glass").Get<Body>()!.Layer = Layers.Debris;
+        Plinth(at, new(1.3f, .85f, .6f), 180, name); World.Show(what, null, at + new Vector3(-.3f, .93f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI / 2), name: "Arms"); World.Show(Mesh.Box(new(1.26f, .42f, .56f)), Material.Glass("#dfeee8"), at + Vector3.UnitY * 1.06f, null, BodyKind.Static, "Glass").Get<Body>()!.Layer = Layers.Debris;
     }
     static void Rope(Vector3 a, Vector3 b) => World.Show(Mesh.Build(m =>
     {

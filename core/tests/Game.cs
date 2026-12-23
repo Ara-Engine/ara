@@ -625,6 +625,17 @@ static class EditorTests
         }
         finally { World.Playing = true; }
     }
+    [Test] static void FiguresStandInTheEditorAsTheyBegin()
+    {
+        World.Clear(); var knight = World.Model("engine/models/knight.glb"); knight.Node.Add<Animator>(a => a.Clip = "idle"); knight.Strap(Arms.Shield(Color.White)); var hand = knight.Part("Bip01 L Hand")!;
+        World.Playing = false;
+        try
+        {
+            World.StartPending(); World.RunFrame(Time.Step, 1); World.RunFrame(Time.Step, 1); float wide = MathF.Abs(hand.World.Translation.X); Check.That(wide < .55f, $"The arms hang down, but a hand is {wide:0.00} m to the side");
+            var shield = World.All<Held>().First().Node.Position; Check.That(shield.Y > .7f && Vector3.Distance(shield, hand.World.Translation) < .5f, $"The shield is on the arm, not at {shield}");
+        }
+        finally { World.Playing = true; }
+    }
     [Test] static void UndoTakesEveryEditBack()
     {
         Ara.Editor.History.Clear();
