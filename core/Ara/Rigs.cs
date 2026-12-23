@@ -180,7 +180,7 @@ public sealed class Gait : Component
         air = body.Grounded || body.Swimming ? 0 : air + Time.Step;
         if (air > .08f && (body.Velocity.Y > 1 || air > .3f)) { if (body.Velocity.Y < -3 && Has(Fall)) figure.Play(Fall, .35f); else if (!jumped && Has(Jump)) figure.Play(Jump, .1f, model.Clips[model.ClipIndex(Jump)].Seconds > .5f); jumped = true; return; }
         if (jumped && body.Grounded) { jumped = false; if (Has(Land) && speed < 2) figure.Overlay(Land); }
-        speed = Maths.Damp(speed, new Vector2(body.Velocity.X, body.Velocity.Z).Length(), 12, Time.Step);
+        figure.Walks = true; speed = new Vector2(figure.Going.X, figure.Going.Z).Length() * size;
         Step(figure, model, size);
     }
     Vector3? last;

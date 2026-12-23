@@ -4,7 +4,7 @@ return App.Run(args, "Breach", () =>
     World.Day(Numbers("hour") is [var hour, ..] ? hour : 17); Base.Make(); Base.Broken = 0;
     // The watch: at the gate, on rounds through the yard, and inside the station
     World.Spawn<Guard>(Base.On(-4.8f, -35), g => { g.Post = true; g.Yaw = 175; }); World.Spawn<Guard>(Base.On(5, -40.5f), g => { g.Post = true; g.Yaw = 200; });
-    foreach (var round in (Vector3[][])[[Base.On(-20, -30), Base.On(-38, -24), Base.On(-24, -8), Base.On(-8, -20)], [Base.On(20, -30), Base.On(38, -28), Base.On(38, -2), Base.On(20, 2), Base.On(12, -16)], [Base.On(10, 10), Base.On(26, 14), Base.On(26, 33), Base.On(8, 31)], [Base.On(-12, 10), Base.On(-20, 26), Base.On(-32, 30), Base.On(-20, 2)]])
+    foreach (var round in (Vector3[][])[[Base.On(-20, -30), Base.On(-28, -26.5f), Base.On(-24, -8), Base.On(-8, -20)], [Base.On(20, -30), Base.On(38, -28), Base.On(38, -2), Base.On(20, 2), Base.On(12, -16)], [Base.On(10, 10), Base.On(26, 14), Base.On(26, 33), Base.On(8, 31)], [Base.On(-12, 10), Base.On(-20, 26), Base.On(-32, 30), Base.On(-20, 2)]])
         World.Spawn<Guard>(round[0], g => g.Route = round);
     World.Spawn<Guard>(Base.On(-5, 21, .2f), g => { g.Post = true; g.Yaw = 200; }); World.Spawn<Guard>(Base.On(-4, 18.6f, 3.3f), g => { g.Post = true; g.Yaw = 180; });
 

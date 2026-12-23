@@ -90,12 +90,14 @@ public sealed unsafe class Animator : Component
 
     // ---- time
     /// <summary>How it moves over the ground, seen from itself and as a figure of normal size, for Moves and for the feet.</summary>
-    internal Vector3 Going; internal float Turning; internal bool Grounded = true;
+    internal Vector3 Going; internal float Turning; internal bool Grounded = true, Walks;
     Vector3? last; float facing;
+    /// <summary>Whoever pushes against a wall gets nowhere, whatever speed it wishes for.</summary>
+    void Slow(ref Vector3 v, Vector3 here, Vector3 ground) { if (last is not { } l) return; var real = (here - l) / Time.Step - ground; if (real.Flat().LengthSquared() < v.Flat().LengthSquared()) v = new(real.X, v.Y, real.Z); }
     void Sense()
     {
         float size = MathF.Max(.01f, new Vector3(Node.Matrix.M31, Node.Matrix.M32, Node.Matrix.M33).Length()), dt = Time.Step; Vector3 v; var here = Node.Position; var body = Node.Above<Character>();
-        if (body is { Enabled: true }) { v = body.Velocity - (body.Ground is Body g ? g.Velocity : default); Grounded = body.Grounded; } else { v = last is { } l ? (here - l) / dt : default; Grounded = true; if (v.LengthSquared() > 60 * 60) v = Vector3.Zero; }
+        if (body is { Enabled: true }) { v = body.Velocity - (body.Ground is Body g ? g.Velocity : default); Grounded = body.Grounded; Slow(ref v, here, body.Ground is Body on ? on.Velocity : default); } else { v = last is { } l ? (here - l) / dt : default; Grounded = true; if (v.LengthSquared() > 60 * 60) v = Vector3.Zero; }
         last = here; var forward = Node.Forward; float now = MathF.Atan2(forward.X, forward.Z);
         Going = Maths.Damp(Going, new Vector3(Vector3.Dot(v, Node.Right), v.Y, Vector3.Dot(v, forward)) / size, 12, dt); Turning = Maths.Damp(Turning, Maths.AngleDelta(facing, now) / Maths.Degrees / dt, 14, dt); facing = now;
         if (player != null) player.Know(new Vector2(Going.X, Going.Z).Length(), Going.Z, Going.X, v.Y / size, Turning, Grounded, body?.Swimming == true);
@@ -109,7 +111,7 @@ public sealed unsafe class Animator : Component
     public override void Tick()
     {
         if (Model is not { } model || Root == 0) return; Run();
-        float dt = Time.Step * Speed; (Vector3, float)? travel = null; if (player != null || feet != null) Sense();
+        float dt = Time.Step * Speed; (Vector3, float)? travel = null; if (player != null || feet != null || Walks) Sense();
         if (main.on)
         {
             float length = model.Clips[main.clip].Seconds; double before = main.time; main.time += dt * main.speed; if (RootMotion) travel = Way(main, before, main.loop);

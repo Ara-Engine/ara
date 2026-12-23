@@ -227,7 +227,7 @@ sealed unsafe class Mix
         for (int i = 0; i < parts.Length; ++i)
         {
             var c = model.Clips[parts[i].Clip]; float at = parts[i].At.Length(); share[i] = i == 0 ? 1 : 0;
-            if (Walks(i)) { stride[i] = at * c.Seconds / Math.Max(1, c.Cycles); if (c.Stride > 0 && at / c.Stride is < .4f or > 2.5f) paced = false; }
+            if (Walks(i)) { stride[i] = (c.Stride > 0 ? c.Stride : at) * c.Seconds / Math.Max(1, c.Cycles); if (c.Stride > 0 && at / c.Stride is < .4f or > 2.5f) paced = false; }
         }
     }
     /// <summary>Goes through steps, instead of standing or doing something else.</summary>

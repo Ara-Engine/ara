@@ -4,7 +4,7 @@ namespace Ara.Editor;
 static class Timeline
 {
     public static Film? Film { get; private set; } static Cinema? on; static bool own;
-    static float time, left, per = 90; static bool playing, record, through = true, curves, stale = true, built = true, engaged;
+    static float time, left, per = 90; static bool fit, playing, record, through = true, curves, stale = true, built = true, engaged;
     static readonly List<Cue> chosen = []; static Track? track;
     public static IReadOnlyList<Cue> Chosen => chosen; public static Track? Picked => track;
     /// <summary>The inspector shows cues while the last click was in this panel.</summary>
@@ -13,7 +13,7 @@ static class Timeline
     const float Row = 26, Names = 216;
 
     // ---- which film
-    public static void Show(Film f, Cinema? at = null) { Rest(); Film = f; on = at; chosen.Clear(); track = f.Tracks.FirstOrDefault(); time = 0; left = 0; per = 90; stale = built = true; Studio.Tab = 3; }
+    public static void Show(Film f, Cinema? at = null) { Rest(); Film = f; on = at; chosen.Clear(); track = f.Tracks.FirstOrDefault(); time = 0; fit = true; stale = built = true; Studio.Tab = 3; }
     public static void Show(string path) { if (Document.Load(typeof(Film), path) is Film f) Show(f); }
     static Cinema Stand()
     {
@@ -163,6 +163,7 @@ static class Timeline
         Bar(r.CutTop(34, 1), live);
         if (Film == null) { Skin.Note(new(r.X, r.Y - 20, r.W, r.H), "film", "No film is open", "Press New film for a cutscene, or open one. Then move the view and press K for the first camera."); return; }
         var ruler = r.CutTop(24, 1); lanes = new(r.X + Names, r.Y, r.W - Names, r.H); Ruler(new(lanes.X, ruler.Y, lanes.W, ruler.H), live); Ui.Box(new(r.X, ruler.Y, Names, ruler.H), Skin.Well); Ui.Text($"{Film.Tracks.Count} tracks", new Rect(r.X + 12, ruler.Y, Names, ruler.H), 11.5f, Skin.Faint);
+        if (fit && lanes.W > 50) { fit = false; Fit(); }
         float all = Film.Tracks.Count * Row + 30, most = MathF.Max(0, all - r.H); if (over && !curves && Input.Wheel.Y != 0 && !Input.Down(Key.LeftCtrl) && Ui.Mouse.X < lanes.X) scroll -= Input.Wheel.Y * Row; if (track != shown && (shown = track) != null && Film.Tracks.IndexOf(track!) is >= 0 and var row) scroll = MathF.Min(MathF.Max(scroll, (row + 1) * Row - r.H), row * Row); scroll = Math.Clamp(scroll, 0, most);
         using (Ui.Clip(new(r.X, r.Y, Names - 1, r.H))) for (int i = 0; i < Film.Tracks.Count; ++i) NameRow(new(r.X, r.Y + i * Row - scroll, Names - 1, Row), Film.Tracks[i], live);
         using (Ui.Clip(lanes)) { Ui.Box(lanes, Skin.Well); Work(live); if (curves && track != null) Curves(track); else for (int i = 0; i < Film.Tracks.Count; ++i) Lane(new(lanes.X, r.Y + i * Row - scroll, lanes.W, Row - 1), Film.Tracks[i]); float x = X(time); Ui.Box(new(x - .75f, lanes.Y, 1.5f, lanes.H), record ? Skin.Red : Skin.Accent); if (X(Film.Length) is var end) Ui.Box(new(end, lanes.Y, MathF.Max(0, lanes.Right - end), lanes.H), Color.Black.Fade(.25f)); if (drag == Drag.Box) { var b = Box(); Ui.Box(b, Skin.Accent.Fade(.1f)); Ui.Outline(b, Skin.Accent.Fade(.8f)); } }
@@ -329,7 +330,7 @@ static class Timeline
             for (int i = 0; i < 4; ++i) { Line(lens.At, corners[i], ink.Fade(.7f), 1.2f); Line(corners[i], corners[(i + 1) % 4], ink, 1.8f); } Line(At(-.4f, 1.12f), At(0, 1.6f), ink, 1.8f); Line(At(0, 1.6f), At(.4f, 1.12f), ink, 1.8f); Line(At(.4f, 1.12f), At(-.4f, 1.12f), ink, 1.8f);
         }
         float bar = seen && Film.Bars ? MathF.Max(0, (r.H - r.W / 2.39f) / 2) : 0; if (bar > 0) { Ui.Box(new(r.X, r.Y, r.W, bar), Color.Black); Ui.Box(new(r.X, r.Bottom - bar, r.W, bar), Color.Black); }
-        if (seen && c.Black > 0) Ui.Box(r, Color.Black.Fade(c.Black * .92f)); if (c.Line(time, out var who, out var shown) is { } words) { float size = Math.Clamp(r.W / 46, 13, 28); var line = (who != "" ? who + ":  " : "") + words; Ui.Text(line, new Rect(r.X, r.Bottom - MathF.Max(bar, 30) - size * 2 + 1.5f, r.W, size * 1.4f), size, Color.Black.Fade(shown), Align.Center, Font.Medium); Ui.Text(line, new Rect(r.X, r.Bottom - MathF.Max(bar, 30) - size * 2, r.W, size * 1.4f), size, Color.White.Fade(shown), Align.Center, Font.Medium); }
+        if (seen && c.Black > 0) Ui.Box(r, Color.Black.Fade(c.Black * .92f)); if (seen && c.Line(time, out var who, out var shown) is { } words) { float size = Math.Clamp(r.W / 46, 13, 28); var line = (who != "" ? who + ":  " : "") + words; Ui.Text(line, new Rect(r.X, r.Bottom - MathF.Max(bar, 30) - size * 2 + 1.5f, r.W, size * 1.4f), size, Color.Black.Fade(shown), Align.Center, Font.Medium); Ui.Text(line, new Rect(r.X, r.Bottom - MathF.Max(bar, 30) - size * 2, r.W, size * 1.4f), size, Color.White.Fade(shown), Align.Center, Font.Medium); }
     }
     static void Line(Vector3 a, Vector3 b, Color color, float width) { Vector3 s = Stage.Spot(a), e = Stage.Spot(b); if (s.Z > .05f && e.Z > .05f) Ui.Line(new(s.X, s.Y), new(e.X, e.Y), color, width); }
 }
