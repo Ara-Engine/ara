@@ -60,7 +60,7 @@ public static partial class World
     public static void Clear()
     {
         foreach (var n in roots.ToArray()) n.Destroy();
-        timers.Clear(); tweens.Clear(); movers.Clear(); touched.Clear(); Flecks.Clear(); Net.Cleared();
+        timers.Clear(); foreach (var s in sequences.ToArray()) s.Stop(); sequences.Clear(); tweens.Clear(); movers.Clear(); touched.Clear(); Flecks.Clear(); Net.Cleared();
         Native.ara_physics_reset();
     }
     public static void ResetClock() { Time.Tick = 0; Time.Now = 0; Time.Scale = 1; }
@@ -192,7 +192,7 @@ public static partial class World
         Time.Delta = Time.Step;
         StartPending();
         Net.Tick(); StartPending();
-        RunTimers();
+        RunTimers(); RunSequences();
         tick.Run(static c => c.Tick());
         ApplyTouched();
         using (new App.Timed("Physics")) Physics.Step();
@@ -255,6 +255,14 @@ public static partial class World
             try { using (new App.Timed("World.After")) t.action(); } catch (Exception e) { Log.Error($"Timer: {e}"); App.Failures++; }
         }
     }
+    static readonly List<Sequence> sequences = [];
+    /// <summary>
+    /// Let something happen step by step: a method that returns IEnumerable&lt;Wait&gt; and waits with "yield return". It begins at once, goes by game time and ends with the node.
+    /// In a component call Begin, which also stands still while the component is off.
+    /// </summary>
+    public static Sequence Begin(IEnumerable<Wait> steps, Node? node = null) => Begin(steps, null, node);
+    internal static Sequence Begin(IEnumerable<Wait> steps, Component? owner, Node? node) { var s = new Sequence(steps, owner, node); if (s.Step()) sequences.Add(s); return s; }
+    static void RunSequences() { int n = sequences.Count; for (int i = 0; i < n && i < sequences.Count; ++i) if (!sequences[i].Step()) { sequences.RemoveAt(i--); --n; } }
     struct Tweening { public float time, seconds; public Action<float> step; public Ease ease; public Action? done; public Component? owner; }
     static readonly List<Tweening> tweens = [];
     /// <summary>Drive a value from 0 to 1 over some seconds.</summary>

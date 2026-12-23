@@ -31,7 +31,15 @@ public static class Assets
         if (missing.TryAdd(path, true)) Log.Error($"Missing asset: {path}");
         return null;
     }
-    public static string Full(string path) => Path.IsPathRooted(path) ? path : path.StartsWith("engine/") ? Path.Combine(App.EngineRoot, "assets", path[7..]) : Path.Combine(App.AssetRoot, path);
+    public static string Full(string path) => Path.IsPathRooted(path) ? path : Mods.Over(path) ?? Own(path);
+    /// <summary>The same without mods.</summary>
+    static string Own(string path) => path.StartsWith("engine/") ? Path.Combine(App.EngineRoot, "assets", path[7..]) : Path.Combine(App.AssetRoot, path);
+    /// <summary>What there is in a folder of Assets, such as Files("levels", "*.scene"), in the order of the names. What mods bring is among them, so players can add levels.</summary>
+    public static IReadOnlyList<string> Files(string folder, string pattern = "*")
+    {
+        folder = folder.Replace('\\', '/').Trim('/'); var full = Own(folder); var own = Directory.Exists(full) ? Directory.EnumerateFiles(full, pattern, SearchOption.AllDirectories).Select(f => (folder == "" ? "" : folder + "/") + Path.GetRelativePath(full, f).Replace('\\', '/')) : [];
+        return [.. own.Concat(Mods.Files.Where(f => (folder == "" || f.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase)) && System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pattern, Path.GetFileName(f)))).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+    }
     public static bool Exists(string path) => File.Exists(Full(path));
     static readonly ConcurrentDictionary<string, bool> missing = [];
     internal static uint Stamp(ref uint slot, uint value) => slot = value;

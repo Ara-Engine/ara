@@ -77,8 +77,7 @@ public static class Language
     };
 
     // ---- files
-    static string Folder => Path.Combine(App.AssetRoot, "languages");
-    static IEnumerable<(string code, string path)> Files() => Directory.Exists(Folder) ? Directory.EnumerateFiles(Folder, "*.txt").Select(p => (Path.GetFileNameWithoutExtension(p).ToLowerInvariant(), p)) : [];
+    static IEnumerable<(string code, string path)> Files() => Assets.Files("languages", "*.txt").Select(p => (Path.GetFileNameWithoutExtension(p).ToLowerInvariant(), Assets.Full(p)));
     static Dictionary<string, string>? Load(string code)
     {
         if (loaded.TryGetValue(code, out var d)) return d;

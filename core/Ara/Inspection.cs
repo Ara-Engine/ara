@@ -8,9 +8,9 @@ namespace Ara;
 /// </summary>
 static unsafe class Inspection
 {
-    sealed record Finding(bool Fault, string Text, Vector3? At = null, float Size = 1, Vector3 From = default) { public string? Eye; }
+    internal sealed record Finding(bool Fault, string Text, Vector3? At = null, float Size = 1, Vector3 From = default, Node? Node = null) { public string? Eye; }
     static readonly List<Finding> found = [];
-    static void Say(bool fault, string text, Vector3? at = null, float size = 1, Vector3 from = default) => found.Add(new(fault, text, at, size, from));
+    static void Say(bool fault, string text, Vector3? at = null, float size = 1, Vector3 from = default, Node? node = null) => found.Add(new(fault, text, at, size, from, node));
 
     /// <summary>Something that is drawn: a node with its mesh, or a part of a model.</summary>
     sealed record Piece(Node Node, Mesh Mesh, Matrix4x4 Matrix, ulong Look, string Part, bool Solid) { public Bounds Box = Mesh.Bounds.Moved(Matrix); public bool Moved; }
@@ -34,6 +34,8 @@ static unsafe class Inspection
         foreach (var l in Log.lines.ToArray()) if (l.Level is "error" or "warning" && said.Add(l.Text) && ++k <= 30) if (l.Text.StartsWith("Missing asset: ") && found.FindIndex(f => f.Text.Contains($" names {l.Text[15..]},")) is >= 0 and var i) found[i] = found[i] with { Fault = true }; else Say(l.Level == "error", l.Text.Split('\n')[0]); // what the game itself complained about, once each
         return texts;
     }
+    /// <summary>The same for the editor, which has the interface to itself: only what stands in the scene and in the files.</summary>
+    internal static List<Finding> Scene() { found.Clear(); var pieces = Pieces(); Places(pieces); Twice(pieces); Flicker(pieces); Standing(pieces); if (World.Playing) { Falling(); Solid(pieces); } Files(); return [.. found.OrderByDescending(f => f.Fault)]; }
     static int count;
     static string Some(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
     static string At(Vector3 p) => FormattableString.Invariant($"{p.X:0.#},{p.Y:0.#},{p.Z:0.#}");
@@ -71,7 +73,7 @@ static unsafe class Inspection
         {
             var m = n.Matrix; float sum = m.M11 + m.M12 + m.M13 + m.M21 + m.M22 + m.M23 + m.M31 + m.M32 + m.M33 + m.M41 + m.M42 + m.M43;
             if (!float.IsFinite(sum)) { if (n.Parent == null || float.IsFinite(n.Parent.Matrix.M41)) Say(true, $"{Name(n)} has no place: its position, rotation or scale is not a number"); }
-            else if (n.LocalScale.X == 0 || n.LocalScale.Y == 0 || n.LocalScale.Z == 0) { if (pieces.Any(p => p.Node == n)) Say(false, $"{Name(n)} has a scale of zero, so nobody sees it", n.Position); }
+            else if (n.LocalScale.X == 0 || n.LocalScale.Y == 0 || n.LocalScale.Z == 0) { if (pieces.Any(p => p.Node == n)) Say(false, $"{Name(n)} has a scale of zero, so nobody sees it", n.Position, node: n); }
             else if (m.Translation.Length() > 30000 && pieces.Any(p => p.Node == n)) Say(false, $"{Name(n)} is {m.Translation.Length() / 1000:0} km from the origin, where movement gets coarse. Keep what one comes near to within 10 km");
         }
         pieces.RemoveAll(p => !float.IsFinite(p.Box.Min.X + p.Box.Max.X + p.Box.Min.Y + p.Box.Max.Y + p.Box.Min.Z + p.Box.Max.Z));
@@ -79,7 +81,7 @@ static unsafe class Inspection
         foreach (var group in pieces.Where(p => !p.Moved).GroupBy(p => p.Node))
         {
             var box = Around(group); if (!Corners(box).All(c => land.Covers(c.X, c.Z) && box.Max.Y < land.Height(c.X, c.Z) - .02f)) continue;
-            Say(false, $"{Name(group.Key)} is wholly under the ground, {land.Height(box.Center.X, box.Center.Z) - box.Max.Y:0.0} m deep. land.Height(x, z) says how high the ground is", box.Center with { Y = land.Height(box.Center.X, box.Center.Z) }, box.Radius, Vector3.UnitY);
+            Say(false, $"{Name(group.Key)} is wholly under the ground, {land.Height(box.Center.X, box.Center.Z) - box.Max.Y:0.0} m deep. land.Height(x, z) says how high the ground is", box.Center with { Y = land.Height(box.Center.X, box.Center.Z) }, box.Radius, Vector3.UnitY, group.Key);
         }
     }
     static Bounds Around(IEnumerable<Piece> some) => Around(some.Select(p => p.Box));
@@ -91,7 +93,7 @@ static unsafe class Inspection
     {
         static (int, int, int, int, int, int) Key(Matrix4x4 m) { static int R(float v) => (int)MathF.Round(v * 200); return (R(m.M41), R(m.M42), R(m.M43), R(m.M11 + m.M12 * 3), R(m.M22 + m.M23 * 3), R(m.M33 + m.M31 * 3)); }
         int n = 0; foreach (var g in pieces.Where(p => p.Box.Radius > .01f).GroupBy(p => (p.Mesh.Source ?? p.Mesh.Id.ToString(), p.Part, Key(p.Matrix))).Where(g => g.Select(p => p.Node).Distinct().Count() > 1).GroupBy(g => string.Join('|', g.Select(p => p.Node.Id))).Select(g => g.First()))
-            if (++n <= 12) Say(true, $"{string.Join(" and ", g.Select(p => Name(p.Node)).Distinct().Take(3))}: the same thing {g.Count()} times in one place, at {At(g.First().Matrix.Translation)}", g.First().Box.Center, g.First().Box.Radius);
+            if (++n <= 12) Say(true, $"{string.Join(" and ", g.Select(p => Name(p.Node)).Distinct().Take(3))}: the same thing {g.Count()} times in one place, at {At(g.First().Matrix.Translation)}", g.First().Box.Center, g.First().Box.Radius, node: g.Last().Node);
         if (n > 12) Say(true, $"{n - 12} more things are twice in one place");
     }
 
@@ -132,7 +134,7 @@ static unsafe class Inspection
         int told = 0; foreach (var g in shared.Where(s => s.Value.area > .03f && Visible(s.Value.middle, s.Value.normal)).OrderByDescending(s => s.Value.area).GroupBy(s => (Name(pieces[s.Key.one].Node), Name(pieces[s.Key.other].Node))))
         {
             var (pair, (area, middle, normal)) = g.First(); if (++told > 12) continue;
-            Say(true, $"{g.Key.Item1} and {g.Key.Item2} have surfaces in one plane, {(area < .1f ? $"{area * 10000:0} cm²" : $"{area:0.0} m²")} at {At(middle)}: they will flicker. Move one by a centimetre, or let one end inside the other", middle, Math.Clamp(MathF.Sqrt(area), .4f, 4), normal);
+            Say(true, $"{g.Key.Item1} and {g.Key.Item2} have surfaces in one plane, {(area < .1f ? $"{area * 10000:0} cm²" : $"{area:0.0} m²")} at {At(middle)}: they will flicker. Move one by a centimetre, or let one end inside the other", middle, Math.Clamp(MathF.Sqrt(area), .4f, 4), normal, pieces[pair.one].Node);
         }
         if (told > 12) Say(true, $"{told - 12} more pairs of things have surfaces in one plane");
     }
@@ -169,10 +171,10 @@ static unsafe class Inspection
             if (gap > 0) foreach (var c in Corners(t.box)) { var from = Vector3.Lerp(c, t.box.Center with { Y = c.Y }, .15f) - Vector3.UnitY * .001f; var hit = Native.ara_pick(from, -Vector3.UnitY, 6, &p, &normal, &d); if (hit != 0 && d < gap) { gap = d; over = (MeshView.Of(hit)?.Node ?? ModelView.Of(hit)?.Node) is { } under ? Name(under) : land != null ? "the ground" : "what is below"; } }
             if (gap is < .04f or > 6 || Wet(t.box.Center with { Y = t.box.Min.Y })) continue; var roof = Around(group.Select(i => things[i].box)); if (Native.ara_pick(roof.Center with { Y = roof.Max.Y + .001f }, Vector3.UnitY, .4f, &p, &normal, &d) is not 0 and var above && (MeshView.Of(above)?.Node ?? ModelView.Of(above)?.Node) is var u && (u == null || Editor.Stage.Extent(u) is { } wide && wide.Radius > roof.Radius * 2)) continue; // a lamp under a ceiling
             int others = group.Count() - 1;
-            if (++told <= 12) Say(false, $"{Name(t.node)}{(others > 0 ? $", with {Some(others, "thing")} on it," : "")} hangs {(gap < .995f ? $"{gap * 100:0} cm" : $"{gap:0.0} m")} above {over}, at {At(t.box.Center)}", t.box.Center, t.box.Radius);
+            if (++told <= 12) Say(false, $"{Name(t.node)}{(others > 0 ? $", with {Some(others, "thing")} on it," : "")} hangs {(gap < .995f ? $"{gap * 100:0} cm" : $"{gap:0.0} m")} above {over}, at {At(t.box.Center)}", t.box.Center, t.box.Radius, node: t.node);
         }
         if (told > 12) Say(false, $"{told - 12} more things hang in the air");
-        if (land == null) return; var slopes = new List<(string name, float gap, Vector3 at, float size, Vector3 from)>();
+        if (land == null) return; var slopes = new List<(string name, float gap, Vector3 at, float size, Vector3 from, Node node)>();
         foreach (var g in pieces.Where(p => !p.Moved && p.Solid).GroupBy(p => p.Node))
         {
             var box = Around(g); if (box.Size.X < 1 || box.Size.Z < 1 || box.Size.X > 80 || box.Size.Z > 80 || Flies(g.Key) || g.Key.Has<Terrain>(out _) || !Corners(box).All(c => land.Covers(c.X, c.Z))) continue;
@@ -183,30 +185,30 @@ static unsafe class Inspection
                 for (int i = 0; i < points.Length; i += step) { var v = Vector3.Transform(points[i], p.Matrix); if (v.Y > box.Min.Y + .06f) continue; float gap = v.Y - land.Height(v.X, v.Z); least = MathF.Min(least, gap); if (gap > most) { most = gap; worst = v; } }
             }
             Vector3 q, m; float d; if (least > .05f || most < .3f || most > 3 || Wet(worst) || Native.ara_pick(worst - Vector3.UnitY * .01f, -Vector3.UnitY, most, &q, &m, &d) != 0 && d < most - .1f) continue;
-            slopes.Add((Name(g.Key), most, worst, MathF.Max(1, box.Radius), (worst - box.Center).Flat()));
+            slopes.Add((Name(g.Key), most, worst, MathF.Max(1, box.Radius), (worst - box.Center).Flat(), g.Key));
         }
         foreach (var g in slopes.OrderByDescending(s => s.gap).GroupBy(s => s.name).Take(8))
-            Say(false, $"One side of {g.Key} stands {g.First().gap:0.0} m above the ground, at {At(g.First().at)}{(g.Count() > 1 ? $", and so do {g.Count() - 1} others of that name" : "")}. Lower it, level the land with Terrain.Flatten, or give it a base", g.First().at, g.First().size, g.First().from);
+            Say(false, $"One side of {g.Key} stands {g.First().gap:0.0} m above the ground, at {At(g.First().at)}{(g.Count() > 1 ? $", and so do {g.Count() - 1} others of that name" : "")}. Lower it, level the land with Terrain.Flatten, or give it a base", g.First().at, g.First().size, g.First().from, g.First().node);
     }
     /// <summary>Under water nobody sees what a thing stands on.</summary>
     static bool Wet(Vector3 at) => Water.Height(at.X, at.Z) > at.Y + .1f;
     static void Falling()
     {
-        float ground = Terrain.Main is { } l ? l.Position.Y - 200 : -500; int n = 0; void Gone(Node node, float speed) { if ((speed < -35 || node.Position.Y < ground) && ++n <= 6) Say(true, $"{Name(node)} fell out of the world: it is at {At(node.Position)} and falls at {-speed:0} m/s. It started inside or beside the ground, or the ground has no Body"); }
+        float ground = Terrain.Main is { } l ? l.Position.Y - 200 : -500; int n = 0; void Gone(Node node, float speed) { if ((speed < -35 || node.Position.Y < ground) && ++n <= 6) Say(true, $"{Name(node)} fell out of the world: it is at {At(node.Position)} and falls at {-speed:0} m/s. It started inside or beside the ground, or the ground has no Body", node: node); }
         foreach (var b in World.All<Body>()) if (b.Kind == BodyKind.Dynamic && b.Gravity > 0 && b.Node.Above<Flyer>() == null) Gone(b.Node, b.Velocity.Y); foreach (var c in World.All<Character>()) Gone(c.Node, c.Velocity.Y);
     }
     /// <summary>Large things that one walks through.</summary>
     static void Solid(List<Piece> pieces)
     {
-        if (World.All<Character>().FirstOrDefault() is not { } who) return; var open = new List<(string name, Bounds box)>();
+        if (World.All<Character>().FirstOrDefault() is not { } who) return; var open = new List<(string name, Bounds box, Node node)>();
         foreach (var g in pieces.Where(p => !p.Moved).GroupBy(p => p.Node))
         {
             var box = Around(g); var s = box.Size; if (s.X < .6f || s.Z < .6f || s.Y < .8f || box.Radius > 60 || Flies(g.Key) || Vector3.Distance(box.Center, who.Position) > 60 || g.Key.Has<Terrain>(out _)) continue;
             float floor = Terrain.Main is { } l && l.Covers(box.Center.X, box.Center.Z) ? l.Height(box.Center.X, box.Center.Z) : who.Position.Y - 1; if (box.Min.Y > floor + 1.5f || box.Max.Y < floor + .5f) continue; // one can get at it
             bool near = false; foreach (var (x, z) in ((float, float)[])[(1, 0), (-1, 0), (0, 1), (0, -1)]) near |= Physics.Ray(new(box.Center.X + x * (s.X / 2 + .5f), floor + 1.2f, box.Center.Z + z * (s.Z / 2 + .5f)), -Vector3.UnitY, out _, 2.5f); if (!near) continue; // there is something to stand on beside it
-            if (Physics.Overlap(Shape.Box(s * .96f), box.Center).Length == 0) open.Add((Name(g.Key), box));
+            if (Physics.Overlap(Shape.Box(s * .96f), box.Center).Length == 0) open.Add((Name(g.Key), box, g.Key));
         }
-        if (open.Count > 0) Say(false, $"One walks through {string.Join(", ", open.Select(o => o.name).Distinct().Take(8))}{(open.Count > 8 ? $" and {open.Count - 8} more" : "")}: no Body", open[0].box.Center, open[0].box.Radius);
+        if (open.Count > 0) Say(false, $"One walks through {string.Join(", ", open.Select(o => o.name).Distinct().Take(8))}{(open.Count > 8 ? $" and {open.Count - 8} more" : "")}: no Body", open[0].box.Center, open[0].box.Radius, node: open[0].node);
     }
 
     // ---- files that are named and not there

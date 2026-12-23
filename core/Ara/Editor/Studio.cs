@@ -268,7 +268,7 @@ static class Studio
         yield return C(World.Playing ? "Stop the game" : "Play", World.Playing ? "square" : "play", "F5", () => { if (World.Playing) StopNow(); else Play(); });
         yield return C("Play from the game's start", "play", "Shift F5", () => Play(true));
         yield return C("Save the scene", "save", "Ctrl S", SaveScene); yield return C("Save the scene as…", "save", "Ctrl Shift S", SaveAs); yield return C("New scene", "file-plus", "Ctrl N", NewScene);
-        yield return C("Compile the code again", "hammer", "Ctrl R", Rebuild); yield return C("Undo", "undo-2", "Ctrl Z", History.Undo); yield return C("Redo", "redo-2", "Ctrl Y", History.Redo);
+        yield return C("Look for mistakes in the scene", "scan-search", "", () => { State.BottomOpen = true; below = 6; Tall(); Mistakes.Look(); }); yield return C("Compile the code again", "hammer", "Ctrl R", Rebuild); yield return C("Undo", "undo-2", "Ctrl Z", History.Undo); yield return C("Redo", "redo-2", "Ctrl Y", History.Redo);
         foreach (var f in Files.All(Kind.Scene)) yield return new("Open " + Path.GetFileNameWithoutExtension(f), "clapperboard", () => TryOpen(f), f);
         foreach (var t in Tree.Things("Add ")) yield return t;
         yield return C("Add component to the selection", "puzzle", "", () => { if (Selected.Count > 0) Later(() => Inspector.Parts(Selected)); });
@@ -388,7 +388,7 @@ static class Studio
         if (building != null) { var b = a.CutRight(118, 6); float t = (float)(App.Clock % 1.2 / 1.2); Ui.Text("Compiling…", new Rect(b.X + 24, b.Y, b.W, b.H), 13, Skin.Dim); Ui.Arc(new(b.X + 11, b.Center.Y), 7, 2, t * 360, 260, Skin.Accent, Skin.Accent.Fade(0)); }
         else if (changed) { var b = a.CutRight(118, 6); if (Skin.Flat(b, "Use new code", "hammer", "Compile the code and continue. Ctrl R", true)) Rebuild(); }
     }
-    static readonly string[] sideNames = ["Inspector", "Weather", "Picture"], sideIcons = ["sliders-horizontal", "cloud-sun", "aperture"], lowNames = ["Assets", "Library", "Console", "Profiler", "Film", "Movements"], lowIcons = ["folder", "library", "square-terminal", "activity", "film", "workflow"];
+    static readonly string[] sideNames = ["Inspector", "Weather", "Picture"], sideIcons = ["sliders-horizontal", "cloud-sun", "aperture"], lowNames = ["Assets", "Library", "Console", "Profiler", "Film", "Movements", "Check"], lowIcons = ["folder", "library", "square-terminal", "activity", "film", "workflow", "scan-search"];
     static Texture Mark => field ??= Texture.Load(Path.Combine(App.EngineRoot, "fonts", "ara.png"), compress: false)!;
     /// <summary>The top of a panel, for its name or its tabs.</summary>
     static Rect Strip(ref Rect r) => r.CutTop(36).Shrink(6, 0);
@@ -400,9 +400,9 @@ static class Studio
     static void Right(Rect r) { Skin.Tabs(Strip(ref r), sideNames, sideIcons, ref Panel); r.H -= 4; using var _ = Ui.Clip(r); if (Panel == 0) Inspector.Draw(r); else Inspector.Environment(r, Panel == 2); }
     static void Below(Rect r)
     {
-        var strip = Strip(ref r); int was = below; var rest = Skin.Tabs(strip, lowNames, lowIcons, ref below, [0, 0, Messages.Errors, 0, 0, 0]); if (was != below) { State.BottomOpen = true; Tall(); }
+        var strip = Strip(ref r); int was = below; var rest = Skin.Tabs(strip, lowNames, lowIcons, ref below, [0, 0, Messages.Errors, 0, 0, 0, Mistakes.Faults]); if (was != below) { State.BottomOpen = true; Tall(); }
         if (Skin.Tool(rest.CutRight(28).Middle(26, 26), State.BottomOpen ? "chevron-down" : "chevron-up", State.BottomOpen ? "Fold away" : "Open")) State.BottomOpen = !State.BottomOpen; if (!State.BottomOpen) return;
-        r.H -= 4; using var _ = Ui.Clip(r); if (below == 0) Files.Draw(r); else if (below == 1) Library.Draw(r); else if (below == 2) Messages.Draw(r); else if (below == 3) Meter.Draw(r); else if (below == 4) Timeline.Draw(r); else Graph.Draw(r);
+        r.H -= 4; using var _ = Ui.Clip(r); if (below == 0) Files.Draw(r); else if (below == 1) Library.Draw(r); else if (below == 2) Messages.Draw(r); else if (below == 3) Meter.Draw(r); else if (below == 4) Timeline.Draw(r); else if (below == 5) Graph.Draw(r); else Mistakes.Draw(r);
     }
     static void Status(Rect r)
     {

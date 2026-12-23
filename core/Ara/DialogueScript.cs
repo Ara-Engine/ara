@@ -30,8 +30,7 @@ sealed partial class Script
     /// <summary>Every text a player can read in the conversations of this game, for the translators.</summary>
     public static IEnumerable<string> AllTexts()
     {
-        var folder = System.IO.Path.Combine(App.AssetRoot, "dialogue"); if (!Directory.Exists(folder)) return [];
-        return Directory.EnumerateFiles(folder, "*.txt", SearchOption.AllDirectories).Order().Select(f => Load(System.IO.Path.GetRelativePath(App.AssetRoot, f).Replace('\\', '/'))).OfType<Script>().SelectMany(s => s.Texts).Distinct();
+        return Assets.Files("dialogue", "*.txt").Select(Load).OfType<Script>().SelectMany(s => s.Texts).Distinct();
     }
     public IEnumerable<string> Texts => Cast.Values.Select(r => r.Title).Concat(Parts.Values.SelectMany(Read)).Where(t => t != "").Distinct();
     IEnumerable<string> Read(List<Step> steps) => steps.SelectMany(s => (s.Who != "" && !Cast.ContainsKey(s.Who) ? new[] { s.Who, s.Text } : [s.Text]).Concat(Read(s.Inside)));

@@ -49,6 +49,23 @@ A `Node` has a name, a place and children. A `Component` gives it behaviour. Pub
 
 Movement between ticks is smoothed for you. Use `Node.Teleport` when something should jump. `After`, `Every` and `Tween` on a component do things later and stop when it goes away. `App.Restart()` starts the program over.
 
+What happens step by step reads that way with `Begin`:
+
+```csharp
+IEnumerable<Wait> Ambush()
+{
+    Radio.Say("Quiet. Something moves.");
+    yield return 2f;                                             // two seconds of game time
+    yield return Wait.Tween(1.5f, t => gate.Angles = new(0, 90 * t, 0));
+    foreach (var place in places) { Spawn(place); yield return .4f; }
+    yield return Wait.Until(() => Raider.All.Count == 0);        // as long as it takes
+    yield return Wait.For(Reward());                             // another one, to its end
+}
+public override void Start() => Begin(Ambush());                 // or var s = Begin(…), then s.Running, s.Stop()
+```
+
+It ends with the component and stands still while that is off. `World.Begin` does the same without one.
+
 **Units and axes.** Metres, kilograms, seconds, degrees. Y is up, +Z is forward and north, +X is right. Positive pitch looks down, positive yaw turns right. Models should face +Z. Colours are sRGB like in design tools: `"#e8742a"`, `new Color(.9f, .4f, .1f)`.
 
 ## Making a place
@@ -485,13 +502,15 @@ The same input gives the same game, tick for tick. Use `Rng.Game`, or an `Rng` w
 
 **For an AI agent** `ara mcp` offers all of this as tools (`claude mcp add ara -- ara mcp`; new games bring a `.mcp.json`). Pictures come back as pictures. `play` keeps a game open without a window: `step` lets it go on with input and shows what it looks like then, `look` goes around in it while time stands still, `nodes` and `node` read what is in it, `change` tries values, `call` runs a method of yours or a line of the console, `hear` listens. An idea costs seconds that way, because nothing starts again. Write the code when it is right.
 
-**The engine looks for mistakes too.** `ara check` plays three seconds, or up to `--at`, and then goes through the place: things that are twice in one spot, surfaces in one plane that will flicker, things that hang in the air, lie under the ground, stand on a slope with one side free or fell out of the world, large things without a body, a picture that is black or burnt out, undefined pixels, files and components that are named and do not exist, and texts that are cut, too small, off the screen or written over each other, in windows of three shapes. Each line says where and ends with an `--eye` from which it can be seen, and with `a.png` there is a picture of each. Faults are certain and make the command fail; what is listed under "Look at" is sometimes meant, like a lamp that floats by magic. Whatever moves may be in the air. `--do` and `--scene` check other places than the first.
+**The engine looks for mistakes too.** `ara check` plays three seconds, or up to `--at`, and then goes through the place: things that are twice in one spot, surfaces in one plane that will flicker, things that hang in the air, lie under the ground, stand on a slope with one side free or fell out of the world, large things without a body, a picture that is black or burnt out, undefined pixels, files and components that are named and do not exist, and texts that are cut, too small, off the screen or written over each other, in windows of three shapes. Each line says where and ends with an `--eye` from which it can be seen, and with `a.png` there is a picture of each. Faults are certain and make the command fail; what is listed under "Look at" is sometimes meant, like a lamp that floats by magic. Whatever moves may be in the air. `--do` and `--scene` check other places than the first. In the editor the tab Check does the same for the open scene, and a click on a line goes there.
 
 **Sound can be checked by eye.** `ara hear` plays the game without drawing it, much faster than it runs, and writes the sound, a picture `a.png` of its tones and loudness per group, and a list: every sound with its times, its distance and side, the loudness in LUFS (games aim at -23 to -16), moments the limiter had to hold back, and silences. A step that never plays or music that buries the voices shows there.
 
 ## Shipping
 
 `ara pack` makes a folder and a zip that run on a PC without anything installed: shaders compiled, .NET inside, and only the engine models, sounds and scans that your code, scenes and materials name. `Assets/Loading.jpg` fills the screen while the game starts; long work in `Start` can report with `App.Loading("Growing trees", .4f)`. `--for windows` or `--for linux`; one machine can make both once the other library is built (`core/build.py --windows` on Linux). `icon.png` next to the project becomes the icon. Third-party licences are copied along; keep `engine/licenses` in what you ship.
+
+**Mods.** Every game takes them: a folder or a `.zip` in `mods`, beside the game or in its folder for saves (`Mods.Folder`), with files as in `Assets`. Where the game asks for one of the same name it gets the mod's, so a texture, a model, a sound, a scene, a language or a conversation changes without touching the game. `Assets.Files("levels", "*.scene")` lists what there is with everything mods bring, which is how players add levels. A `mod.json` with `title`, `about` and `by` introduces a mod, and the settings get a page with a switch for each. Mods hold no code. `ara run . --mod FOLDER` tries one while you make it.
 
 ## Things that surprise people
 

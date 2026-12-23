@@ -43,7 +43,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
-- More: AmbienceZone StraySounds Animator Area Cinema Dialogue Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Texts Language LookZone Effects Mix Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap VideoOn Video Ask Answer Web
+- More: AmbienceZone StraySounds Animator Area Cinema Dialogue Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Texts Language LookZone Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap VideoOn Video Ask Answer Web
 
 ## App
 
@@ -127,6 +127,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static void Clear()` Remove everything. Weather and picture settings stay.
 - `static T Ready<T>(T component)` Start a component right here instead of at the next step, when the lines after this one already build on it.
 - `static void After(float seconds, Action action, Node node = null)` Run something after some seconds of game time.
+- `static Sequence Begin(IEnumerable<Wait> steps, Node node = null)` Let something happen step by step: a method that returns IEnumerable<Wait> and waits with "yield return". It begins at once, goes by game time and ends with the node. In a component call Begin, which also stands still while the component is off.
 - `static void Tween(float seconds, Action<float> step, Ease ease = InOut, Action done = null)` Drive a value from 0 to 1 over some seconds.
 - `static void Save(string path)`
 - `static Node Box(Vector3 at, Vector3 size, Material material = null, BodyKind? body = 0)`
@@ -189,6 +190,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `void Hear<T>(Action<T, int> act)` Do something whenever a message of this type arrives, with the number of the player who sent it. See Net.Send.
 - `void After(float seconds, Action action)` Run something later. Cancelled when the component goes away.
 - `void Every(float seconds, Func<bool> action)` Run something repeatedly until it returns false.
+- `Sequence Begin(IEnumerable<Wait> steps)` Let something happen step by step: a method that returns IEnumerable<Wait> and waits with "yield return 2f", Wait.Until(() => …) or Wait.For(another). It begins at once, stands still while the component is off and ends with it.
 - `void Tween(float seconds, Action<float> step, Ease ease = InOut, Action done = null)` Drive a value from 0 to 1 over some seconds, once per frame.
 - `virtual void Toggled(bool on)`
 - `void Changed()`
@@ -362,6 +364,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 **static class Assets** — Finds files. Paths are relative to the game's Assets folder, or "engine/..." for what ships with the engine.
 - `static bool Busy` True while something requested with an Async method is still on its way.
 - `static string Find(string path)` Full path of an asset, or null with one warning when it does not exist.
+- `static IReadOnlyList<string> Files(string folder, string pattern = "*")` What there is in a folder of Assets, such as Files("levels", "*.scene"), in the order of the names. What mods bring is among them, so players can add levels.
 - `static string Full(string path)`
 - `static bool Exists(string path)`
 
@@ -1527,6 +1530,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `bool Console` The key left of 1 opens the console, in a shipped game.
 - `float Look` Multiplies how fast the view turns.
 - `Dictionary<string, Key[]> Keys` Controls that were moved to other keys, by the names given to Input.Bind.
+- `List<string> ModsOff` Mods the player switched off, by name.
 - `Quality Proven` What Automatic came to on this card, after seeing how long pictures take.
 - `static Settings Now` The settings in use. Change them, then call Apply.
 - `Quality Quality; bool Fullscreen; bool Vsync; float Master; float Music; float Effects; float Voices; bool InvertY; string Card`
@@ -2006,6 +2010,16 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float LoopGain`
 - `void Blend(float weight, float seconds = 0.4)` Turn it on or off over some seconds of real time. 0 is off.
 
+**static class Mods** — What players add to a game: a folder or a .zip in "mods", beside the game or in its folder for saves. It holds files as Assets does, and wherever the game asks for one of that name it gets the mod's: textures, models, sounds, scenes, languages, conversations. A mod.json with title, about and by introduces it. Mods never bring code, so they can do no harm. They are on as soon as they are there. The settings list them, with a switch for each.
+- `static bool Changed` The player switched some on or off, which needs a new start.
+- `static string Folder` Where players put them.
+- `static IReadOnlyList<Mods.Mod> All`
+
+**class Mods.Mod**
+- `new Mods.Mod(string Name, string Folder, string Title, string About, string By)`
+- `bool On` A change counts from the next start of the program.
+- `string Name; string Folder; string Title; string About; string By`
+
 **enum Air** `Dust Fireflies Embers Snow Rain Leaves`
 
 **component Motes** — Small things in the air of a 2D game, all over the picture, however far the camera goes. What glows lights what is near.
@@ -2124,6 +2138,16 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Phase` Share of the way at which it starts, so that several do not move as one.
 - `bool Running` Stands still until this is on.
 - `float Speed`
+
+**struct Wait** — What a sequence waits for before it goes on: "yield return 2f" is two seconds of game time, Wait.Until(() => door.Open) something that has to happen, Wait.Tick the next tick, Wait.For(Other()) all of another sequence, and Wait.Tween(1, t => …) a value that is driven meanwhile. A Sequence that runs already can be waited for as well.
+- `static Wait Tick`
+- `static Wait Until(Func<bool> happened)` As long as this is false. It is asked every tick.
+- `static Wait For(IEnumerable<Wait> other)` To the end of another sequence, which runs as a part of this one.
+- `static Wait Tween(float seconds, Action<float> step, Ease ease = InOut)` Drive a value from 0 to 1, and go on when it is there.
+
+**class Sequence** — Something that happens step by step. Started with Begin in a component, or World.Begin.
+- `bool Running` False once it came to its end, was stopped, or what it belongs to is gone.
+- `void Stop()` End it here. Its finally blocks run.
 
 **enum When** `Now Beat Bar End` When a change in the music happens.
 

@@ -43,6 +43,30 @@ static class Messages
     }
 }
 
+/// <summary>What looks wrong in the scene. A click goes there.</summary>
+static class Mistakes
+{
+    static List<Inspection.Finding>? found; static double at = -9; static int picked = -1;
+    public static int Faults => found?.Count(f => f.Fault) ?? 0;
+    public static void Look() { found = Inspection.Scene(); at = App.Clock; picked = -1; }
+    public static void Draw(Rect r)
+    {
+        if (found == null || found.Count == 0)
+        {
+            Skin.Note(new(r.X, r.Y, r.W, r.H - 54), found == null ? "scan-search" : "circle-check", found == null ? "Look for mistakes" : "Nothing looks wrong", "Things that are twice in one place, flicker, hang in the air, lie in the ground or name files that do not exist.");
+            if (Skin.Flat(new Rect(r.Center.X - 70, r.Bottom - 50, 140, 30), found == null ? "Look now" : "Look again", "scan-search", filled: true)) Look(); return;
+        }
+        var top = r.CutTop(36).Shrink(8, 5); if (Skin.Flat(top.CutRight(110, 6), "Look again", "scan-search")) { Look(); return; } int faults = Faults; Ui.Text($"{faults} {(faults == 1 ? "fault" : "faults")}, {found.Count - faults} that may be meant    {App.Clock - at:0} s ago", top.Shrink(6, 0), 12.5f, Skin.Dim);
+        const float h = 26; using var scroll = Ui.Scroll(r, "mistakes", found.Count * h + 6, out var inside);
+        for (int i = 0; i < found.Count; ++i)
+        {
+            var row = new Rect(inside.X, inside.Y + i * h, inside.W, h); if (row.Bottom < r.Y) continue; if (row.Y > r.Bottom) break; var f = found[i]; var id = Ui.Id("mistake" + i); Ui.Called(id, f.Text); var a = Ui.Press(id, row, false); if (i == picked) Ui.Box(row.Shrink(6, 0), Skin.Select, 6); else if (a.Hover) Ui.Box(row.Shrink(6, 0), Color.White.Fade(.04f), 6);
+            Ui.Icon(f.Fault ? "circle-x" : "eye", new(row.X + 10, row.Y, 16, h), 13, f.Fault ? Skin.Red : Skin.Warm); Ui.Text(f.Text, new Rect(row.X + 34, row.Y, row.W - 48, h), 13, Skin.Text); if (Ui.Measure(f.Text, 13) > row.W - 48) Skin.Tip(id, a, row, f.Text);
+            if (!a.Clicked) continue; picked = i; if (f.Node is { Alive: true } n) { while (n.Helper && n.Parent != null) n = n.Parent; Studio.Select(n); } if (f.At is { } to) Stage.Look(to, Stage.Yaw, MathF.Max(15, Stage.Pitch), MathF.Max(1.5f, f.Size * 3.2f));
+        }
+    }
+}
+
 /// <summary>Where the time of a frame goes.</summary>
 static class Meter
 {

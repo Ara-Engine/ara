@@ -282,6 +282,11 @@ public abstract class Component
     protected void After(float seconds, Action action) => World.After(seconds, action, node, this);
     /// <summary>Run something repeatedly until it returns false.</summary>
     protected void Every(float seconds, Func<bool> action) => World.After(seconds, () => { if (action()) Every(seconds, action); }, node, this);
+    /// <summary>
+    /// Let something happen step by step: a method that returns IEnumerable&lt;Wait&gt; and waits with "yield return 2f", Wait.Until(() => …) or Wait.For(another).
+    /// It begins at once, stands still while the component is off and ends with it.
+    /// </summary>
+    protected Sequence Begin(IEnumerable<Wait> steps) => World.Begin(steps, this, node);
     /// <summary>Drive a value from 0 to 1 over some seconds, once per frame.</summary>
     protected void Tween(float seconds, Action<float> step, Ease ease = Ease.InOut, Action? done = null) => World.Tween(seconds, step, ease, done, this);
 }

@@ -22,6 +22,8 @@ public sealed class Settings
     public bool InvertY;
     /// <summary>Controls that were moved to other keys, by the names given to Input.Bind.</summary>
     public Dictionary<string, Key[]> Keys = [];
+    /// <summary>Mods the player switched off, by name.</summary>
+    public List<string> ModsOff = [];
 
     /// <summary>What Automatic came to on this card, after seeing how long pictures take.</summary>
     [Hide] public Quality Proven = Quality.Auto; [Hide] public string Card = "";
@@ -52,12 +54,13 @@ public sealed class Settings
         Audio.Comfort = Now.Comfort;
     }
 
-    static int page; static string? waiting; static readonly string[] levels = ["Automatic", "Low", "Medium", "High", "Ultra"], pages = ["Picture", "Sound", "Controls", "Game"], ranges = ["Full", "Comfortable", "Night"], sizes = ["Off", "Small", "Medium", "Large"];
+    static string[] pages => Mods.All.Count > 0 ? ["Picture", "Sound", "Controls", "Game", "Mods"] : ["Picture", "Sound", "Controls", "Game"];
+    static int page; static string? waiting; static readonly string[] levels = ["Automatic", "Low", "Medium", "High", "Ultra"], ranges = ["Full", "Comfortable", "Night"], sizes = ["Off", "Small", "Medium", "Large"];
     /// <summary>All settings, drawn into a rectangle about 560 wide and 500 high. Changes take effect at once.</summary>
     public static void Draw(Rect r)
     {
         var t = Ui.Theme; bool changed = false; var tabs = r.CutTop(46, 26);
-        for (int i = 0; i < pages.Length; ++i)
+        var pages = Settings.pages; for (int i = 0; i < pages.Length; ++i)
         {
             var title = Say(pages[i]); float w = Ui.Measure(title, t.Size, t.Strong) + 34; var tab = tabs.CutLeft(w, 6); var a = Ui.Press(Ui.Id(pages[i] + "##page"), tab); if (a.Clicked) { page = i; waiting = null; Click(); }
             Ui.Text(title, tab, t.Size, page == i ? t.Text : Color.Mix(t.Dim, t.Text, a.Warm), Align.Center, t.Strong); if (page == i) Ui.Box(new(tab.X + 17, tab.Bottom - 3, w - 34, 3), t.Accent, 1.5f); if (a.Focused) Ui.Outline(tab, t.Accent, 2, t.Radius);
@@ -87,6 +90,15 @@ public sealed class Settings
                         Ui.Text(waiting == name ? Say("Press a key") : Input.Keys(name), b.Shrink(12, 0), t.Size * .85f, waiting == name ? t.Accent : t.Dim, Align.Center); if (a.Clicked) { waiting = name; since = App.Clock; Click(); }
                     }
                 if (waiting != null && App.Clock - since > .15 && Input.AnyPressed() is { } key) { if (key != Key.Escape) { Now.Keys[waiting] = [key]; changed = true; Click(); } waiting = null; }
+                break;
+            case 4:
+                if (Mods.Changed) { Ui.Text(Say("Counts when the game is started again"), r.CutTop(30, 8), t.Size * .8f, t.Accent); }
+                using (Ui.Scroll(r, "mods", Mods.All.Sum(m => m.About != "" || m.By != "" ? t.Row + 46 : t.Row + 12), out var many))
+                    foreach (var m in Mods.All)
+                    {
+                        bool on = m.On; line = many.CutTop(t.Row, m.About != "" || m.By != "" ? 0 : 12); Ui.Reach(line); if (Ui.Toggle(line, m.Title + "##mod " + m.Name, ref on)) m.On = on; if (m.About == "" && m.By == "") continue;
+                        Ui.Text(m.About != "" && m.By != "" ? $"{m.About}  ·  {m.By}" : m.About + m.By, many.CutTop(34, 12), t.Size * .78f, t.Dim);
+                    }
                 break;
             default:
                 var known = Ara.Language.All; int spoken = known.ToList().IndexOf(Ara.Language.Now);

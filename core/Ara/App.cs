@@ -83,7 +83,7 @@ public static unsafe class App
 
     internal sealed class Options
     {
-        public bool Check, Flaws, Saves, Remote, Bare, Sketch; public string? Replay, Shot, Film, Hear, Scene, Model, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
+        public bool Check, Flaws, Saves, Remote, Bare, Sketch; public string? Mod, Replay, Shot, Film, Hear, Scene, Model, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
         public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
@@ -112,6 +112,7 @@ public static unsafe class App
         App.start = start;
         if (!Parse(args)) return 2;
         Locate();
+        if (tool == null && !options.Edit) Mods.Open(!Headless || options.Saves, options.Mod, Ara.Save.Read<Settings>("options").ModsOff);
         try
         {
             if (options.Replay != null && !Recording.Open(options.Replay, options)) return 2;
@@ -152,7 +153,7 @@ public static unsafe class App
     static bool Moving => World.Playing && !Paused;
 
     /// <summary>What the command line takes besides words for the game. Those have no dashes in front, or come after a lone "--".</summary>
-    const string Known = "--shot --film --hear --check --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
+    const string Known = "--shot --film --hear --check --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --mod --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
     static bool Parse(string[] args)
     {
         if (Array.IndexOf(args, "--") is >= 0 and var end) { Arguments.AddRange(args[(end + 1)..]); args = args[..end]; }
@@ -202,6 +203,7 @@ public static unsafe class App
                     case "--stats": o.Stats = true; break;
                     case "--sketch": o.Sketch = true; break;
                     case "--command": o.Command = Value(); break;
+                    case "--mod": o.Mod = Value(); break;
                     case "--saves": o.Saves = true; break;
                     case "--language": o.Language = Value(); break;
                     case "--quality": o.Quality = Enum.Parse<Quality>(Value(), true); break;
