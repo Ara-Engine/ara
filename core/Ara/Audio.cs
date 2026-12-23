@@ -72,7 +72,7 @@ public sealed unsafe class Voice
     internal AraVoice state;
     internal Voice(uint id, AraVoice state) { this.id = id; this.state = state; }
     public bool Playing => Native.ara_voice_active(id) != 0;
-    internal void Send() { fixed (AraVoice* v = &state) Native.ara_voice_set(id, v); }
+    internal void Send() { fixed (AraVoice* v = &state) Native.ara_voice_set(id, v); Hearing.Turned(id, state.gain); }
     public float Gain { get => state.gain; set { state.gain = value; Send(); } }
     public float Pitch { get => state.pitch; set { state.pitch = value; Send(); } }
     public Vector3 Position { get => state.position; set { state.position = value; Send(); } }
@@ -179,13 +179,13 @@ public sealed class SoundSource : Component
     public Effects? Effects { get; set { field = value; if (voice != null) voice.Effects = value; } }
     /// <summary>Off plays it the same everywhere.</summary>
     public bool Spatial { get; set; } = true;
-    Vector3 last; uint carrier;
+    Vector3 last; uint carrier; Sound? playing;
     public override void Start() { last = Position; carrier = Node.Above<Body>()?.id ?? 0; Begin(); }
-    protected override void Apply() { voice?.Stop(); voice = null; Begin(); }
+    protected override void Apply() { if (voice != null && playing == Sound && (Loop || voice.Playing)) return; voice?.Stop(); voice = null; Begin(); }
     void Begin()
     {
         if (Sound == null || !running || voice != null) return;
-        voice = Sound.Start(State(default)); if (Effects != null) voice.Effects = Effects;
+        playing = Sound; voice = Sound.Start(State(default)); if (Effects != null) voice.Effects = Effects;
     }
     AraVoice State(Vector3 v) => new() { sound = Sound!.Id, bus = (int)Bus, loop = Loop ? 1 : 0, spatial = Spatial ? 1 : 0, position = Position, velocity = v, gain = Gain, pitch = Pitch, range = Range, near_range = Near, lowpass = Muffle, reverb = 1, priority = Priority, ignore = carrier };
     public override void Frame()

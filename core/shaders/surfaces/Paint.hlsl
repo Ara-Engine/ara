@@ -1,5 +1,5 @@
 // Painted steel that has been used: dust, scratches down to primer, chips with rust that runs down.
-// Param 0: x wear 0..1, y gloss 0..1, z dirt 0..1
+// Param 0: x wear 0..1, y gloss from dull like chalk to 1, a new car, z dirt 0..1
 void Surface(inout AraSurface s)
 {
 	float wear = Or(Param(0).x, 0.3), gloss = Or(Param(0).y, 0.6), dirt = Or(Param(0).z, 0.3);
@@ -17,7 +17,7 @@ void Surface(inout AraSurface s)
 	color = lerp(color, float3(0.17, 0.15, 0.12), grime * 0.75);
 	s.color = color;
 	s.metalness = 0;
-	s.roughness = saturate(lerp(lerp(0.6, 0.18, gloss) + grime * 0.45 + (Fbm(p * 5, 3) - 0.5) * 0.1, 0.9, chip));
+	s.roughness = saturate(lerp(lerp(0.9, 0.18, pow(gloss, 0.52)) + grime * 0.45 + (Fbm(p * 5, 3) - 0.5) * 0.1, 0.9, chip));
 	s.normal = ToWorld(Bump(s.local_up, chipNoise.xyz * (chip * 0.006 + rim * 0.02) + (s.secondary ? 0 : FbmD(p, 60, 2).xyz * 0.00025)));
 	s.occlusion *= 1 - chip * 0.2;
 	s.porous = lerp(0.1, 0.8, max(chip, grime));

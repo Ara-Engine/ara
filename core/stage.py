@@ -320,6 +320,16 @@ def shafts(text):
 def adaptation(text):
     # Start adapted instead of blind, and never push night to look like day.
     text = replace(text, "float adaptedLuminance = luminanceLastFrame +", "if (luminanceLastFrame <= 0) luminanceLastFrame = weightedAverageLuminance;\n\t\tfloat adaptedLuminance = luminanceLastFrame +", "luminance")
+    # The beam of a torch in a dark room must not burn out: the eye opens up for the dark only as far as the brightest twelfth of the picture stays below white.
+    # The histogram reaches up to 128 for that (see bright_histogram in renderer.py), while the average counts nothing above 4, as it always did.
+    text = replace(text, "groupshared uint histogram[LUMINANCE_NUM_HISTOGRAM_BINS];", "groupshared uint histogram[LUMINANCE_NUM_HISTOGRAM_BINS];\ngroupshared uint ara_counts[LUMINANCE_NUM_HISTOGRAM_BINS];", "luminance")
+    text = replace(text, "	histogram[groupIndex] = countForThisBin * (float)groupIndex;\n", "	histogram[groupIndex] = countForThisBin * min((float)groupIndex, (2 - luminance_log_min) * luminance_log_range_rcp * (LUMINANCE_NUM_HISTOGRAM_BINS - 2) + 1);\n	ara_counts[groupIndex] = (uint)countForThisBin;\n", "luminance")
+    text = replace(text, "		float luminanceLastFrame = ", """		uint ara_top = LUMINANCE_NUM_HISTOGRAM_BINS - 1;
+		for (float ara_sum = ara_counts[ara_top]; ara_top > 1 && ara_sum < luminance_pixelcount / 12; ara_sum += ara_counts[ara_top])
+			--ara_top;
+		const float ara_bright = exp2((ara_top - 1.0) / (LUMINANCE_NUM_HISTOGRAM_BINS - 2) * luminance_log_range + luminance_log_min);
+		weightedAverageLuminance = max(weightedAverageLuminance, luminance_eyeadaptionkey * min(1, pow(ara_bright / 0.9, 1 / 0.7)));
+		float luminanceLastFrame = """, "luminance")
     return replace(text, "luminance_eyeadaptionkey / max(adaptedLuminance, 0.0001)", "clamp(pow(luminance_eyeadaptionkey / max(adaptedLuminance, 0.0001), 0.7), 0.125, 5.0)", "luminance")
 
 

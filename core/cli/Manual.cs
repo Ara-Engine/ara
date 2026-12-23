@@ -48,10 +48,16 @@ static class Manual
         var words = search.Split([' ', '.', ','], StringSplitOptions.RemoveEmptyEntries); var types = new List<(string Head, List<string> Lines)>();
         foreach (var l in File.ReadLines(Path.Combine(core, "API.md"))) { if (l.StartsWith("**")) types.Add((l, [])); else if (l.StartsWith("- `") && types.Count > 0) types[^1].Lines.Add(l); }
         static string Name(string head) => Regex.Match(head, @"^\*\*(?:[\w ]+ )?([\w.<>]+)\*\*").Groups[1].Value;
-        var b = new StringBuilder();
-        foreach (var (head, members) in types.Where(t => words.Any(w => Name(t.Head).Equals(w, StringComparison.OrdinalIgnoreCase))).Take(4)) b.Append(head).Append('\n').AppendJoin('\n', members).Append("\n\n");
+        bool Is(string head, string word) => Name(head).Equals(word, StringComparison.OrdinalIgnoreCase); var b = new StringBuilder();
+        if (Regex.Match(search.Trim(), @"^(\w+)\.(\w+)$") is { Success: true } dotted) // one member of a type, and the type that is called like it
+        {
+            var one = new Regex($@"[ .]{dotted.Groups[2].Value}\b(?=[(;<` ])", RegexOptions.IgnoreCase);
+            foreach (var (head, members) in types.Where(t => Is(t.Head, dotted.Groups[1].Value))) if (members.Where(m => one.IsMatch(m.Split("` ")[0] + "`")).ToList() is { Count: > 0 } fit) b.Append(head).Append('\n').AppendJoin('\n', fit).Append("\n\n");
+            if (b.Length > 0) { foreach (var (head, members) in types.Where(t => Is(t.Head, dotted.Groups[2].Value))) b.Append(head).Append('\n').AppendJoin('\n', members).Append("\n\n"); return b.ToString(); }
+        }
+        var shown = types.Where(t => words.Any(w => Is(t.Head, w))).Take(4).ToList(); foreach (var (head, members) in shown) b.Append(head).Append('\n').AppendJoin('\n', members).Append("\n\n");
         if (b.Length == 0 || words.Length > 1)
-            foreach (var (head, members) in types)
+            foreach (var (head, members) in types.Except(shown))
             {
                 bool All(string text) => words.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
                 var hits = All(head) ? members.Take(12).ToList() : [.. members.Where(m => All(Name(head) + " " + m))];

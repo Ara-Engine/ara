@@ -229,10 +229,17 @@ void ReloadSurfaceFunction(int id)
     return head+"CSTYPE_VISIBILITY_SHADE_UNIFORM_PERMUTATION_BEGIN + args.jobIndex"+tail
 
 
+def bright_histogram(text):
+    """The eye sees how bright lamps really are, see adaptation in stage.py."""
+    return replace(text, "	luminance_log_max = 2.0f;", "	luminance_log_max = 7.0f;", "wiRenderer.cpp")
+
+
 def lasting_shelter(text):
-    """The map of dry places ignores whatever moves, or a dry patch would travel with every car."""
-    return replace(text, "if (object.IsRenderable() && shcam.frustum.CheckBoxFast(aabb))\n				{\n					renderQueue.add(object.mesh_index, uint32_t(i), 0, object.sort_bits);",
-        "constexpr uint32_t has_moved = 1u << 30;\n				if (std::memcmp(&vis.scene->matrix_objects[i], &vis.scene->matrix_objects_prev[i], sizeof(XMFLOAT4X4)) != 0) const_cast<ObjectComponent&>(object)._flags |= has_moved;\n				if (object.IsRenderable() && !(object._flags & has_moved) && shcam.frustum.CheckBoxFast(aabb))\n				{\n					renderQueue.add(object.mesh_index, uint32_t(i), 0, object.sort_bits);", "wiRenderer.cpp")
+    """The map of dry places leaves out what is on the move, or a dry patch would travel with every car. What stands still for a second keeps the rain off again, and what is new does so at once."""
+    text = replace(text, "			device->EventBegin(\"Rain Blocker\", cmd);\n", "			if (ara::still.size() > 2 * vis.scene->objects.GetCount() + 64)\n				ara::still.clear();\n			device->EventBegin(\"Rain Blocker\", cmd);\n", "wiRenderer.cpp")
+    return replace(text, "if (object.IsRenderable() && shcam.frustum.CheckBoxFast(aabb))\n				{\n					renderQueue.add(object.mesh_index, uint32_t(i), 0, object.sort_bits);", """if (object.IsRenderable() && shcam.frustum.CheckBoxFast(aabb) && ara::stands_still(vis.scene->objects.GetEntity(i), vis.scene->matrix_objects[i], device->GetFrameCount()))
+				{
+					renderQueue.add(object.mesh_index, uint32_t(i), 0, object.sort_bits);""", "wiRenderer.cpp")
 
 
 def no_rain_particles(text):
@@ -514,6 +521,15 @@ def lasting_maps(text):
 	static bool atlas_empty = true;
 	static uint64_t mix(uint64_t a, uint64_t b) { a ^= b + 0x9E3779B97F4A7C15ull + (a << 6) + (a >> 2); a *= 0xFF51AFD7ED558CCDull; return a ^ (a >> 33); }
 	static uint64_t mix(uint64_t a, const void* data, size_t bytes) { for (size_t i = 0; i + 4 <= bytes; i += 4) { uint32_t v; std::memcpy(&v, (const char*)data + i, 4); a = mix(a, v); } return a; }
+	struct Still { XMFLOAT4X4 at; uint64_t moved; };
+	static wi::unordered_map<wi::ecs::Entity, Still> still; // where everything around the viewer stood in the last picture with rain
+	static bool stands_still(wi::ecs::Entity what, const XMFLOAT4X4& at, uint64_t frame)
+	{
+		auto it = still.find(what);
+		if (it == still.end()) { still[what] = { at, 0 }; return true; }
+		if (std::memcmp(&it->second.at, &at, sizeof(at)) != 0) it->second = { at, frame };
+		return it->second.moved == 0 || frame > it->second.moved + 60;
+	}
 }
 namespace wi::renderer
 {
@@ -771,8 +787,8 @@ inline void CreateDirLightShadowCams(const LightComponent& light, CameraComponen
 			if (face_mask != 0)
 				face_mask = due(lightIndex, light, face_mask);
 """, where)
-    return replace(text, "		renderQueue.init();\n		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)\n		{\n			const AABB& aabb = vis.scene->aabb_objects[i];\n			if (aabb.layerMask & vis.layerMask)\n			{\n				const ObjectComponent& object = vis.scene->objects[i];\n				constexpr uint32_t has_moved",
-                   "		{\n			const auto& place = vis.rain_blocker_shadow_rect;\n			const wi::graphics::Rect part = { place.x, place.y, place.x + place.w, place.y + place.h };\n			ara::clear_parts(cmd, &part, 1);\n		}\n		renderQueue.init();\n		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)\n		{\n			const AABB& aabb = vis.scene->aabb_objects[i];\n			if (aabb.layerMask & vis.layerMask)\n			{\n				const ObjectComponent& object = vis.scene->objects[i];\n				constexpr uint32_t has_moved", where)
+    return replace(text, "		renderQueue.init();\n		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)\n		{\n			const AABB& aabb = vis.scene->aabb_objects[i];\n			if (aabb.layerMask & vis.layerMask)\n			{\n				const ObjectComponent& object = vis.scene->objects[i];\n				if (object.IsRenderable() && shcam.frustum.CheckBoxFast(aabb) && ara::stands_still",
+                   "		{\n			const auto& place = vis.rain_blocker_shadow_rect;\n			const wi::graphics::Rect part = { place.x, place.y, place.x + place.w, place.y + place.h };\n			ara::clear_parts(cmd, &part, 1);\n		}\n		renderQueue.init();\n		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)\n		{\n			const AABB& aabb = vis.scene->aabb_objects[i];\n			if (aabb.layerMask & vis.layerMask)\n			{\n				const ObjectComponent& object = vis.scene->objects[i];\n				if (object.IsRenderable() && shcam.frustum.CheckBoxFast(aabb) && ara::stands_still", where)
 
 
 def wide_panels(text):
@@ -1228,7 +1244,7 @@ def each(*steps):
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": light_ray_mesh,
            "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some),
            "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce),
-           "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lasting_maps, thin_things),
+           "wiRenderer.cpp": each(fine_colour, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lasting_maps, thin_things),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells)}
 
 

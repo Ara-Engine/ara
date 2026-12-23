@@ -45,7 +45,7 @@ public sealed class Settings
     {
         var s = Now; var q = s.Quality == Quality.Auto ? Picture.For(Quality.Auto).Quality : s.Quality;
         if (World.Picture.Quality != q) World.Picture.Apply(q);
-        if (window != (s.Fullscreen, s.Vsync) && !App.Editing) { window = (s.Fullscreen, s.Vsync); App.Window(s.Fullscreen ? 0 : 1600, s.Fullscreen ? 0 : 900, s.Fullscreen, s.Vsync); }
+        if (window != (s.Fullscreen, s.Vsync) && !App.Editing && !App.Headless) { window = (s.Fullscreen, s.Vsync); App.Window(0, 0, s.Fullscreen, s.Vsync); } // the size stays what the player made it
         Input.LookSpeed = s.Look; Input.InvertY = s.InvertY; Loud(); if (save && !App.Headless) Save.Write("options", s);
     }
     static void Loud()

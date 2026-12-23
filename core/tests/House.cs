@@ -77,4 +77,11 @@ static class HouseTests
         float spot = Floor(LightKind.Spot, 90), panel = Floor(LightKind.Area, 90), away = Floor(LightKind.Area, -90); World.Picture = new();
         Check.That(spot > 25 && panel > spot * .6f && panel < spot * 1.3f, $"A panel of the same power lights the floor like a spot does: {panel:0} and {spot:0}"); Check.That(away < panel * .2f, $"What is behind it stays dark: {away:0} of {panel:0}");
     }
+    [Test] static void AFlashlightFollowsTheEyesALittleLate()
+    {
+        World.Clear(); World.Ground(20); var who = World.Spawn("Player"); who.Add<Character>(); var eyes = who.Add<FirstPerson>(); var light = who.Add<Flashlight>(f => f.Power = 50); App.Simulate(.5f, true);
+        float Off() => MathF.Acos(Math.Clamp(Vector3.Dot(light.Lamp.Node.Forward, eyes.Look), -1, 1)) * 180 / MathF.PI;
+        Check.That(light.Lamp.Power == 50 && Off() < 1, $"It shines ahead, but {light.Lamp.Power} and {Off():0.0} degrees off"); eyes.Yaw += 60; App.Simulate(.05f, true); Check.That(Off() is > 5 and < 60, $"The hand comes after the eyes, but is {Off():0.0} degrees off"); App.Simulate(1, true); Check.That(Off() < 1, $"and gets there: {Off():0.0}");
+        bool told = true; light.Switched += on => told = on; Input.Script("F@.1"); App.Simulate(.4f, true); Check.That(!light.On && !told && light.Lamp.Power == 0, "F switches it off"); var lamp = light.Lamp.Node; who.Destroy(); App.Simulate(.1f); Check.That(!lamp.Alive, "and it goes with its owner");
+    }
 }

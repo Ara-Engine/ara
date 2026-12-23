@@ -43,7 +43,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - Net: Peer Found Net SyncedAttribute OwnerOnlyAttribute Shared
 - Maths: Ease Maths Color Rng Noise
 - Serial: Property Serial Save
-- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Side RoomPlan Opening Lamps Building Caves Cinema Dialogue DoorKind Door FixtureKind Fixture Face Feet Bone TrackKind Cue Track Film Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap Usable VideoOn Video VolumeKind Volume Ask Answer Web
+- More: AmbienceZone StraySounds Animator Area BlockForm Block BlockHit BlockColumn Blocks Side RoomPlan Opening Lamps Building Caves Cinema Dialogue DoorKind Door FixtureKind Fixture Face Feet Bone TrackKind Cue Track Film Flashlight Depth FlatPart Flat Parallax Shine FlatLight Mist Pool FlatCamera Room Font Form Earth Haul Place Pastime Mind Texts Language LookZone Stance Outcome Attack Fighter Effects Mix Mods Air Motes Document Motion State Link Moment Layer Moves Value Platformer TopDown Shuttle Preset Seats Wait Sequence When Song Speaker Subtitles Spring Springs Frame Move Sheet Fill Sprite CommandAttribute Terminal MapThing TileShape Solid Weave TileRule TileKind Tileset TileLayer Tilemap Usable VideoOn Video VolumeKind Volume Ask Answer Web
 
 ## App
 
@@ -91,7 +91,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static void Simulate(float seconds, bool draw = false)` Run game time forward without waiting for it. For tests and loading screens. Drawing takes most of the time and only matters for what a picture shows, such as App.Pixels.
 - `static ReadOnlySpan<uint> Pixels(out int width, out int height)` The last picture that was drawn, for tests: row by row from the top, 0xAABBGGRR.
 - `static int Flaws(out Vector2 where)` How many pixels of the last picture are undefined, which a shader that divides by zero causes, and where the first one is.
-- `static void Window(int width, int height, bool fullscreen = false, bool vsync = true)`
+- `static void Window(int width, int height, bool fullscreen = false, bool vsync = true)` Size of the window. 0 leaves it as it is.
 
 **struct App.FrameStats**
 - `new App.FrameStats(float Cpu, float Gpu, float Update, float Render, int Objects, int Lights, int Bodies, int Voices, ulong Memory, ulong Budget)`
@@ -502,7 +502,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Material Shingles(float width = 0, float row = 0, float weather = 0, float round = 0, Color? color = null)` Wooden shingles for roofs and walls, in rows. round shapes their ends, from 0 to 1 for a church.
 - `static Material Thatch(float course = 0, Color? color = null)` Straw on a roof, in courses this high. .001 is a haystack.
 - `static Material Metal(float rust = 0, float brushed = 0, float polish = 0, Color? color = null, float coat = 0)` Bare metal, a little rusty unless rust is .001. A coat of 1 gives the dull grey of zinc-dipped steel: barriers, roofs, lamp posts.
-- `static Material Paint(Color color, float wear = 0, float gloss = 0, float dirt = 0)` Painted steel that has been used, with scratches, dirt and rust. For something new wear and dirt are .001. Walls of a house are Plaster.
+- `static Material Paint(Color color, float wear = 0, float gloss = 0, float dirt = 0)` Painted steel that has been used, with scratches, dirt and rust. For something new wear and dirt are .001. gloss goes from .001, dull like chalk, to 1, a new car; .6 without it. Walls of a house are Plaster.
 - `static Material Panels(float size = 0, float wear = 0, float lit = 0, Color? color = null, Color? light = null, float brightness = 0, Color? accent = null, float share = 0)` Hull plates with seams, bolts, vents and strip lights, for ships, stations and factories.
 - `static Material Rock(Scan scan = null, float size = 1, float moss = 0, Color? color = null, Color? mossColor = null)` For boulders and cliffs of any shape. A colour takes the place of the scan's average colour.
 - `static Material Ground(Scan scan = null, float cover = 0, Color? color = null, Color? coverColor = null, float size = 1, Scan over = null)` Flat ground that joins up between pieces. cover is the share that a second scan, usually grass, grows over.
@@ -557,7 +557,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Snow` Snow lying on everything that faces up.
 - `float Snowfall` Falling snow, 0 to 1.
 - `float Lightning` Lightning strikes per minute.
-- `float Sounds` Loudness of the rain, wind and thunder that play by themselves. 0 leaves them to the game.
+- `float Sounds` Loudness of the rain, wind and thunder that play by themselves. 0 leaves them to the game. Above 1 for a storm that drowns everything.
 - `float WaveHeight` How high the waves are in metres, from trough to crest, as sailors give it: .3 is a calm day, 1 a fresh wind, 3 a storm. A few waves are half as high again.
 - `float WaveLength` The sea repeats after this many metres, and no wave is longer. Forty times the height fits; less gives a small water finer ripples. Changing it makes a new sea.
 - `Vector3 WaterLoss` How quickly red, green and blue are lost with depth.
@@ -1486,7 +1486,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 **struct Rect**
 - `new Rect(float x, float y, float w, float h)`
 - `float X; float Y; float W; float H; float Right; float Bottom; Vector2 Center`
-- `Rect Middle(float w, float h)` A rectangle of this size in the middle.
+- `Rect Middle(float w, float h, float down = 0)` A rectangle of this size in the middle, across and from top to bottom. down moves it that much lower: a title at -200, its button at 120.
 - `bool Contains(Vector2 p)`
 - `Rect Shrink(float by)`
 - `Rect Shrink(float x, float y)`
@@ -1870,7 +1870,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Height` 0 takes the whole wall.
 - `float Sill` Metres from the floor to its lower edge.
 - `DoorKind? Leaves` The kind of door in it, or none.
-- `Door Door` The door in it, to lock, open or listen to.
+- `Door Door` The door in it, to lock, open or listen to. Windows and gaps have none, ask Leaves first when you go through all openings; or keep what Building.Door returns.
 - `string Room; Side Side; bool Glass; Material Material; bool Locked`
 
 **class Lamps** — Lamps under the ceiling of a room, in rows.
@@ -2048,6 +2048,16 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `Film Set(string who, string field, float at, Color value, Ease ease = Smooth)` The same with a colour.
 - `Film Black(ReadOnlySpan<(float, float)> way)` Fade to black, or to the picture with 0.
 - `Film Event(float at, string name)` Tell the game: Film.Play(...).On("door", () => ...).
+
+**component Flashlight** — A torch in the hand of a player: add it to the node with the FirstPerson, or to any camera, figure or vehicle, where it shines ahead. It has a bright middle and a soft ring around it, follows the view a little late as a hand does, and F, or the pad upwards, switches it. That control is named "Flashlight".
+- `bool On` Shining. Others in a network game see it too.
+- `float Angle` Degrees from one edge of its light to the other.
+- `Vector3 Hand` Where it is held, seen from the eyes: right, up and ahead in metres.
+- `float Lag` How late it follows the view. 0 is fixed to the head.
+- `float Flicker` Its battery is low or something is near: 0 shines steadily, 1 hardly at all.
+- `Light Lamp` The lamp itself, for its shadows, its beam in fog or another Mask.
+- `float Power; float Range; Color Color`
+- `event Action<bool> Switched` Raised with true or false when it is switched.
 
 **enum Depth** `Main Front Near Over Sky Far Back Behind` What lies in front of what in a 2D game, from far to near. Order sorts within one of these.
 

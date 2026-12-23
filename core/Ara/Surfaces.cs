@@ -44,7 +44,7 @@ public static class Surfaces
     public static Material Thatch(float course = 0, Color? color = null) => Make("Thatch", color, .95f).With(0, V(course));
     /// <summary>Bare metal, a little rusty unless rust is .001. A coat of 1 gives the dull grey of zinc-dipped steel: barriers, roofs, lamp posts.</summary>
     public static Material Metal(float rust = 0, float brushed = 0, float polish = 0, Color? color = null, float coat = 0) => Make("Metal", color ?? "#b8bcc0", .4f, 1).With(0, V(rust, brushed, polish, coat));
-    /// <summary>Painted steel that has been used, with scratches, dirt and rust. For something new wear and dirt are .001. Walls of a house are Plaster.</summary>
+    /// <summary>Painted steel that has been used, with scratches, dirt and rust. For something new wear and dirt are .001. gloss goes from .001, dull like chalk, to 1, a new car; .6 without it. Walls of a house are Plaster.</summary>
     public static Material Paint(Color color, float wear = 0, float gloss = 0, float dirt = 0) => Make("Paint", color, .4f).With(0, V(wear, gloss, dirt));
     /// <summary>Hull plates with seams, bolts, vents and strip lights, for ships, stations and factories.</summary>
     public static Material Panels(float size = 0, float wear = 0, float lit = 0, Color? color = null, Color? light = null, float brightness = 0, Color? accent = null, float share = 0) => Make("Panels", color, .5f).With(0, V(size, wear, lit)).With(1, C(light, brightness)).With(2, C(accent, share));

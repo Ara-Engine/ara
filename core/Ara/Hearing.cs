@@ -4,7 +4,7 @@ namespace Ara;
 static class Hearing
 {
     sealed class Part { public required string Name; public required Bus Bus; public bool Loop; public readonly List<Beat> Times = []; }
-    sealed record Beat(float From, float Gain, float? Away, float Side, uint Voice) { public float To; }
+    sealed record Beat(float From, float Gain, float? Away, float Side, uint Voice) { public float To, Loudest = Gain; }
     static List<Part>? parts; static float Now => (float)Time.Now;
 
     /// <summary>A voice begins.</summary>
@@ -17,13 +17,20 @@ static class Hearing
         part.Times.Add(new(Now, v.gain, away, side, voice) { To = loop ? float.MaxValue : Now + length });
     }
 
+    /// <summary>The game turns a voice up or down.</summary>
+    internal static void Turned(uint voice, float gain)
+    {
+        if (parts == null) return;
+        foreach (var p in parts) foreach (var t in p.Times) if (t.Voice == voice) t.Loudest = MathF.Max(t.Loudest, gain);
+    }
+
     /// <summary>Let the game go on for some seconds without drawing it, and listen.</summary>
     internal static int Run(string path, float seconds)
     {
         path = Path.GetFullPath(path); Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         const int rate = 48000; int ticks = (int)MathF.Round(seconds / Time.Step); var mix = new List<float>(ticks * rate / 30); var groups = Enum.GetValues<Bus>(); var loud = groups.Select(_ => new float[ticks]).ToArray(); float held = 0; int most = 0, silent = 0;
         float began = Now; void Ended() { foreach (var p in parts!) if (p.Loop) foreach (var t in p.Times) if (t.To == float.MaxValue && Native.ara_voice_active(t.Voice) == 0) t.To = Now; }
-        Ended(); foreach (var p in parts!) p.Times.RemoveAll(t => t.To < began); parts.RemoveAll(p => p.Times.Count == 0);
+        Ended(); foreach (var p in parts!) p.Times.RemoveAll(t => t.To <= began); parts.RemoveAll(p => p.Times.Count == 0);
         for (int i = 0; i < ticks && !App.Ended; ++i)
         {
             App.Simulate(Time.Step); if (i % 6 == 0) Ended(); mix.AddRange(Audio.Render(Time.Step));
@@ -40,7 +47,7 @@ static class Hearing
         foreach (var p in parts!.OrderBy(p => p.Times[0].From))
         {
             var t = p.Times; var first = t[0]; string where = first.Away is { } m ? $", {m:0} m {(MathF.Abs(first.Side) < .3f ? "away" : first.Side < 0 ? "to the left" : "to the right")}" : "";
-            log.Append($"  {(p.Loop ? (first.From < began ? "all the time, a loop" : $"from {first.From:0.00}, a loop") + (first.To < Now ? $" until {first.To:0.00}" : "") + (t.Count > 1 ? $", {t.Count} of them" : "") : t.Count == 1 ? $"{first.From:0.00}" : $"{string.Join(' ', t.Take(8).Select(x => $"{x.From:0.00}"))}{(t.Count > 8 ? $" … {t[^1].From:0.00}, {t.Count} times" : "")}")}  {p.Name}  ({p.Bus}, {(first.Gain == 0 ? "starts silent" : $"gain {first.Gain:0.##}")}{where})\n");
+            log.Append($"  {(p.Loop ? (first.From < began ? "all the time, a loop" : $"from {first.From:0.00}, a loop") + (t.Max(b => b.To) is var last && last < Now ? $" until {last:0.00}" : "") + (t.Count > 1 ? $", {t.Count} of them" : "") : t.Count == 1 ? $"{first.From:0.00}" : $"{string.Join(' ', t.Take(8).Select(x => $"{x.From:0.00}"))}{(t.Count > 8 ? $" … {t[^1].From:0.00}, {t.Count} times" : "")}")}  {p.Name}  ({p.Bus}, {(t.Max(b => b.Loudest) is var top2 && top2 <= first.Gain * 1.05f ? first.Gain == 0 ? "never turned up" : $"gain {first.Gain:0.##}" : first.Gain == 0 ? $"fades in, up to gain {top2:0.##}" : $"gain {first.Gain:0.##}, up to {top2:0.##}")}{where})\n");
         }
         if (parts!.Count == 0) log.Append("  No sound was started\n"); Log.Info(log.ToString().TrimEnd());
 

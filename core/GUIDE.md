@@ -117,7 +117,8 @@ var shop = World.Building(at, b =>
     b.Light("shop", 2, 1); b.Light("office", kind: FixtureKind.Tube, color: "#eef4ff");
 });
 var desk = World.Model("Models/desk.glb", shop.Place("office", ahead: .6f));   // a place in a room: -1 to 1 from wall to wall
-shop.Openings[1].Door.Key = who => who.Tags.Contains("office key");
+var office = shop.Openings.First(o => o.Other == "office").Door;             // or keep what b.Door returned. Windows are openings too, without a Door
+office.Key = who => who.Tags.Contains("office key");
 shop.Switch(false, "office"); shop.Where(player.Position);                   // lamps off; the name of the room somebody is in
 ```
 
@@ -126,6 +127,8 @@ shop.Switch(false, "office"); shop.Where(player.Position);                   // 
 - A `Fixture` is a lamp with its light: `Panel Tube Pendant Spot Bulb`. `Bright` 1 lights a room as people light theirs, .3 is gloomy, `Flicker` is a bad contact, `On` the switch.
 - A light of your own needs about 5.5 × its distance to the floor squared as `Power` to light that floor: 22 at 2 m, 50 at 3 m, 550 at 10 m. A lamp with `Shadows` stays in its room.
 - Daylight comes in through windows and doors and from wall to wall by itself. Walls let nothing through from .1 m on.
+
+**A flashlight.** `player.Node.Add<Flashlight>()` puts one in the hand of whoever plays: a bright middle with a soft ring, shadows, a little behind the view, on and off with F. `Flicker` lets it fail, `Power` 45 suits a house and 150 a wood at night. Rain stays outside of whatever has a roof, so a storm can rage around a dark house.
 
 **Signs.** `MeshBuilder.Letters("ANTIQUES", height: .5f, depth: .06f)` makes solid letters in any language, read from +Z. `Extrude(outline, depth, holes)` cuts a plate with holes in it.
 
@@ -145,7 +148,7 @@ land.Fill(Form.Box(at, new(4, .5f, 8)), Earth.Rock);              // a bridge
 
 - `Form` is the shape: `Ball Box Capsule Cone Tunnel`, or `Of` with your own function. `Soften` rounds edges off, `Paint` turns ground into another kind. `Solid(point)`, `Depth(point)` and `KindAt(point)` say what is there, and `land.Height` knows about holes at once. Ground is seen and solid two ticks after the call.
 - Bodies fall in, `Nav` finds ways through tunnels, plants over a hole disappear, footsteps and dust fit the ground. `Explosive.Crater` and the last argument of `Explosive.Blast` make explosions take ground along. `World.Dig(form)` digs whatever ground is there.
-- Under ground it is dark. Only what comes in through openings lights a cave, so give the player a lamp. `Caves.Mouths` are the entrances, `Halls` the places for what you hide.
+- Under ground it is dark. Only what comes in through openings lights a cave, so give the player a `Flashlight`. `Caves.Mouths` are the entrances, `Halls` the places for what you hide.
 - `Grain` is how fine dug ground is, .5 m at first. Set it before the first digging. For small holes .35 is better, for large craters 1 is cheaper.
 
 **Asteroids, islands, small planets.** `World.Asteroid(at, radius, seed)`, `World.Island` and `World.Planetoid` are pieces of ground of their own that are dug in the same way, wherever they are and however they are turned. `World.Volume(at, size, p => p.Length() - 10)` has any shape you can give as a distance. Set `Moves` when one travels. The seed gives a new shape, `Ores` run through it.
@@ -201,7 +204,7 @@ knight.Node.Add<Animator>().Overlay("strike", "Bip01 Spine1");           // stri
 `Arms` makes swords, axes, spears, clubs, hammers, staffs, bows and shields. Your own mesh works the same way when its handle is at the origin with +Y out of the fist.
 
 ```csharp
-var guard = World.Model("engine/models/guard.glb", at);
+var guard = World.Model("engine/models/guard.glb", at);              // S.W.A.T. on the vest. man, woman, elder, worker and scout are plain people
 guard.Node.Add<Animator>(); guard.Node.Add<Gait>(); guard.Node.Add<Character>(); guard.Node.Add<Walker>();
 guard.Node.Add<Health>(h => h.Team = 2); guard.Node.Add<Ragdoll>();     // falls over when its life runs out
 guard.Node.Get<Walker>()!.Go(target);                                    // finds its own way
@@ -637,6 +640,8 @@ ara hear . a.wav --at 5 --seconds 20                                # sound with
 ara check . a.png                                                   # finds mistakes: in the air, twice, flickering, missing, cut off. a.png shows each
 ara test .                                                          # runs the [Test] methods. ara test . Door,Lamp only those
 ```
+
+Keys are called as in `Key`: `W Space Enter Escape Tab LeftShift F1 Mouse1`, and `PadA PadStart LX=1` on a gamepad. A game that begins with a title shows that title from everywhere, with `--eye` too: press `--input "Enter@.2"` as a player would, or call the method that starts it with `--do`.
 
 A moment that takes minutes to play to, such as an ending, deserves a method that brings the game there: `static void Dawn() { ... }`, then `--do Night.Dawn`. Values go in brackets, `--do "Night.At(3, storm)"`, and a method of a component in the world works too.
 

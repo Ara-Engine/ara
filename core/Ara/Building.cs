@@ -37,8 +37,8 @@ public sealed class Opening
     public Material? Material;
     public bool Locked;
     internal Building? of; internal Door? door;
-    /// <summary>The door in it, to lock, open or listen to.</summary>
-    public Door Door { get { of?.Need(); return door ?? throw new InvalidOperationException($"The opening between {Room} and {(Other != "" ? Other : Side)} has no door"); } }
+    /// <summary>The door in it, to lock, open or listen to. Windows and gaps have none, ask Leaves first when you go through all openings; or keep what Building.Door returns.</summary>
+    public Door Door { get { of?.Need(); return door ?? throw new InvalidOperationException($"The opening between {Room} and {(Other != "" ? Other : $"the outside, {Side}")} is a {(Glass ? "window" : "gap")} and has no door. The doors are those with Leaves; Building.Door returns the one it makes"); } }
 }
 /// <summary>Lamps under the ceiling of a room, in rows.</summary>
 public sealed class Lamps

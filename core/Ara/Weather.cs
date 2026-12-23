@@ -51,8 +51,8 @@ public sealed class Weather
     [Range(0, 1)] public float Snowfall;
     /// <summary>Lightning strikes per minute.</summary>
     [Range(0, 30)] public float Lightning;
-    /// <summary>Loudness of the rain, wind and thunder that play by themselves. 0 leaves them to the game.</summary>
-    [Range(0, 1)] public float Sounds = 1;
+    /// <summary>Loudness of the rain, wind and thunder that play by themselves. 0 leaves them to the game. Above 1 for a storm that drowns everything.</summary>
+    [Range(0, 3)] public float Sounds = 1;
     [Section("Sea")] public bool Ocean;
     public float SeaLevel;
     /// <summary>How high the waves are in metres, from trough to crest, as sailors give it: .3 is a calm day, 1 a fresh wind, 3 a storm. A few waves are half as high again.</summary>

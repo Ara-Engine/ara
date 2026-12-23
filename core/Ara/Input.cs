@@ -93,6 +93,7 @@ public static unsafe class Input
     public static void Bind(string action, params Pad[] buttons) => (actions.TryGetValue(action, out var b) ? b : actions[action] = new()).pads = buttons;
     /// <summary>Keys and a gamepad button at once: Input.Bind("Reload", Pad.X, Key.R).</summary>
     public static void Bind(string action, Pad button, params Key[] keys) { Bind(action, keys); actions[action].pads = [button]; }
+    internal static bool Has(string action) => actions.ContainsKey(action);
     static Binding Need(string action)
     {
         if (!actions.TryGetValue(action, out var b)) throw new KeyNotFoundException($"No control named {action}. Call Input.Bind(\"{action}\", ...) first");
@@ -222,7 +223,7 @@ static class Scripted
             var span = at[1].Split('-');
             float from = float.Parse(span[0]), to = span.Length > 1 ? float.Parse(span[1]) : from + .05f;
             var named = at[0].Split('=', 2); int pad = -1; if (named[0] is [>= '1' and <= '4', ':', _, ..]) { pad = named[0][0] - '1'; named[0] = named[0][2..]; }
-            named[0] = named[0].ToUpperInvariant() switch { "SHIFT" => "LeftShift", "CTRL" => "LeftCtrl", "ALT" => "LeftAlt", _ => named[0] };
+            named[0] = named[0].ToUpperInvariant() switch { "SHIFT" => "LeftShift", "CTRL" => "LeftCtrl", "ALT" => "LeftAlt", "ESC" => "Escape", "RETURN" => "Enter", "DEL" => "Delete", "CONTROL" => "LeftCtrl", _ => named[0] };
             var value = Vector2.One;
             bool click = named[0].ToUpperInvariant() is "CLICK" or "DOUBLE", text = click || named[0].Equals("type", StringComparison.OrdinalIgnoreCase);
             if (click && span.Length == 1) to = from + 1; // it may still have to appear

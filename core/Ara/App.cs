@@ -718,6 +718,7 @@ public static unsafe class App
     }
 
     // ---- window
+    /// <summary>Size of the window. 0 leaves it as it is.</summary>
     public static void Window(int width, int height, bool fullscreen = false, bool vsync = true) => Native.ara_window(width, height, fullscreen ? 1 : 0, vsync ? 1 : 0);
     /// <summary>Hide the pointer and read endless mouse motion, for looking around.</summary>
     public static bool MouseLook { get; set { if (field == value) return; field = value; Capture(); } }

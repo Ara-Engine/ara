@@ -12,8 +12,8 @@ public struct Rect(float x, float y, float w, float h)
     public readonly Rect Shrink(float by) => new(X + by, Y + by, W - by * 2, H - by * 2);
     public readonly Rect Shrink(float x, float y) => new(X + x, Y + y, W - x * 2, H - y * 2);
     public readonly Rect Shift(float x, float y) => new(X + x, Y + y, W, H);
-    /// <summary>A rectangle of this size in the middle.</summary>
-    public readonly Rect Middle(float w, float h) => new(X + (W - w) / 2, Y + (H - h) / 2, w, h);
+    /// <summary>A rectangle of this size in the middle, across and from top to bottom. down moves it that much lower: a title at -200, its button at 120.</summary>
+    public readonly Rect Middle(float w, float h, float down = 0) => new(X + (W - w) / 2, Y + (H - h) / 2 + down, w, h);
     // Cutting takes a strip off one side and returns it, which makes layouts read top to bottom.
     public Rect CutTop(float h, float gap = 0) { h = MathF.Min(h, H); var r = new Rect(X, Y, W, h); Y += h + gap; H = MathF.Max(0, H - h - gap); return r; }
     public Rect CutBottom(float h, float gap = 0) { h = MathF.Min(h, H); H -= h; var r = new Rect(X, Y + H, W, h); H = MathF.Max(0, H - gap); return r; }
