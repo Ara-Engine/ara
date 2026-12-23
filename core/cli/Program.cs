@@ -93,9 +93,9 @@ static class Program
     /// <summary>shot and film take the output file by its ending, wherever it stands.</summary>
     static int Picture(List<string> args, string option, params string[] ends)
     {
-        var file = args.Find(a => ends.Any(e => a.EndsWith(e, StringComparison.OrdinalIgnoreCase))) ?? throw new Stop($"Say where to save it, for example out{ends[0]}");
-        args.Remove(file);
-        var full = Path.GetFullPath(file);
+        var file = args.Find(a => ends.Any(e => a.EndsWith(e, StringComparison.OrdinalIgnoreCase))); if (file != null) args.Remove(file);
+        var full = Path.GetFullPath(file ?? Path.Combine(Path.GetTempPath(), $"ara-{option.TrimStart('-')}{ends[0]}"));
+        if (file == null) Console.WriteLine($"No name was given, so it goes to {full}");
         return Game.Take(args).Play([option, full, .. args]);
     }
 

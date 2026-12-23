@@ -210,6 +210,8 @@ static class Studio
         }
         History.Moved("drop to the ground", before);
     }
+    /// <summary>Let the selection fall and come to rest on whatever is below, as it would in the game.</summary>
+    public static void Settle() { var tops = Tops; if (tops.Count == 0 || World.Playing) return; var before = tops.Select(History.Place.Of).ToArray(); Body.Settle(tops, Stage.Extent); History.Moved("let it fall", before); }
 
     // ---- code of the game
     static FileSystemWatcher? sources; static volatile bool changed; static Task<(bool ok, string output)>? building;
@@ -272,7 +274,7 @@ static class Studio
         foreach (var f in Files.All(Kind.Scene)) yield return new("Open " + Path.GetFileNameWithoutExtension(f), "clapperboard", () => TryOpen(f), f);
         foreach (var t in Tree.Things("Add ")) yield return t;
         yield return C("Add component to the selection", "puzzle", "", () => { if (Selected.Count > 0) Later(() => Inspector.Parts(Selected)); });
-        yield return C("Duplicate", "copy-plus", "Ctrl D", Duplicate); yield return C("Delete", "trash-2", "Del", () => History.Delete(Tops)); yield return C("Group", "folder", "Ctrl G", Group); yield return C("Drop to the ground", "arrow-down-to-line", "End", DropDown);
+        yield return C("Duplicate", "copy-plus", "Ctrl D", Duplicate); yield return C("Delete", "trash-2", "Del", () => History.Delete(Tops)); yield return C("Group", "folder", "Ctrl G", Group); yield return C("Drop to the ground", "arrow-down-to-line", "End", DropDown); yield return C("Let it fall and settle", "package-open", "Shift End", Settle);
         yield return C("Show the selection", "focus", "F", () => Stage.Frame(Selected)); yield return C("Move the game camera here", "camera", "Ctrl Shift F", Stage.CameraHere); yield return C("Only the view", "maximize", "F11", () => wide = !wide);
         yield return C("Grid", "grid-3x3", "", () => State.Grid = !State.Grid); yield return C("Collision shapes", "shapes", "", () => State.Colliders = !State.Colliders); yield return C("Triangles", "triangle", "", () => { State.Wires = !State.Wires; Native.ara_wireframe(State.Wires ? 1 : 0); });
         yield return C("View in perspective", "video", "Num 5", () => Stage.Flat = 0); yield return C("View from above", "video", "Num 7", () => Stage.Face(Vector3.UnitY)); yield return C("View from the front", "video", "Num 1", () => Stage.Face(-Vector3.UnitZ)); yield return C("View from the right", "video", "Num 3", () => Stage.Face(Vector3.UnitX));
@@ -305,7 +307,7 @@ static class Studio
         if (P(Key.B) && Painter.Map != null) { Painter.Active = true; return; }
         if (P(Key.Q)) Set(Tool.Select); if (P(Key.W)) Set(Tool.Move); if (P(Key.E)) Set(Tool.Turn); if (P(Key.R)) Set(Tool.Scale); if (P(Key.T) && Gizmo.Line != null) Set(Tool.Points);
         if (P(Key.B) && HasTerrain) Brush.Active = !Brush.Active; if (P(Key.X)) State.Local = !State.Local; if (P(Key.G)) State.Snap = !State.Snap;
-        if (P(Key.F)) Stage.Frame(Selected); if (P(Key.End)) DropDown(); if (P(Key.F2) && Selected.Count == 1) Tree.Rename(Selected[0]);
+        if (P(Key.F)) Stage.Frame(Selected); if (P(Key.End)) { if (shift) Settle(); else DropDown(); } if (P(Key.F2) && Selected.Count == 1) Tree.Rename(Selected[0]);
         if ((P(Key.Delete) || P(Key.Backspace)) && !Gizmo.HasPoint) History.Delete(Tops); if (P(Key.Escape)) { if (Painter.Active) Painter.Active = false; else if (Brush.Active) Brush.Active = false; else if (!Ui.AnyOpen) Select(); }
     }
     static void Set(Tool t) { Tool = t; Brush.Active = Painter.Active = false; }

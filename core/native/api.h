@@ -64,6 +64,7 @@ ARA void ara_render(float dt);                                             // up
 ARA int ara_pending();                                                     // shaders still being prepared for something that was drawn
 ARA void ara_surface(int id,const char* name,const char* file,int traits); // one surface function. Ids start at 1. traits: 1 has a Vertex function, 2 a Keep function, 4 reflects no light
 ARA void ara_surface_reload(int id);
+ARA int ara_compile(const char* source,const char* define_a,const char* define_b,int pixel,int model,const char* target); // one shader file on any thread, without a device. model is 50, 60 or 65. 1 when it worked
 ARA int ara_cook();                                                        // compile every surface function for a shipped game. Returns how many failed
 ARA int ara_capture(const char* path);          // write the last frame as PNG, JPG or TGA
 ARA int ara_capture_buffer(const char* name,const char* path);

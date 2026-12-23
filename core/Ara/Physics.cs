@@ -358,6 +358,26 @@ public sealed unsafe class Body : Component
     public override void Stop() => Delete();
     void Tune() { if (id != 0) Native.ara_body_tune(id, Friction, Bounce, Drag, SpinDrag, Gravity, 0); }
 
+    // ---- falling in the editor, where nothing else moves
+    BodyKind? held; BodyKind As => held ?? Kind;
+    /// <summary>Let things fall until they lie still, with what is near them as it stands. For the editor: the game's code does not run.</summary>
+    internal static void Settle(IReadOnlyList<Node> falling, Func<Node, Bounds?> extent)
+    {
+        bool Inside(Node n) { for (Node? p = n; p != null; p = p.Parent) if (falling.Contains(p)) return true; return false; }
+        var loose = new List<Body>(); var lent = new List<Body>(); Bounds all = default; bool any = false;
+        foreach (var n in falling)
+        {
+            if (extent(n) is not { } e) continue; all = any ? all.With(e) : e; any = true;
+            if (n.Get<Body>() is { } own) loose.Add(own); else { var b = n.Add<Body>(); loose.Add(b); lent.Add(b); }
+        }
+        if (!any) return; var from = loose.Select(b => (b.Node.Position, b.Node.Rotation)).ToArray(); all = new(all.Min - new Vector3(6, 200, 6), all.Max + new Vector3(6, 1, 6));
+        var still = World.All<Body>().Where(b => b.Enabled && b.Node.ActiveInWorld && !b.Zone && !Inside(b.Node) && extent(b.Node) is { } e && e.Min.X < all.Max.X && e.Max.X > all.Min.X && e.Min.Y < all.Max.Y && e.Max.Y > all.Min.Y && e.Min.Z < all.Max.Z && e.Max.Z > all.Min.Z).ToList();
+        foreach (var b in still) { b.held = BodyKind.Static; b.Create(); } foreach (var b in loose) { b.held = BodyKind.Dynamic; b.Create(); }
+        for (int i = 0, rest = 0; i < 600 && rest < 20; ++i) { Physics.Step(); rest = loose.TrueForAll(b => b.id == 0 || b.velocity.LengthSquared() < 1e-4f && b.spin.LengthSquared() < 1e-3f) && i > 10 ? rest + 1 : 0; }
+        for (int i = 0; i < loose.Count; ++i) if (loose[i].Position.Y < all.Min.Y) loose[i].Node.Pose(from[i].Position, from[i].Rotation); // nothing was there to land on
+        foreach (var b in still.Concat(loose)) { b.Delete(); b.held = null; b.velocity = b.spin = default; } foreach (var b in lent) b.Remove();
+    }
+
     void Create()
     {
         if (id != 0 || !running) return;
@@ -366,11 +386,11 @@ public sealed unsafe class Body : Component
         var shapes = Shapes.Count > 0 ? Shapes : FitTo(node, scale);
         if (shapes.Count == 0) { Log.Warn($"{node.Path} has a Body but nothing to fit its shape to. Set Fit and Size, or add Shapes"); return; }
         owner = Physics.Own(this);
-        int layer = Layer >= 0 ? Layer : Zone ? Layers.Zones : Ledge ? Layers.Ledges : Kind == BodyKind.Static ? Layers.World : Layers.Props;
+        int layer = Layer >= 0 ? Layer : Zone ? Layers.Zones : Ledge ? Layers.Ledges : As == BodyKind.Static ? Layers.World : Layers.Props;
         var b = new AraBody
         {
             position = node.Position, rotation = node.Rotation, velocity = velocity, spin = spin, mass = Mass, friction = Friction, bounce = Bounce, drag = Drag, spin_drag = SpinDrag,
-            gravity = Gravity, motion = (int)Kind, layer = layer, mask = Mask, center = CenterOffset, user = owner,
+            gravity = Gravity, motion = (int)As, layer = layer, mask = Mask, center = CenterOffset, user = owner,
             flags = (Zone ? 1u : 0) | (Fast ? 2u : 0) | (Upright ? 4u : 0) | (Asleep ? 16u : 0) | (Flat ? 32u : 0) | (Reports ? 64u : 0) | (Ledge ? 128u : 0)
         };
         using var list = new Physics.ShapeList(shapes, scale);
@@ -397,14 +417,14 @@ public sealed unsafe class Body : Component
             // The simple shapes roll and stack best, so use them when the mesh is one.
             if (views.Count == 1 && views[0].Node == node && views[0].Mesh!.Simple is { } simple) return [simple().At(Offset)];
             var model = node.Get<ModelView>();
-            if (model?.Model != null) return [.. model.Model.Shapes(Kind == BodyKind.Static || Kind == BodyKind.Kinematic)];
+            if (model?.Model != null) return [.. model.Model.Shapes(As == BodyKind.Static || As == BodyKind.Kinematic)];
             if (views.Count == 0) return [];
             var list = new List<Shape>();
             foreach (var v in views)
             {
                 var place = v.Node == node ? Matrix4x4.Identity : Local(node, v.Node);
                 Matrix4x4.Decompose(place, out var s, out var r, out var t);
-                list.Add((Kind == BodyKind.Static ? Shape.Exact(v.Mesh!) : Shape.Hull(v.Mesh!)).Sized(s).At(t, r));
+                list.Add((As == BodyKind.Static ? Shape.Exact(v.Mesh!) : Shape.Hull(v.Mesh!)).Sized(s).At(t, r));
             }
             return list;
         }
@@ -448,7 +468,7 @@ public sealed unsafe class Body : Component
     internal void Receive(in AraBodyState s)
     {
         VelocityBefore = velocity; velocity = s.velocity; spin = s.spin; Sleeping = s.asleep != 0;
-        if (Kind != BodyKind.Dynamic) return;
+        if (As != BodyKind.Dynamic) return;
         receiving = true;
         Node.Position = s.position; Node.Rotation = s.rotation;
         receiving = false;

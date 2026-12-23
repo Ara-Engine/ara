@@ -516,6 +516,14 @@ ARA void ara_settle() {
     view->retake=30;
 }
 ARA void ara_surface(int id,const char* name,const char* file,int traits) {wi::renderer::SetSurfaceFunction(id,name,file,traits&1,traits&2,traits&4);}
+ARA int ara_compile(const char* source,const char* define_a,const char* define_b,int pixel,int model,const char* target) {
+    namespace compiler=wi::shadercompiler;
+    compiler::CompilerInput in; in.format=ShaderFormat::SPIRV; in.stage=pixel?ShaderStage::PS:ShaderStage::CS; in.minshadermodel=model>=65?ShaderModel::SM_6_5:model>=60?ShaderModel::SM_6_0:ShaderModel::SM_5_0;
+    in.shadersourcefilename=source; in.include_directories.push_back(wi::helper::GetDirectoryFromPath(source));
+    for (const char* d:{define_a,define_b}) if (*d) in.defines.push_back(d);
+    compiler::CompilerOutput out; compiler::Compile(in,out);
+    return out.IsValid() && compiler::SaveShaderAndMetadata(target,out);
+}
 ARA int ara_cook() {return wi::renderer::CookSurfaceFunctions()+(cook_flat()?0:1);}
 ARA void ara_surface_reload(int id) {wi::renderer::ReloadSurfaceFunction(id);keep_again(id);}
 

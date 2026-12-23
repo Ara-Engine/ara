@@ -732,6 +732,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern int ara_pending();
     [DllImport(Library)] public static extern void ara_surface(int id, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string file, int traits);
     [DllImport(Library)] public static extern void ara_surface_reload(int id);
+    [DllImport(Library)] public static extern int ara_compile([MarshalAs(UnmanagedType.LPUTF8Str)] string source, [MarshalAs(UnmanagedType.LPUTF8Str)] string define_a, [MarshalAs(UnmanagedType.LPUTF8Str)] string define_b, int pixel, int model, [MarshalAs(UnmanagedType.LPUTF8Str)] string target);
     [DllImport(Library)] public static extern int ara_cook();
     [DllImport(Library)] public static extern int ara_capture([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
     [DllImport(Library)] public static extern int ara_capture_buffer([MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string path);

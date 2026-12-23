@@ -362,7 +362,7 @@ void Surface(inout AraSurface s)
 }
 ```
 
-Use it with `new Material(color, .7f) { Surface = "Mossy" }.With(0, new Vector4(…))`; the shader reads `Param(0)`. A `void Vertex(inout AraVertex v)` in the same file moves the mesh. It reloads when you save.
+Use it with `new Material(color, .7f) { Surface = "Mossy" }.With(0, new Vector4(…))`; the shader reads `Param(0)`. A `void Vertex(inout AraVertex v)` in the same file moves the mesh. It reloads when you save. Only in reflections and bounced light a new surface is plain at first: what the rays need compiles beside the running game, takes about 20 s, and is there at the next start.
 
 Is part of the pattern slow and the same for every frame, like a sky or a planet? Give the file a `float4 Keep(float3 way)`: it runs once for every direction when the material changes, and `Kept(way)` reads the result in `Surface`. Set `Look = Look.Unlit` on materials that only glow, and they skip all lighting.
 
@@ -460,7 +460,7 @@ Nothing holds up the game and nothing throws. With `this` at the end, whatever i
 `ara edit` opens it. What it shows is what your code built, or a scene file, and both can be changed: a scene is saved with Ctrl+S, and what you move in a world built by code can be saved as a scene to load from then on. Save a C# file and the button **Use new code** brings the change in while the editor stays open. F5 plays, Esc gives the mouse back, F6 holds still, F7 goes on by one tick, F8 flies around in the running game.
 
 - Hold the right mouse button and fly with WASD, Q and E, faster with Shift. Alt and drag goes around what is selected, F shows it, the wheel comes closer.
-- W moves, E turns, R scales, X switches between the world's directions and its own, G switches the grid, and Ctrl does the opposite for a moment. End drops it on the ground. Ctrl+D copies, Ctrl+G groups. Several things can be selected and changed at once.
+- W moves, E turns, R scales, X switches between the world's directions and its own, G switches the grid, and Ctrl does the opposite for a moment. End drops it on the ground, Shift+End lets it fall and settle as it would in the game, a whole heap of crates at once. Ctrl+D copies, Ctrl+G groups. Several things can be selected and changed at once.
 - B shapes and paints a selected terrain or tile map: raise, smooth, flatten, paint grounds, plant.
 - Below the view are **Assets** (drag them into the scene; the + makes scenes, materials, films, movements and scripts), the **Library** of free models, the **Console**, the **Profiler**, the **Film** panel and the **Movements** of figures. Ctrl+K finds every command, scene and node by name.
 - `ara shot . a.png --edit --input "Click=Library@1"` takes a picture of the editor itself.

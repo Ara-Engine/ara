@@ -37,6 +37,8 @@ static class Tree
     }
     /// <summary>What tells whether nodes of one name are folded out. It is below zero, where no node has its number.</summary>
     static int Group(Node n) => HashCode.Combine(n.Name, n.Parent?.Id) | int.MinValue;
+    /// <summary>Everything from the last click to this row.</summary>
+    static void Range(int to) => Studio.Select([.. rows[Math.Min(anchor, to)..(Math.Max(anchor, to) + 1)].SelectMany(q => q.same ?? [q.node]).Distinct()]);
     static bool Match(Node n) => n.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || n.Tags.Any(t => t.Contains(search, StringComparison.OrdinalIgnoreCase)) || n.components.Any(c => c.GetType().Name.StartsWith(search, StringComparison.OrdinalIgnoreCase));
     public static void Draw(Rect r)
     {
@@ -75,10 +77,10 @@ static class Tree
             else if (same != null) { float wide = Ui.Text(n.Name, label with { W = label.W - 40 }, 13, Skin.Text); var t = same.Length.ToString(); Ui.Text("×" + t, new Rect(label.X + wide + 7, label.Y, 40, h), 12, Skin.Faint); }
             else Ui.Text(n.Name, label, 13, dim ? Skin.Faint : n.Prefab != null ? Color.Mix(Skin.Text, Skin.Blue, .45f) : Skin.Text);
             if (same == null && (hover || !n.Active)) Ui.Icon(n.Active ? "eye" : "eye-off", eye, 13, Skin.Faint);
-            if (same != null) { if (a.Pressed) { Studio.Select(same); anchor = i; } if (a.Double) Stage.Frame(same); if (a.RightClicked) { Studio.Select(same); Context(); } continue; }
+            if (same != null) { if (a.Pressed && Input.Down(Key.LeftShift) && anchor < rows.Count) Range(i); else if (a.Pressed && Input.Down(Key.LeftCtrl)) { Studio.Select([.. Studio.Selected.Union(same)]); anchor = i; } else if (a.Pressed) { Studio.Select(same); anchor = i; } if (a.Double) Stage.Frame(same); if (a.RightClicked) { Studio.Select(same); Context(); } continue; }
             if (a.Pressed)
             {
-                if (Input.Down(Key.LeftShift) && anchor < rows.Count) Studio.Select([.. rows[Math.Min(anchor, i)..(Math.Max(anchor, i) + 1)].SelectMany(q => q.same ?? [q.node]).Distinct()]);
+                if (Input.Down(Key.LeftShift) && anchor < rows.Count) Range(i);
                 else if (Input.Down(Key.LeftCtrl)) { Studio.Toggle(n); anchor = i; } else if (!on) { Studio.Select(n); anchor = i; }
             }
             if (a.Clicked && on && !Input.Down(Key.LeftCtrl) && !Input.Down(Key.LeftShift)) { Studio.Select(n); anchor = i; }
@@ -161,7 +163,7 @@ static class Tree
         if (any) items.AddRange([
             new("Group", "folder", "Ctrl G", Studio.Group), Skin.Item.Break,
             new("Cut", "scissors", "Ctrl X", Studio.Cut), new("Copy", "copy", "Ctrl C", Studio.Copy), new("Paste", "clipboard", "Ctrl V", Studio.Paste, Studio.CanPaste), new("Duplicate", "copy-plus", "Ctrl D", Studio.Duplicate), new("Rename", "text-cursor-input", "F2", () => Rename(s[^1]), one), Skin.Item.Break,
-            new("Show", "focus", "F", () => Stage.Frame(s)), new("Drop to the ground", "arrow-down-to-line", "End", Studio.DropDown), Skin.Item.Break,
+            new("Show", "focus", "F", () => Stage.Frame(s)), new("Drop to the ground", "arrow-down-to-line", "End", Studio.DropDown), new("Let it fall and settle", "package-open", "Shift End", Studio.Settle), Skin.Item.Break,
             new("Save as a reusable scene…", "package", "", () => Studio.MakePrefab(s[0]), one && s[0].Prefab == null), new("Open its scene", "package-open", "", () => Studio.TryOpen(s[0].Prefab!), one && s[0].Prefab != null), new("Put its changes into its scene", "package-check", "", () => Studio.IntoFile(s[0]), one && s[0].Prefab != null), new("Make it like its scene again", "rotate-ccw", "", () => Studio.LikeFile(s[0]), one && s[0].Prefab != null), new("Unpack into plain nodes", "ungroup", "", () => { int id = s[0].Id; var old = s[0].Prefab; s[0].Prefab = null; History.Add("unpack", () => World.ById(id)!.Prefab = old, () => World.ById(id)!.Prefab = null); }, one && s[0].Prefab != null), Skin.Item.Break,
             new("Delete", "trash-2", "Del", () => History.Delete(Studio.Selected.ToList()), Danger: true)]);
         else items.Add(new("Paste", "clipboard", "Ctrl V", Studio.Paste, Studio.CanPaste));

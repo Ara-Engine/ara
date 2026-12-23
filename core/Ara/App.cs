@@ -84,7 +84,7 @@ public static unsafe class App
     internal sealed class Options
     {
         public bool Check, Flaws, Saves, Remote, Bare, Sketch; public string? Mod, Replay, Shot, Film, Hear, Scene, Model, Buffer, Resume, Cook, Language, Command; public float At = 1; public float Seconds = 10; public int Fps = 60;
-        public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync; public Quality? Quality; public string? Filter, Input;
+        public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync, Rays; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
         public string? Eye, Look; public bool Sheet;
@@ -112,6 +112,7 @@ public static unsafe class App
         App.start = start;
         if (!Parse(args)) return 2;
         Locate();
+        if (options.Rays) { using var me = Process.GetCurrentProcess(); me.PriorityClass = ProcessPriorityClass.BelowNormal; Shaders.Prepare(EngineRoot, Root, Shaders.Work.Now); return 0; }
         if (tool == null && !options.Edit) Mods.Open(!Headless || options.Saves, options.Mod, Ara.Save.Read<Settings>("options").ModsOff);
         try
         {
@@ -191,7 +192,7 @@ public static unsafe class App
                     case "--set": o.Overrides.AddRange(Value().Split(',')); break;
                     case "--test": o.Test = Headless = true; if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Filter = Value(); break;
                     case "--check": o.Check = Headless = true; if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Shot = Value(); break;
-                    case "--cook": o.Cook = Value(); Headless = true; break;
+                    case "--cook": o.Cook = Value(); Headless = true; break; case "--rays": o.Rays = Headless = true; break;
                     case "--remote": o.Remote = Headless = true; break;
                     case "--edit": o.Edit = true; break;
                     case "--resume": o.Edit = true; o.Resume = Value(); break;
@@ -268,7 +269,7 @@ public static unsafe class App
 
     static bool Open()
     {
-        string shaders = Shaders.Prepare(EngineRoot, Root);
+        string shaders = Shaders.Prepare(EngineRoot, Root, options.Cook != null ? Shaders.Work.Wait : Shaders.Work.Later);
         int w = options.Width > 0 ? options.Width : Headless ? 1280 : 1600, h = options.Height > 0 ? options.Height : Headless ? 720 : 900;
         if (options.Test && options.Width == 0) (w, h) = (320, 180); else if (tool is { } t && options.Width == 0) (w, h) = t;
         nint title = Marshal.StringToCoTaskMemUTF8(Title), path = Marshal.StringToCoTaskMemUTF8(shaders), log = Marshal.StringToCoTaskMemUTF8(Path.Combine(Headless && !Shipped ? KeptFolder(Path.Combine(Root, ".ara")) : KeptFolder(home), "renderer.txt"));
@@ -723,8 +724,6 @@ static class Shaders
         if (rays != null && rays.Add(Names[i])) { try { File.WriteAllLines(Path.Combine(cacheRoot, "used.txt"), rays.Order(StringComparer.Ordinal)); } catch (IOException) { } }
         return i + 1;
     }
-    // Shaders for reflections and bounced light hold every surface a ray can meet, and take long to compile. With surfaces of its own a game compiles them
-    // itself, so they only hold what it uses: names in its files, and what was used in earlier runs. A new one looks plain to rays until the next start.
     static HashSet<string>? rays;
     static HashSet<string> Used(string root)
     {
@@ -735,7 +734,7 @@ static class Shaders
         used.UnionWith(Names.Where(words.Contains)); used.UnionWith(entries.Where(e => e.Source != null).Select(e => e.Name)); used.IntersectWith(Names);
         return used;
     }
-    public static string Prepare(string engine, string root)
+    public static string Prepare(string engine, string root, Work work)
     {
         var list = Path.Combine(engine, "surfaces.txt");
         if (File.Exists(list)) // an export ships them compiled: name, file, moves
@@ -749,11 +748,12 @@ static class Shaders
         var files = In(Path.Combine(root, "Shaders"));
         foreach (var f in library) { var n = Path.GetFileNameWithoutExtension(f); Names.Add(n); entries.Add(new(n, $"surfaces/{n}.hlsl", null, Traits(File.ReadAllText(f)))); }
         if (files.Count == 0) return engine;
-        var cache = cacheRoot = Path.Combine(root, ".ara", "shaders");
-        Mirror(Path.Combine(engine, "shaders"), Path.Combine(cache, "shaders"), "araGame.hlsli", false);
+        var cache = cacheRoot = Path.Combine(root, ".ara", "shaders"); string own = Path.Combine(root, "Shaders"), shipped = Path.Combine(engine, "spirv");
+        Mirror(Path.Combine(engine, "shaders"), Path.Combine(cache, "shaders"), n => n != Table);
         // Everything the game does not affect is already compiled. Start from there.
-        if (Directory.Exists(Path.Combine(engine, "spirv"))) Mirror(Path.Combine(engine, "spirv"), Path.Combine(cache, "spirv"), null, true);
-        foreach (var include in Directory.GetFiles(Path.Combine(root, "Shaders"), "*.hlsli")) Write(Path.Combine(cache, "shaders", "game", Path.GetFileName(include)), File.ReadAllBytes(include));
+        if (Directory.Exists(shipped)) Mirror(shipped, Path.Combine(cache, "spirv"), n => !IsRay(n), true);
+        var texts = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var include in Directory.GetFiles(own, "*.hlsli")) texts[Path.GetFileName(include)] = File.ReadAllBytes(include);
         foreach (var f in files)
         {
             var name = Path.GetFileNameWithoutExtension(f)!;
@@ -761,11 +761,12 @@ static class Shaders
             Names.Add(name);
             var text = Complete(File.ReadAllText(f));
             entries.Add(new(name, $"game/{name}.hlsl", f, Traits(text)));
-            Write(Path.Combine(cache, "shaders", "game", name + ".hlsl"), System.Text.Encoding.UTF8.GetBytes(text));
+            texts[name + ".hlsl"] = System.Text.Encoding.UTF8.GetBytes(text);
         }
+        foreach (var (name, text) in texts) Write(Path.Combine(cache, "shaders", "game", name), text);
         var code = new System.Text.StringBuilder("#define ARA_SURFACE_FUNCTIONS " + Names.Count + "\n");
         var used = rays = Used(root);
-        for (int i = 0; i < Names.Count; ++i) if (used.Contains(Names[i])) code.Append($"namespace ara_{Names[i]}\n{{\n#include \"{(i < library.Count ? "surfaces" : "game")}/{Names[i]}.hlsl\"\n}}\n");
+        for (int i = 0; i < Names.Count; ++i) if (used.Contains(Names[i])) code.Append($"namespace ara_{Names[i]}\n{{\n#include \"{(i < library.Count ? "surfaces" : "rays")}/{Names[i]}.hlsl\"\n}}\n");
         void Switch(string signature, string call)
         {
             code.Append($"void {signature}\n{{\n\t[branch] switch (id)\n\t{{\n");
@@ -774,13 +775,78 @@ static class Shaders
         }
         Switch("AraCall(uint id, inout AraSurface s)", "Surface(s)");
         Switch("AraCallVertex(uint id, inout AraVertex v)", "Vertex(v)");
-        Write(Path.Combine(cache, "shaders", "araGame.hlsli"), System.Text.Encoding.UTF8.GetBytes(code.ToString()));
+        See(engine, cache, code.ToString(), texts, work); waits = work == Work.Wait ? () => See(engine, cache, code.ToString(), texts, Work.Now) : null;
         return cache;
     }
+
+    // ---- What rays see. The shaders for reflections and bounced light hold every surface a ray can meet, and take 20 seconds to compile. So a game with surfaces of its own starts at once
+    // with those of the engine, to which its own look plain, while another process makes the right ones for the next start. They hold what the game uses: names in its files, and what
+    // earlier runs used. The folder "rays" keeps the surfaces as they were compiled, "next" is where the other process works, and rays.txt says for what the present ones were made.
+    const string Table = "araGame.hlsli";
+    static readonly (string file, string a, string b, bool pixel, int model)[] seers = [("rtreflectionCS", "", "", false, 65), ("rtdiffuseCS", "", "", false, 65), ("ddgi_raytraceCS_rtapi", "", "", false, 65), ("envMapPS", "", "", true, 50),
+        .. from file in (string[])["visibility_surfaceCS", "visibility_velocityCS"] from kind in (string[])["", "WATER", "CLEARCOAT", "TERRAINBLENDED"] where kind == "" || file == "visibility_surfaceCS"
+           from id in (string[])["PRIMITIVEID_UNIFORM", "PRIMITIVEID_DIVERGENT"] select (file, kind, id, false, 60)];
+    static string Compiled((string file, string a, string b, bool, int) s) => s.file + (s.a != "" ? "_" + s.a : "") + (s.b != "" ? "_" + s.b : "");
+    static readonly HashSet<string> seen = [.. seers.Select(Compiled)];
+    static bool IsRay(string name) => seen.Contains(Path.GetFileNameWithoutExtension(name));
+    /// <summary>What Prepare does about the shaders for rays: leave them to another process, be that process, or wait for them, as an export must.</summary>
+    internal enum Work { Later, Now, Wait }
+    static Action? waits;
+    static void See(string engine, string cache, string table, SortedDictionary<string, byte[]> texts, Work work)
+    {
+        string next = Path.Combine(cache, "next"), note = Path.Combine(cache, "rays.txt"), done = Path.Combine(next, "done.txt"), wrong = Path.Combine(next, "wrong.txt"), first = Path.Combine(engine, "spirv", "rtreflectionCS.cso");
+        void Put(string folder) { Write(Path.Combine(folder, "shaders", Table), System.Text.Encoding.UTF8.GetBytes(table)); foreach (var (name, text) in texts) Write(Path.Combine(folder, "shaders", "rays", name), text); }
+        if (!File.Exists(first)) { Put(cache); return; } // whoever works on the engine has none yet
+        static string Read(string file) { try { return File.ReadAllText(file); } catch (IOException) { return ""; } }
+        static string Mark(params IEnumerable<byte[]> parts) { using var h = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256); foreach (var p in parts) { h.AppendData(BitConverter.GetBytes(p.Length)); h.AppendData(p); } return Convert.ToHexStringLower(h.GetHashAndReset())[..16]; }
+        string from = Mark(File.ReadAllBytes(first), File.ReadAllBytes(Path.Combine(engine, "shaders", Table))), want = $"{from} {Mark([System.Text.Encoding.UTF8.GetBytes(table), .. texts.SelectMany(t => new[] { System.Text.Encoding.UTF8.GetBytes(t.Key), t.Value })])}", have = Read(note);
+        void Take(string folder, string mark)
+        {
+            Write(Path.Combine(cache, "shaders", Table), File.ReadAllBytes(Path.Combine(folder, "shaders", Table)));
+            if (Path.Combine(folder, "shaders", "rays") is var kept && Directory.Exists(kept)) foreach (var f in Directory.GetFiles(kept)) Write(Path.Combine(cache, "shaders", "rays", Path.GetFileName(f)), File.ReadAllBytes(f));
+            foreach (var name in seen) foreach (var end in (string[])[".wishadermeta", ".cso"]) if (Path.Combine(folder, "spirv", name + end) is var f && File.Exists(f)) Replace(f, Path.Combine(cache, "spirv", name + end), DateTime.UtcNow);
+            File.WriteAllText(note, have = mark);
+        }
+        bool Finish() { if (Read(done) is not { Length: > 0 } made || made == have || !made.StartsWith(from)) return false; Take(next, made); return true; }
+        if (work != Work.Now) { Finish(); if (!have.StartsWith(from)) Take(engine, from); }
+        if (have == want || Read(wrong) == want || work == Work.Wait) return;
+        if (work == Work.Later) { Another(cache); return; }
+        Directory.CreateDirectory(next); FileStream? alone = null;
+        for (int tries = 0; alone == null && tries < (waits == null ? 1 : 1200); ++tries) try { alone = new(Path.Combine(next, "lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); } catch (IOException) { if (waits != null) Thread.Sleep(100); }
+        if (alone == null) return; using var _ = alone;
+        if (Read(done) != want)
+        {
+            File.Delete(done); Mirror(Path.Combine(cache, "shaders"), Path.Combine(next, "shaders"), n => n != Table && !n.StartsWith("rays")); Put(next); int failed = 0;
+            Parallel.ForEach(seers, new() { MaxDegreeOfParallelism = waits == null ? Math.Max(2, Environment.ProcessorCount / 2) : -1 }, s =>
+            {
+                if (Native.ara_compile(Path.Combine(next, "shaders", s.file + ".hlsl"), s.a, s.b, s.pixel ? 1 : 0, s.model, Path.Combine(next, "spirv", Compiled(s) + ".cso")) == 0) Interlocked.Increment(ref failed);
+            });
+            if (failed > 0) { File.WriteAllText(wrong, want); if (waits != null) Log.Error($"{failed} shaders for reflections and bounced light do not compile with the surfaces of this game"); return; }
+            File.WriteAllText(done, want);
+        }
+        if (waits != null) Finish();
+    }
+    /// <summary>Start this program a second time, from a copy, so that the game can be built again meanwhile. It ends by itself.</summary>
+    static void Another(string cache)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(cache, "next")); using (new FileStream(Path.Combine(cache, "next", "lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) { } // nobody does it yet
+            string here = AppContext.BaseDirectory, copy = Path.Combine(cache, "bin"), program = Path.GetFileName(Environment.ProcessPath!);
+            if (!File.Exists(Path.Combine(here, program))) return;
+            Mirror(here, copy, n => !n.Contains(Path.DirectorySeparatorChar) && !n.EndsWith(".xml") && !n.EndsWith(".pdb"));
+            // Its output goes nowhere, and on Windows not through handles of ours: whoever started this game would wait for them
+            var start = new ProcessStartInfo(Path.Combine(copy, program), ["--rays"]) { WorkingDirectory = cache, UseShellExecute = OperatingSystem.IsWindows(), WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true };
+            if (!OperatingSystem.IsWindows()) start.RedirectStandardOutput = start.RedirectStandardError = start.RedirectStandardInput = true;
+            Process.Start(start)?.Dispose();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { } // somebody else is at it, or it has to wait for the next start
+    }
+
     /// <summary>Fills an export with every compiled shader the game can use, so players never wait for or need a compiler.</summary>
     internal static int Cook(string to)
     {
-        int failed = Native.ara_cook();
+        waits?.Invoke(); int failed = Native.ara_cook();
         var from = Path.Combine(cacheRoot != "" ? cacheRoot : App.EngineRoot, "spirv");
         Directory.CreateDirectory(Path.Combine(to, "spirv")); int count = 0;
         foreach (var file in Directory.EnumerateFiles(from, "*.cso", SearchOption.AllDirectories))
@@ -834,18 +900,22 @@ static class Shaders
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         for (int tries = 0; ; ++tries) try { File.WriteAllBytes(path, data); break; } catch (IOException) when (tries < 50) { Thread.Sleep(20); }
     }
-    static void Mirror(string from, string to, string? skip, bool onlyMissing)
+    /// <summary>newer: leave what is there unless the other is newer, instead of making both the same.</summary>
+    static void Mirror(string from, string to, Func<string, bool> which, bool newer = false)
     {
         foreach (var source in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
         {
-            var name = Path.GetRelativePath(from, source);
-            if (name == skip) continue;
-            var target = new FileInfo(Path.Combine(to, name));
-            var info = new FileInfo(source);
-            if (target.Exists && (onlyMissing || target.Length == info.Length && target.LastWriteTimeUtc == info.LastWriteTimeUtc)) continue;
-            target.Directory!.Create();
-            // Another copy of the game may be doing the same
-            for (int tries = 0; ; ++tries) try { info.CopyTo(target.FullName, true); File.SetLastWriteTimeUtc(target.FullName, info.LastWriteTimeUtc); break; } catch (IOException) when (tries < 50) { Thread.Sleep(20); }
+            var name = Path.GetRelativePath(from, source); if (!which(name)) continue;
+            FileInfo target = new(Path.Combine(to, name)), info = new(source);
+            if (target.Exists && (newer ? target.LastWriteTimeUtc >= info.LastWriteTimeUtc : target.Length == info.Length && target.LastWriteTimeUtc == info.LastWriteTimeUtc)) continue;
+            Replace(source, target.FullName, info.LastWriteTimeUtc);
         }
+    }
+    /// <summary>Copy a file so that nobody ever sees half of it. Another copy of the game may be doing the same.</summary>
+    static void Replace(string from, string to, DateTime time)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!); var part = $"{to}.{Environment.ProcessId}";
+        File.Copy(from, part, true); File.SetLastWriteTimeUtc(part, time);
+        for (int tries = 0; ; ++tries) try { File.Move(part, to, true); break; } catch (Exception e) when (e is IOException or UnauthorizedAccessException && tries < 50) { Thread.Sleep(20); }
     }
 }

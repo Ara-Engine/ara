@@ -94,7 +94,9 @@ static class Program
     static void OnPath(bool there)
     {
         using var key = Registry.CurrentUser.CreateSubKey("Environment"); var old = key.GetValue("Path", "", RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? "";
-        var parts = old.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(p => !p.TrimEnd('\\').Equals(Commands, StringComparison.OrdinalIgnoreCase)).ToList(); if (there) parts.Add(Commands);
+        var parts = old.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(p => !p.TrimEnd('\\').Equals(Commands, StringComparison.OrdinalIgnoreCase)).ToList();
+        // ahead of another ara.exe, such as the one of the first engine: the terminal starts the first it finds
+        if (there) { int other = parts.FindIndex(p => File.Exists(Path.Combine(Environment.ExpandEnvironmentVariables(p), "ara.exe"))); parts.Insert(other < 0 ? parts.Count : other, Commands); }
         var now = string.Join(';', parts); if (now == old) return;
         key.SetValue("Path", now, RegistryValueKind.ExpandString); Dialog.Tell("Environment");
     }
