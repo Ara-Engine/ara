@@ -88,7 +88,8 @@ public static unsafe class Input
     public static string Keys(string action)
     {
         var b = Need(action); if (UsingPad && b.pads.Length > 0) return Spaced(b.pads[0].ToString());
-        return string.Join(" or ", For(action, b).Take(2).Select(k => k switch { >= Key.D1 and <= Key.D0 => k.ToString()[1..], Key.Mouse1 => "Left mouse", Key.Mouse2 => "Right mouse", Key.Mouse3 => "Middle mouse", _ => Spaced(k.ToString()) }));
+        var keys = For(action, b); return keys.Length == 0 ? "" : keys.Length == 1 ? Named(keys[0]) : Language.Say("{0} or {1}", Named(keys[0]), Named(keys[1]));
+        static string Named(Key k) => k switch { >= Key.D1 and <= Key.D0 => k.ToString()[1..], Key.Mouse1 => Language.Say("Left mouse"), Key.Mouse2 => Language.Say("Right mouse"), Key.Mouse3 => Language.Say("Middle mouse"), _ => Spaced(k.ToString()) };
     }
     static string Spaced(string name) => string.Concat(name.Select((c, i) => i > 0 && char.IsUpper(c) && !char.IsUpper(name[i - 1]) ? " " + char.ToLowerInvariant(c) : c.ToString()));
     /// <summary>The key or mouse button that went down just now.</summary>
