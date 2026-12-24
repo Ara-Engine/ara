@@ -1716,7 +1716,7 @@ static void set_picture(AraPicture v) {
     view->setLightShaftsStrength(v.shafts_strength);
     if (toggled(&AraPicture::volumetric)) view->setVolumeLightsEnabled(v.volumetric);
     if (toggled(&AraPicture::lens_flare)) view->setLensFlareEnabled(v.lens_flare);
-    view->setDitherEnabled(v.dither);
+    view->setDitherEnabled(v.dither && !view->getSharpenFilterEnabled()); // sharpening would turn it into a grid, so it dithers by itself afterwards
     view->setColorGradingEnabled(true);
     if (!picture_set || (picture.outline.w>0)!=(v.outline.w>0)) view->setOutlineEnabled(v.outline.w>0);
     view->setOutlineThickness(v.outline.w);

@@ -33,6 +33,15 @@ static class LookTests
         World.Picture = new(); World.Weather = new();
         Check.That(score is { Flip: < .13f, Dark: > .88f and < 1.12f, Middle: > .88f and < 1.12f, Bright: > .93f and < 1.07f }, $"{score}"); // a picture as small as in the tests has many edges, a larger one gets .07
     }
+    /// <summary>The last step mixes in half a brightness step of dots, so that a sky has no bands. Sharpening must not turn them into a grid.</summary>
+    [Test] static void AnEvenSkyHasNoGrid()
+    {
+        World.Picture = Picture.For(Quality.High); World.Picture.AutoExposure = false; World.Weather = Weather.Clear; World.Sun(200, 35); World.Camera(new(0, 2, 0), new(0, 6, 5)); App.Simulate(1, true); var p = App.Pixels(out int w, out int h);
+        // Each place of a square of 4 x 4 pixels against the mean of its square, over a part without the edges
+        var sum = new double[16]; int n = 0;
+        for (int y = h / 4; y < h * 3 / 4 - 4; y += 4) for (int x = w / 4; x < w * 3 / 4 - 4; x += 4, ++n) { double mean = 0; for (int i = 0; i < 16; ++i) mean += (p[(y + i / 4) * w + x + i % 4] >> 8 & 255) / 16.0; for (int i = 0; i < 16; ++i) sum[i] += (p[(y + i / 4) * w + x + i % 4] >> 8 & 255) - mean; }
+        double grid = Math.Sqrt(sum.Average(v => v / n * (v / n))); World.Picture = new(); World.Weather = new(); Check.That(grid < .45, $"The grid is {grid:0.00} brightness steps strong");
+    }
     static int Count(Func<int, int, int, bool> like) { App.Simulate(.4f, true); int n = 0; foreach (var c in App.Pixels(out _, out _)) if (like((int)(c & 255), (int)(c >> 8 & 255), (int)(c >> 16 & 255))) ++n; return n; }
     [Test] static void WhoeverIsHiddenShowsInTheirColour()
     {

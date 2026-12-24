@@ -20,7 +20,7 @@ static class Grain
             foreach (var a in Again(Path.Combine(folder, "b.png"), string.Join(',', Enumerable.Range(0, Frames).Select(i => (until - (Frames - 1 - i) * dt).ToString("0.######", System.Globalization.CultureInfo.InvariantCulture))))) start.ArgumentList.Add(a);
             using var other = Process.Start(start)!; var errors = other.StandardError.ReadToEndAsync(); var said = other.StandardOutput.ReadToEnd(); other.WaitForExit();
             var others = new List<uint[]>();
-            for (int i = 1; i <= Frames; ++i) { int x = 0, y = 0; var p = Native.ara_image_read(Path.Combine(folder, $"b-{i:00}.png"), &x, &y); if (p == null || x != w || y != h) { Log.Error($"--noise could not play the moment again: {said}{errors.Result}"); return null; } others.Add(new Span<uint>(p, w * h).ToArray()); }
+            for (int i = 1; i <= Frames; ++i) { int x = 0, y = 0; var p = Native.ara_image_read(Path.Combine(folder, $"b-{i:00}.png"), &x, &y); if (p == null || x != w || y != h) { Log.Error($"--noise could not play the moment again, it ended with code {other.ExitCode} (137 is a system without memory left): {said}{errors.Result}"); return null; } others.Add(new Span<uint>(p, w * h).ToArray()); }
             var score = Rate(mine, others, w, h); var map = new uint[w * h];
             for (int i = 0; i < map.Length; ++i) { uint C(int s) => (uint)Math.Min(255, 4 * Math.Abs((int)(mine[^1][i] >> s & 255) - (int)(others[^1][i] >> s & 255))); map[i] = C(0) | C(8) << 8 | C(16) << 16 | 0xff000000; }
             var file = Path.ChangeExtension(path, null) + "-noise.png"; fixed (uint* p = map) if (Native.ara_image_save(file, (byte*)p, w, h) == 0) { Log.Error($"Cannot write {file}"); return null; }

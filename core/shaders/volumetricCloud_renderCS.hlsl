@@ -159,7 +159,7 @@ void main(uint3 id : SV_DispatchThreadID)
 {
 	for (uint i = 0; i < (volumetricclouds_frame == 0 ? 4 : 1); ++i)
 	{
-		uint2 at = id.xy * 2 + ara_order[ComputeCheckerBoardIndex(id.xy, uint(volumetricclouds_frame + i) % 4)];
+		uint2 at = id.xy * 2 + ara_order[ComputeCheckerBoardIndex(id.xy, uint(volumetricclouds_frame) + i)];
 		float2 uv = (at + 0.5) * postprocess.params0.zw; float where;
 		float4 now = AraClouds(id.xy, uv, GetCamera().position, normalize(decode_hemioct(uv * 2 - 1).xzy), 1e9, where);
 		texture_render[at] = lerp(texture_render[at], now, volumetricclouds_frame < 4 ? 1 : 0.12);
@@ -169,7 +169,7 @@ void main(uint3 id : SV_DispatchThreadID)
 [numthreads(POSTPROCESS_BLOCKSIZE, POSTPROCESS_BLOCKSIZE, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
-	uint2 at = id.xy * 2 + ara_order[ComputeCheckerBoardIndex(id.xy, uint(volumetricclouds_frame) % 4)];
+	uint2 at = id.xy * 2 + ara_order[ComputeCheckerBoardIndex(id.xy, uint(volumetricclouds_frame))];
 	const float2 uv = (at + frac(float2(0.7548777, 0.5698403) * (uint(volumetricclouds_frame) / 4 % 1024))) * postprocess.params0.zw; // somewhere else in its pixel each time, for smooth edges
 	const float depth = texture_depth.SampleLevel(sampler_point_clamp, uv, 1).r;
 	float3 to = reconstruct_position(uv, depth) - GetCamera().position; float far = depth == 0 ? FLT_MAX : length(to), where;

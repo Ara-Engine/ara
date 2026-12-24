@@ -3,7 +3,8 @@ Better light, liquids and smoke that move, scans with millions of triangles as t
 ## 0.2.2
 
 - **The same light on cards without ray tracing.** There the rays now run in compute shaders, through the real triangles of the scene, moving things and characters included. Bounced light, reflections and the shade in corners look as they do on a card with ray hardware: in a room compared with a path tracer both come equally close, day and night. On a small Radeon 760M it takes about as long as its own ray hardware does.
-- **Calmer pictures.** Leaves and other fine edges flicker a third less. Bright window frames no longer leave glowing dots on the wall beside them, and the wall behind a turning fan or a passing figure stays clean instead of starting from grain.
+- **No more grid of dots.** On High and Ultra sharpening turned the fine dots that hide bands in a sky into a pattern over the whole picture, and gave thin dark edges a bright rim. The new filter leaves strong edges alone and comes before the dots. Clouds no longer show a grid while the camera moves.
+- **Less noise while things move.** Leaves, fences and other fine edges stay calm when you run and turn, without trails. Bright window frames no longer leave glowing dots on the wall beside them, and the wall behind a turning fan or a passing figure stays clean instead of starting from grain. In the examples `ara shot --noise` finds 11 to 73 % less of it than in 0.2.1, at the same speed.
 - **Trees in the evening.** Far trees near the camera turned black at dusk on cards with ray hardware. Near, middle and far ones now match, on every quality.
 
 If you still have 0.1 or 0.2.0 and the Hub is gone after an update, start it again: it is the new one by then. Since 0.2.1 it comes back by itself.

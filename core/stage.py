@@ -349,8 +349,17 @@ def occlusion_rays(text):
 
 
 def dithering(text):
-    # The picture is kept in small floats, which are finer in the dark. Hide one step of them, not a sixty-fourth everywhere.
-    return replace(text, "result.rgb += (dither(DTid.xy) - 0.5) / 64.0;", "result.rgb += (dither(DTid.xy) - 0.5) * max(1.0 / 255, exp2(floor(log2(max(result.rgb, 1.0 / 256)))) * float3(1.0 / 64, 1.0 / 64, 1.0 / 32));", "tonemap")
+    # The picture is kept in 16 bits, so only the step of the screen has to be hidden, not that of the small floats it once had.
+    return replace(text, "result.rgb += (dither(DTid.xy) - 0.5) / 64.0;", "result.rgb += (dither(DTid.xy) - 0.5) / 255;", "tonemap")
+
+
+def sharpen(text):
+    # The renderer's own takes the same share of every difference: edges get a rim, the steps of a thin line stand out, and the dither turned into a grid that could be seen.
+    # This one leaves off where there is contrast already, and dithers after it (see setDitherEnabled in view.cpp).
+    return replace(text, "	output[DTid.xy] = center + (4 * center - top - bottom - left - right) * postprocess.params0[0];\n", """	const float3 low = min(center, min(min(top, bottom), min(left, right))).rgb, high = max(center, max(max(top, bottom), max(left, right))).rgb;
+	const float3 share = sqrt(saturate(min(low, 1 - high) / max(high, 0.001))) * postprocess.params0[0] / (1 + 4 * postprocess.params0[0]);
+	output[DTid.xy] = float4((center - share.xyzz * (top + bottom + left + right)).rgb / (1 - 4 * share) + (dither(DTid.xy) - 0.5) / 255, center.a);
+""", "sharpen")
 
 
 def film(text):
@@ -399,6 +408,18 @@ def adaptation(text):
     return replace(text, "luminance_eyeadaptionkey / max(adaptedLuminance, 0.0001)", "clamp(pow(luminance_eyeadaptionkey / max(adaptedLuminance, 0.0001), 0.7), 0.125, 5.0)", "luminance")
 
 
+def cloud_turns(text):
+    """Of every four pixels of the clouds one is drawn in each picture. In a fixed order some points never had their turn while the camera moved at a speed that kept in step with it: they stayed as coarse
+    as they were first seen, and the clouds wore a grid. Now each block has another order in every round of four."""
+    a = text.index("int ComputeCheckerBoardIndex(int2 renderCoord, int subPixelIndex)"); b = text.index("}\n", a) + 2
+    return text[:a] + """int ComputeCheckerBoardIndex(uint2 block, uint picture)
+{
+	uint h = block.x * 0x9E3779B1u ^ block.y * 0x85EBCA77u ^ picture / 4 * 0xC2B2AE3Du; h = (h ^ h >> 15) * 0x2C1B3C6Du; h ^= h >> 12;
+	return ((h & 4 ? 3 : 1) * picture + h) & 3;
+}
+""" + text[b:]
+
+
 def clouds(text):
     # Average what is seen from the first frame on, and start soft, or clouds stay blocky for two seconds after every cut.
     text = replace(text, "temporalResponseMinMax = float2(0.86, 0.96);", "temporalResponseMinMax = float2(0, 0.96);", "clouds")
@@ -430,6 +451,7 @@ def clouds(text):
 				}
 #ifdef ADDITIONAL_BOX_CLAMP
 """, "clouds")
+    text = replace(text, "	int subPixelIndex = uint(volumetricclouds_frame) % 4;\n", "	const uint subPixelIndex = uint(volumetricclouds_frame);\n", "clouds")
     return replace(text, "additionalResult = temporalResponseMinMax.y;", "additionalResult = min(temporalResponseMinMax.y, 1 / (2 - previousAdditionalResult));", "clouds")
 
 
@@ -1456,7 +1478,7 @@ patches = {"raytracingHF.hlsli": ray_part, "objectHF.hlsli": lambda t: traced_fi
            "emittedparticle_emitCS.hlsl": emit, "emittedparticle_simulateCS.hlsl": simulate, "emittedparticleHF.hlsli": haze_input, "emittedparticleVS_shadow.hlsl": ball_shadow, "emittedparticlePS_shadow.hlsl": ball_depth,
            "emittedparticleVS.hlsl": lambda text: haze_corner(sheet_frame(text)), "emittedparticleMS.hlsl": lambda text: haze_corner(sheet_frame(text, "particle.life"), True),
            "emittedparticlePS_soft.hlsl": volume_sprites, "brdf.hlsli": volume_light, "screenspaceshadowCS.hlsl": contact_reach, "rtshadow_upsampleCS.hlsl": contact_shadows,
-           "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: shown("tonemap")(film(dithering(t))), "volumetricCloud_reprojectCS.hlsl": clouds,
+           "luminancePass2CS.hlsl": adaptation, "bloomseparateCS.hlsl": bloom, "depthoffield_upsampleCS.hlsl": focus, "lightShaftsCS.hlsl": shafts, "tonemapCS.hlsl": lambda t: shown("tonemap")(film(dithering(t))), "sharpenCS.hlsl": sharpen, "volumetricCloud_reprojectCS.hlsl": clouds, "volumetricCloudsHF.hlsli": cloud_turns,
            "ssr_resolveCS.hlsl": lambda t: '#define ARA_MIX\n#include "araMirror.hlsli"\n', "ssr_temporalCS.hlsl": lambda t: '#define ARA_BLUR\n#include "araMirror.hlsli"\n',
            "fogHF.hlsli": lambda t: shown("fogHF")(open_fog(fog(t))), "lightingHF.hlsli": lambda t: shown("lightingHF")(soft_lamps(open_sky(lamp_size(mirrored_once(panel_power(far_lights(glow_in_gas(sky_light(panel_shadow(sun_shadow(t))))))))))), "ShaderInterop_Renderer.h": light_range, "shadowHF.hlsli": shadow_colours, "shadingHF.hlsli": lambda t: shared_lamps(open_bounce(figure_shade(t))), "globals.hlsli": lambda t: noise_in_time(seen_clusters(mirrored(t))), "volumetricLight_PointPS.hlsl": long_distances, "volumetricLight_SpotPS.hlsl": long_distances, "volumetriclight_rectanglePS.hlsl": long_distances, "skyAtmosphere.hlsli": sun_colour, "volumetricLight_DirectionalPS.hlsl": sun_haze, "skyPS_dynamic.hlsl": sky_detail, "envMap_skyPS_dynamic.hlsl": sky_detail, "rtreflectionCS.hlsl": lambda t: mirror_rays(probe_edge(sky_detail(emission_once(t)))), "ssr_raytraceCS.hlsl": picture_rays}
 for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_raytraceCS", "ddgi_raytraceCS_rtapi", "surfel_raytraceCS", "surfel_raytraceCS_rtapi", "rtreflectionCS", "raytraceCS", "raytraceCS_rtapi",
