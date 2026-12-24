@@ -150,11 +150,11 @@ FLIP says how different a picture looks to the eye from the path traced one: 0 i
 
 | View | FLIP Ara | FLIP Unreal | Ara | Unreal |
 |---|---|---|---|---|
-| the room | **0.152** | 0.173 | **7.9 ms** | 10.6 ms |
-| the statue | **0.101** | 0.157 | **6.6 ms** | 9.4 ms |
-| the table | **0.141** | 0.170 | **8.5 ms** | 10.7 ms |
-| from the garden | 0.108 | **0.106** | **5.1 ms** | 8.5 ms |
-| the bronze lion | **0.155** | 0.168 | **7.0 ms** | 9.8 ms |
+| the room | **0.149** | 0.173 | **7.9 ms** | 10.6 ms |
+| the statue | **0.100** | 0.157 | **6.6 ms** | 9.4 ms |
+| the table | **0.138** | 0.170 | **8.5 ms** | 10.7 ms |
+| from the garden | 0.113 | **0.106** | **5.1 ms** | 8.5 ms |
+| the bronze lion | **0.150** | 0.168 | **7.0 ms** | 9.8 ms |
 
 One room is not every game. Unreal draws finer shade in the folds of the statue, and it ran from its editor's program instead of a packed game. Its High setting, with rays that need no hardware, takes 7.7 ms on average here, close to Ara's 7.0. On a card without ray tracing Ara's light is less exact: a FLIP of 0.22 instead of 0.13 on average. Everything needed to repeat this, what else was tried and what did not work out is in [core/tools/compare](core/tools/compare).
 

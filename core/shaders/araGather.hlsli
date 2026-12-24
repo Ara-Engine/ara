@@ -21,10 +21,11 @@ inline Spot Look(int2 pixel)
 inline float Same(Spot a, Spot b)
 {
 	const float off = max(abs(dot(a.N, b.P - a.P)), abs(dot(b.N, b.P - a.P))) / (0.002 * a.far + 0.003);
-	return b.any ? exp(-off * off) * pow(saturate(dot(a.N, b.N)), 12) : 0;
+	return b.any ? exp(-off * off) * pow(saturate(dot(a.N, b.N)), 40) : 0;
 }
-// The light at a neighbour that faces another way, as if it faced ours: more if we turn towards the side it comes from. Without it a cloth of marble loses its folds
-inline float Turned(float3 light, float3 way, float3 theirs, float3 ours) { return clamp(1 + 0.8 * dot(way, ours - theirs) / max(0.000001, dot(light, ara_bright)), 0.2, 2.5); }
+// The light at a neighbour that faces another way, as if it faced ours: more if we turn towards the side it comes from. Without it a cloth of marble loses its folds. The mean of the
+// ways counts slanting light less than turning towards it brings, by a half where it comes from everywhere
+inline float Turned(float3 light, float3 way, float3 theirs, float3 ours) { return clamp(1 + 1.5 * dot(way, ours - theirs) / max(0.000001, dot(light, ara_bright)), 0.2, 2.5); }
 #define ara_every int(postprocess.params0.x)
 #define ara_hurry postprocess.params0.y
 #define ara_most postprocess.params0.z
@@ -123,7 +124,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	int2 size; light.GetDimensions(size.x, size.y);
 	float near = 0;
 	for (uint k = 0; k < 4; ++k) near += ways[clamp(at + int2(k & 1 ? 2 : -2, k & 2 ? 1 : -1), 0, size - 1)].a * 0.25;
-	const float wide = clamp(0.35 * metre / max(0.1, near), 4 * ara_every, 80) / sqrt(own.a);
+	const float wide = clamp(0.35 * metre / max(0.1, near), 2 * ara_every, 80) / sqrt(own.a);
 	float s1, c1; sincos(blue_noise(at).z * 2 * PI, s1, c1);
 	float3 sum = own.rgb; float4 way = ways[at]; float total = 1;
 	for (uint i = 0; i < 9; ++i)

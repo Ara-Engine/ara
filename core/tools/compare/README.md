@@ -33,13 +33,13 @@ FLIP at 1280×720 with every pixel drawn, by day, and milliseconds on an RTX 407
 
 | View | Ara High | Ara Ultra | Ara High, no rays | Unreal 5.7 Epic, hardware rays | Ara High | Unreal |
 |---|---|---|---|---|---|---|
-| hall | 0.152 | 0.144 | 0.245 | 0.173 | 7.9 ms | 10.6 ms |
-| statue | 0.101 | 0.098 | 0.230 | 0.157 | 6.6 ms | 9.4 ms |
-| table | 0.141 | 0.139 | 0.251 | 0.170 | 8.5 ms | 10.7 ms |
-| court | 0.108 | 0.113 | 0.124 | 0.106 | 5.1 ms | 8.5 ms |
-| lion | 0.155 | 0.150 | 0.248 | 0.168 | 7.0 ms | 9.8 ms |
+| hall | 0.149 | 0.141 | 0.245 | 0.173 | 7.9 ms | 10.6 ms |
+| statue | 0.100 | 0.096 | 0.230 | 0.157 | 6.6 ms | 9.4 ms |
+| table | 0.138 | 0.136 | 0.251 | 0.170 | 8.5 ms | 10.7 ms |
+| court | 0.113 | 0.112 | 0.124 | 0.106 | 5.1 ms | 8.5 ms |
+| lion | 0.150 | 0.149 | 0.248 | 0.168 | 7.0 ms | 9.8 ms |
 
-Ara at night, by lamps: 0.111, 0.100, 0.154, 0.089 and 0.128 on High. Ultra takes 8.5 ms on average by day.
+Ara at night, by lamps: 0.109, 0.097, 0.149, 0.092 and 0.125 on High. Ultra takes 8.5 ms on average by day.
 
 What is not in the table, and why:
 
