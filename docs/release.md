@@ -1,12 +1,24 @@
-The first release of the new Ara: a game engine for people and AI agents to build big games with, in C#. The code, the guide and the pictures are on the [front page](https://github.com/Ara-Engine/ara).
+Better light, liquids and smoke that move, scans with millions of triangles as they are, and tools that show why a picture looks as it does. The code, the guide and the pictures are on the [front page](https://github.com/Ara-Engine/ara).
+
+## What is new since 0.1
+
+- **Light.** Bounced light is worked out for every pixel, with rays where the card has them and without where it has not. In a room compared with a path tracer Ara on High comes nearer to it than Unreal 5.7 on Epic with hardware rays in four of five views, in about 7 ms instead of 10 on an RTX 4070 SUPER. The [figures and how to repeat them](https://github.com/Ara-Engine/ara/tree/main/core/tools/compare).
+- **Reflections** show what is off the screen and behind you, on every quality.
+- **Dense models.** Scans with millions of triangles go in as they are.
+- **Liquids, smoke, fire and steam** move by themselves, push things and are pushed.
+- **A surface without seams from one photo** (`ara surface`), and 870 scanned ones to search.
+- **`ara shot --truth`** puts a path traced picture beside yours and says how far apart they are. **`ara frame`** and a panel in the editor take a picture apart, pass by pass or pixel by pixel.
+- **Better land:** trees with real crowns, mountains that look like rock from any distance, clouds of its own.
+- **Foundry**, a new example about molten iron.
+- **Faster:** shadows cost a third less, light shafts half, and games that build many meshes no longer keep them in memory from level to level.
 
 ## Get it
 
 | | |
 |---|---|
-| **Windows** | `ara-setup-0.1.0.exe` installs the Hub, the engine and the command `ara` for your account. It is not signed, so Windows may ask: choose *More info*, then *Run anyway* |
-| **Linux** | Unpack `ara-hub-0.1.0-linux.zip` and start `AraHub`. It gets the engine for you |
-| **Only the engine** | `ara-engine-0.1.0-windows.zip` or `-linux.zip`: unpack it and call `ara help` |
+| **Windows** | `ara-setup-0.2.0.exe` installs the Hub, the engine and the command `ara` for your account. It is not signed, so Windows may ask: choose *More info*, then *Run anyway* |
+| **Linux** | Unpack `ara-hub-0.2.0-linux.zip` and start `AraHub`. It gets the engine for you |
+| **Only the engine** | `ara-engine-0.2.0-windows.zip` or `-linux.zip`: unpack it and call `ara help` |
 
 You need a 64-bit PC with a graphics card that speaks Vulkan 1.3, and the .NET 10 SDK, which `ara setup` or the Hub gets when it is missing. Games you pack need nothing installed.
 
@@ -18,6 +30,6 @@ Press **New game** in the Hub, choose one of the examples or describe your game,
 
 - It makes games for Windows and Linux. Not for phones, consoles, Macs or the web.
 - Network games need a host the others can reach: there is no relay server, no matchmaking and no protection against cheating.
-- 0.1 is young: classes may still change their names before 1.0.
+- Ara is young: classes may still change their names before 1.0.
 
 `SHA256SUMS` holds the checksums of all files.
