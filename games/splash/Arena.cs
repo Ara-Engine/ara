@@ -10,7 +10,7 @@ public sealed class Arena : Component
 
     public override void Start()
     {
-        Now = this; var stone = new Material(new Color(.33f, .31f, .30f), .85f) { Surface = "Basalt" };
+        Now = this; var stone = new Material(new Color(.33f, .31f, .30f), .85f) { Surface = "Basalt" }.With(0, Scan.Cliff);
         var kinds = caps.Select((c, i) => (cap: Surfaces.Plastic(c, .32f), i)).Select(k => Mesh.Build(b => { b.Part(k.cap); Prism(b, Size * .97f, -.42f, 0, .07f); b.Part(stone); Prism(b, Size * .93f, -7, -.42f, .02f); })).ToArray();
         for (int q = -Rings + 1; q < Rings; ++q)
             for (int r = Math.Max(-Rings + 1, -q - Rings + 1); r <= Math.Min(Rings - 1, -q + Rings - 1); ++r)

@@ -380,8 +380,8 @@ abstract partial class Voxels
         if (own == 0)
         {
             float soil = SoilAt(at, before), cut = Maths.Smooth(.97f, .75f, Vector3.Dot(up, before)); // a cut shows what is under the turf, however shallow it is
-            if (soil > 0) layer = Turf > 0 ? MathF.Max(cut, Maths.Smooth(Turf, Turf + .3f, depth)) * .5f : .5f; else layer = 1;
-            layer += (1 - layer) * Maths.Smooth(soil - .25f, soil + .25f, depth);
+            float opened = Turf > 0 && (soil > 0 || !Whole) ? MathF.Max(cut, Maths.Smooth(Turf, Turf + .3f, depth)) : 1; // a slope of a landscape without soil is not opened by that: there it goes on into the ground beside it
+            layer = opened * (soil > 0 ? .5f + .5f * Maths.Smooth(soil - .25f, soil + .25f, depth) : 1);
             for (int i = 0; i < Math.Min(3, Ores.Count); ++i) ore[i] = Vein(Ores[i], i, at, depth);
         }
         else if (own >= 3 && own < 6) ore[own - 3] = 1;

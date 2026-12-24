@@ -3,8 +3,8 @@ static class Belt
 {
     public static void Make(bool rocks = true)
     {
-        World.Weather = Weather.Space; World.Weather.Ambient = "#7286ad"; World.Sun(heading: 118, height: 24, power: 9, color: "#fff1e0"); World.Picture.AutoExposure = false; Physics.Gravity = default; Audio.Room(0, 0);
-        World.Planet(new(-14000, -17500, 27000), 17000, Surfaces.Planet(turn: .1f, seed: 3)); World.Planet(new(21000, 7000, 19000), 1500, Surfaces.Planet(sea: .001f, clouds: .001f, cities: .001f, ice: .001f, craters: 1, land: "#6c655c", dry: "#8a7f72", seed: 4), airHeight: 0);
+        World.Weather = Weather.Space; World.Weather.Ambient = "#7286ad"; World.Sun(heading: 118, height: 24, power: 5.5f, color: "#fff1e0"); World.Picture.AutoExposure = false; Physics.Gravity = default; Audio.Room(0, 0);
+        World.Planet(new(-14000, -17500, 27000), 17000, Surfaces.Planet(turn: .1f, seed: 3)); World.Planet(new(16500, 7500, 23000), 1500, Surfaces.Planet(sea: .001f, clouds: .001f, cities: .001f, ice: .001f, craters: 1, land: "#6c655c", dry: "#8a7f72", seed: 4), airHeight: 0);
         World.Spawn("Dust").Add<Dust>(); if (!rocks) return;
         // The belt runs past the carrier in a long arc. Large rocks are solid, the small ones only fill it
         var dice = new Rng(12); var stone = Surfaces.Rock(Scan.Slate, 9, color: "#4c4640"); var shapes = Enumerable.Range(0, 6).Select(i => Mesh.Rock(1, 200 + i, .62f, 40)).ToArray(); var small = Enumerable.Range(0, 3).Select(i => Mesh.Rock(1, 220 + i, .7f, 10)).ToArray();

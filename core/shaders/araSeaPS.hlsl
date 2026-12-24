@@ -26,6 +26,16 @@ float Froth(float2 at)
 	return saturate(a * 0.55 + b * 0.35 + c * 0.25);
 }
 
+// How much light comes through the water from a point below it, colour by colour.
+float3 AraSeaPassed(float3 bottom, float3 P, float4 plane, bool from_below, bool from_above)
+{
+	if (from_below) return 1;
+	float way = distance(bottom, P);
+	const float deep = -dot(float4(bottom, 1), plane);
+	if (from_above) way = max(way, deep) + max(0, deep); // the light came down through it too
+	return exp(-way * xOceanExtinctionColor.rgb);
+}
+
 float4 main(PSIn input) : SV_TARGET
 {
 #ifdef SHADOWMAPRENDERING
@@ -78,7 +88,6 @@ float4 main(PSIn input) : SV_TARGET
 	const float spread = sqrt(spread2);
 
 	float foam = 0;
-	float water_way = FLT_MAX;
 	Surface surface;
 	surface.init();
 	surface.SetReceiveShadow(true);
@@ -188,28 +197,41 @@ float4 main(PSIn input) : SV_TARGET
 		lighting.indirect.specular += mirrored / total * (1 - foam);
 	}
 
-	// What lies under the water, bent by the waves.
+	// What lies under the water, bent by the waves. Water scatters light on its way, so the further something is behind it the softer its outline:
+	// four looks spread around the bent one, those that would meet something in front of the water do not count.
+	float3 passed = 0, shown = 0;
 	[branch]
 	if (camera.texture_refraction_index >= 0)
 	{
 		Texture2D texture_refraction = bindless_textures[descriptor_index(camera.texture_refraction_index)];
-		float2 uv = screen;
-		float3 bottom = reconstruct_position(uv, texture_depth.SampleLevel(sampler_point_clamp, uv, 0));
-		const float straight = distance(bottom, P);
-		const float2 bent = screen + mul((float3x3)camera.view, float3(N.x, 0, N.z)).xy * float2(-1, 1) * 0.25 * saturate(straight * 0.5) / max(1, lineardepth * 0.25);
-		const float3 there = reconstruct_position(bent, find_max_depth(bent, 2, 2));
-		if (camera_below_water || dot(float4(there, 1), water_plane) < 0)
+		const float3 below = reconstruct_position(screen, texture_depth.SampleLevel(sampler_point_clamp, screen, 0));
+		const float straight = min(distance(below, P), 30), closer = rcp(max(1, lineardepth * 0.25));
+		const float2 bent = mul((float3x3)camera.view, float3(N.x, 0, N.z)).xy * float2(-1, 1) * 0.25 * saturate(straight * 0.5) * closer;
+		const float2 wide = float2(camera.internal_resolution.y * camera.internal_resolution_rcp.x, 1) * (0.014 + 0.25 * spread) * straight * rcp(max(1, lineardepth));
+		const float turn = InterleavedGradientNoise(pixel, GetFrame().frame_count % 8) * 2 * PI;
+		const float2 texel = camera.internal_resolution_rcp * 4;
+		float looks = 0;
+		behind = texture_refraction.SampleLevel(sampler_linear_mirror, screen, 0).rgb;
+		for (uint l = 0; l < 4; ++l)
 		{
-			uv = bent;
-			bottom = reconstruct_position(uv, texture_depth.SampleLevel(sampler_point_clamp, uv, 0));
+			float2 around; sincos(turn + l * PI * 0.5, around.y, around.x);
+			const float2 uv = screen + bent + around * wide * (l % 2 ? 1 : 0.5);
+			float nearest = texture_depth.SampleLevel(sampler_point_clamp, uv, 0);
+			const float exact = nearest;
+			nearest = max(nearest, max(max(texture_depth.SampleLevel(sampler_point_clamp, uv + texel, 2), texture_depth.SampleLevel(sampler_point_clamp, uv - texel, 2)),
+				max(texture_depth.SampleLevel(sampler_point_clamp, uv + texel * float2(1, -1), 2), texture_depth.SampleLevel(sampler_point_clamp, uv + texel * float2(-1, 1), 2))));
+			if (!camera_below_water && dot(float4(reconstruct_position(uv, nearest), 1), water_plane) >= 0)
+				continue;
+			const float3 through_it = AraSeaPassed(reconstruct_position(uv, exact), P, water_plane, camera_below_water, V.y > 0);
+			passed += through_it; shown += through_it * texture_refraction.SampleLevel(sampler_linear_mirror, uv, 0).rgb; ++looks;
 		}
-		behind = texture_refraction.SampleLevel(sampler_linear_mirror, uv, 0).rgb;
-		water_way = camera_below_water ? 0 : distance(bottom, P);
-		if (V.y > 0 && !camera_below_water)
-			water_way = max(water_way, -dot(float4(bottom, 1), water_plane)) + max(0, -dot(float4(bottom, 1), water_plane)); // the light came down through it too
+		if (looks == 0)
+		{
+			passed = AraSeaPassed(below, P, water_plane, camera_below_water, V.y > 0); shown = passed * behind; looks = 1;
+		}
+		passed /= looks; shown /= looks;
 	}
 
-	const float3 passed = camera.texture_refraction_index >= 0 ? exp(-water_way * xOceanExtinctionColor.rgb) : 0;
 	const float3 light = lighting.direct.diffuse / PI + lighting.indirect.diffuse * GetGIBoost();
 	float3 body = xOceanWaterColor.rgb * light;
 
@@ -220,7 +242,7 @@ float4 main(PSIn input) : SV_TARGET
 	body += xOceanWaterColor.rgb * exp(-xOceanExtinctionColor.rgb * 2) * lighting.direct.diffuse / PI * through * 6;
 
 	float4 color = 1;
-	color.rgb = lerp(body, behind, passed) * (1 - surface.F) + lighting.direct.specular + lighting.indirect.specular;
+	color.rgb = (body * (1 - passed) + shown) * (1 - surface.F) + lighting.direct.specular + lighting.indirect.specular;
 	color.rgb = lerp(color.rgb, 0.82 * light + lighting.direct.specular * 0.2, foam);
 	color.rgb = lerp(camera.texture_refraction_index >= 0 ? behind : color.rgb, color.rgb, edge);
 	color.rgb = saturateMediump(color.rgb);

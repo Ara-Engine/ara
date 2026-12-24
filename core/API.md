@@ -1208,7 +1208,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 ## Flora
 
 **static class Flora** — Trees, bushes and grass grown from a seed. Every mesh has a name, so scene files can store it.
-- `static Material OakLeaves; static Material BirchLeaves; static Material BushLeaves; static Material PineNeedles; static Material PalmLeaves; static Material FernLeaves; static Material GrassBlades; static Material Petals; static Material OakBark; static Material BirchBark; static Material PineBark`
+- `static Material OakLeaves; static Material BirchLeaves; static Material BushLeaves; static Material PineNeedles; static Material PalmLeaves; static Material FernLeaves; static Material GrassBlades; static Material Petals; static Material OakBark; static Material BirchBark; static Material PineBark; static Material PalmBark`
 - `static Mesh Oak(int seed = 1, float height = 9)` A leafy tree with a real branch structure.
 - `static Mesh Dead(int seed = 1, float height = 7)` Bare trunk and branches.
 - `static Mesh Grass(int seed = 1, float height = 0.32, int blades = 130)` A square of grass blades, 2 metres wide. blades per square metre.

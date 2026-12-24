@@ -14,6 +14,18 @@ static class DigTests
         // Nothing falls through the line where the hole meets the land
         for (int i = 0; i < 24; ++i) { float a = i / 24f * MathF.Tau; Check.That(Physics.Ray(new(MathF.Cos(a) * 4.6f, 5, MathF.Sin(a) * 4.6f), -Vector3.UnitY, out hit, 8) && hit.Point.Y > -1.5f, $"There is no ground beside the hole at {a}"); }
     }
+    [Test] static void ASteepHillLooksTheSameBesideAHole()
+    {
+        World.Sun(heading: 270, height: 45); World.Picture.AutoExposure = false; var land = Land((x, _) => x * 1.3f); World.Camera(new(-9, 9, 0), new(0, 0, 0), 50);
+        // What lies three metres from the middle is drawn with the hole from then on, and was not touched
+        Vector3[] Beside()
+        {
+            App.Simulate(.7f, true); var all = App.Pixels(out int w, out int h).ToArray();
+            return [.. Enumerable.Range(0, 120).Select(i => { float z = 2.4f + i % 12 * .1f, x = (i / 12 - 5) * .2f; var at = Camera.ToScreen(new(x, x * 1.3f, z)); uint p = all[(int)(at.Y / 1080 * h) * w + (int)(at.X / Ui.Width * w)]; return new Vector3(p & 255, p >> 8 & 255, p >> 16 & 255); })];
+        }
+        var before = Beside(); land.Dig(Vector3.Zero, 1.2f); App.Simulate(.3f); var after = Beside(); Check.That(land.Dug(0, 2.8f), "The place is drawn with the hole");
+        float changed = before.Zip(after, Vector3.Distance).Average(); Check.That(changed < 15, $"The rock beside the hole changed by {changed}");
+    }
     [Test] static void ATunnelHoldsItsRoof()
     {
         var land = Land(); land.Dig(Form.Tunnel([new(-20, -6, 0), new(20, -6, 0)], 2, 1)); App.Simulate(.2f);

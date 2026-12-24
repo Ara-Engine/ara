@@ -30,7 +30,7 @@ public static class Flora
     public static Material BirchLeaves => field ??= Leaf("birch", new(.93f, .95f, 1.13f));
     public static Material BushLeaves => field ??= Leaf("bush", new(.92f, .95f, 1.14f));
     public static Material PineNeedles => field ??= Leaf("pine", new(1.05f, 1.03f, .85f));
-    public static Material PalmLeaves => field ??= Palmate(new(.52f, .66f, .3f));
+    public static Material PalmLeaves => field ??= new(new(.36f, .46f, .25f), .5f) { TwoSided = true, Surface = "Foliage", Scatter = new(.47f, .62f, .2f), ScatterAmount = .6f, Reflectance = .02f };
     public static Material FernLeaves => field ??= Leaf("fern");
     public static Material GrassBlades => field ??= Blades(new(.42f, .46f, .25f));
     /// <summary>Grass of another colour, for Crop.Material: dry steppe, moor, alien red.</summary>
@@ -39,7 +39,7 @@ public static class Flora
     public static Material OakBark => field ??= new(Color.White, .95f) { Surface = "Bark" };
     public static Material BirchBark => field ??= new Material(new Color(.82f, .8f, .75f), .8f) { Surface = "Bark" }.With(0, new Vector4(1, 0, 0, 0));
     public static Material PineBark => field ??= new Material(Color.White, .95f) { Surface = "Bark" }.With(0, Scan.Pine);
-    static Material Palmate(Color tint) { var (map, normal) = PaintPalm(); return Leafy(map, normal, tint, .7f); }
+    public static Material PalmBark => field ??= new Material(new Color(.50f, .455f, .40f), .9f) { Surface = "Bark" }.With(0, Scan.Pine);
     static Material Leaf(string kind, Color? tint = null) { var (map, normal) = Scan.Twig(kind); return Leafy(map, normal, tint ?? Color.White, .7f); }
 
     // ---- trees
@@ -206,28 +206,37 @@ public static class Flora
 
     static Mesh PalmTree(int seed, float height)
     {
-        var rng = new Rng((ulong)seed * 419 + 3);
-        var b = new MeshBuilder(); b.Part(PineBark);
-        var lean = rng.InCircle * height * .22f;
-        Vector3 On(float t) => new(lean.X * t * t, height * t - .3f, lean.Y * t * t);
-        b.Tube([.. Enumerable.Range(0, 25).Select(i => On(i / 24f))], i => height * .021f * (1 - .35f * i / 24f) * (i % 2 == 0 ? 1.07f : .95f) * (i == 0 ? 1.5f : 1), 10, false);
-        b.Part(PalmLeaves);
-        var top = On(1);
-        for (int k = 0; k < 22; ++k)
+        var rng = new Rng((ulong)seed * 419 + 3); var b = new MeshBuilder(); var lean = rng.InCircle * height * .22f; const int fronds = 30;
+        Vector3 On(float t) => new(lean.X * t * t, height * t - .3f, lean.Y * t * t); var top = On(1); float thick = .1f + height * .006f;
+        for (int lod = 0; lod < 4; ++lod)
         {
-            float a = k * 2.4f, t = k / 21f, l = height * rng.Range(.36f, .46f), rise = Maths.Lerp(1.15f, -.45f, t);
-            var o = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)); var side = Vector3.Cross(Vector3.UnitY, o) * l * .17f;
-            b.Tint = new Color(1, 1, 1) * Maths.Lerp(1.1f, .7f, t);
-            int first = b.Positions.Count;
-            for (int i = 0; i <= 6; ++i)
+            if (lod > 0) b.Lighter(); int rings = 48 >> lod;
+            // A slim trunk with the scars of old leaves, swollen at its foot and under the crown
+            b.Part(PalmBark); b.Wind = 0; b.Tint = Color.White;
+            b.Tube([.. Enumerable.Range(0, rings + 1).Select(i => On(i / (float)rings))], i => { float t = i / (float)rings; return thick * (1.15f - .35f * t + .8f * MathF.Exp(-t * height * 1.6f) + .35f * Maths.Smooth(.95f, 1, t)) * (lod == 0 && i % 2 == 0 ? 1.06f : 1); }, 12 - lod * 3, false);
+            b.Part(PalmLeaves); if (lod < 2) for (int k = 0; k < 7; ++k) { var own = new Rng((ulong)(seed * 31 + k)); float a = k * 2.4f; b.Tint = Color.Mix(new(.62f, .72f, .3f), new(.75f, .5f, .24f), own.Value); b.Ball(top + new Vector3(MathF.Cos(a) * thick * 1.9f, -.12f - .16f * own.Value, MathF.Sin(a) * thick * 1.9f), .12f, 12 - lod * 4); }
+            for (int k = 0; k < fronds; ++k)
             {
-                float u = i / 6f; var p = top + o * l * u * MathF.Cos(rise * .8f) + Vector3.UnitY * (l * u * MathF.Sin(rise) - l * u * u * .75f); var n = (Vector3.UnitY + o * u).Unit();
-                b.Wind = u * .5f;
-                b.Vertex(p - side - Vector3.UnitY * l * .05f, n, new(0, 1 - u)); b.Vertex(p, n, new(.5f, 1 - u)); b.Vertex(p + side - Vector3.UnitY * l * .05f, n, new(1, 1 - u));
+                // From the young ones that stand to the old ones that hang along the trunk and dry
+                var own = new Rng((ulong)(seed * 7919 + k)); float age = k / (fronds - 1f), a = k * 2.4f + own.Range(-.2f, .2f), length = height * own.Range(.38f, .47f) * Maths.Smooth(-.25f, .2f, age), rise = Maths.Lerp(1.35f, -.75f, MathF.Pow(age, .85f)) + own.Range(-.12f, .12f), bend = own.Range(1f, 1.5f) * Maths.Lerp(.8f, .55f, age), roll = own.Range(-.35f, .35f);
+                Vector3 o = new(MathF.Cos(a), 0, MathF.Sin(a)), across = new(-o.Z, 0, o.X); int steps = lod == 0 ? 12 : lod == 1 ? 8 : 5; var spine = new Vector3[steps + 1]; spine[0] = top + o * thick * .6f - Vector3.UnitY * .1f * age;
+                Vector3 Way(float u) { float turn = rise - bend * MathF.Pow(u, 1.25f); return o * MathF.Cos(turn) + Vector3.UnitY * MathF.Sin(turn); }
+                for (int i = 1; i <= steps; ++i) spine[i] = spine[i - 1] + Way((i - .5f) / steps) * (length / steps);
+                var green = Color.Mix(Color.Mix(new(1.12f, 1.08f, .8f), Color.White, Maths.Smooth(0, .3f, age)), new(1.5f, 1.02f, .72f), Maths.Smooth(.9f, 1, age)) * own.Range(.88f, 1.08f);
+                b.Tint = green * 1.12f; b.Wind = .1f; b.Tube(spine, i => length * .0085f * (1.05f - i / (float)steps), 3, false);
+                int leaflets = 44 >> lod; float wide = .021f * length * (1 << lod) * (1 - .1f * lod);
+                for (int i = 0; i < leaflets * 2; ++i)
+                {
+                    float side = i % 2 * 2 - 1, u = .1f + .9f * (i / 2 + .5f + own.Range(-.3f, .3f)) / leaflets, at = u * steps; int s = Math.Min((int)at, steps - 1); var way = Way(u); var up = Vector3.Cross(way, across) * MathF.Sign(Vector3.Cross(o, across).Y);
+                    var beside = (across * side * MathF.Cos(roll) + up * (MathF.Sin(roll) * side + .28f)).Unit(); float reach = length * .3f * MathF.Pow(MathF.Sin(MathF.PI * MathF.Pow(u * .93f + .03f, .75f)), .6f) * own.Range(.85f, 1.1f), forward = Maths.Lerp(.5f, 1.3f, u);
+                    var d = (beside * MathF.Cos(forward) + way * MathF.Sin(forward)).Unit(); var root = Vector3.Lerp(spine[s], spine[s + 1], at - s); var middle = root + d * reach * .5f - Vector3.UnitY * reach * .05f; var tip = root + d * reach * .92f - Vector3.UnitY * reach * (.26f + .2f * age + own.Range(0, .12f));
+                    var flat = way * wide * .5f * Maths.Lerp(1, .6f, u); var n = (Vector3.Cross(d, way) * side); if (Vector3.Dot(n, up) < 0) n = -n; n = (n + (Vector3.UnitY + o * .4f) * .35f).Unit();
+                    b.Tint = green * own.Range(.84f, 1.1f) * Maths.Lerp(.7f, 1, Maths.Smooth(0, .35f, u)); b.Wind = .12f + u * .4f; int q = b.Vertex(root - flat * .5f, n, new(0, 0)); b.Vertex(root + flat * .5f, n, new(1, 0)); b.Wind += .08f; b.Vertex(middle - flat, n, new(0, .5f)); b.Vertex(middle + flat, n, new(1, .5f)); b.Wind += .12f; b.Vertex(tip, (n + d * .3f).Unit(), new(.5f, 1));
+                    b.Triangle(q, q + 1, q + 3).Triangle(q, q + 3, q + 2).Triangle(q + 2, q + 3, q + 4);
+                }
             }
-            for (int i = 0; i < 6; ++i) for (int s = 0; s < 2; ++s) { int q = first + i * 3 + s; b.Triangle(q, q + 1, q + 4).Triangle(q, q + 4, q + 3); }
         }
-        b.Tint = Color.White;
+        b.Wind = 0; b.Tint = Color.White;
         return b.Create();
     }
 
@@ -312,46 +321,5 @@ public static class Flora
         }
         b.Tint = Color.White;
         return b.Create();
-    }
-
-    // ---- leaf pictures
-    /// <summary>Paints a palm frond with opacity and a normal map: leaflets left and right of a stem.</summary>
-    static (Texture map, Texture normal) PaintPalm()
-    {
-        const int S = 512;
-        var color = new Vector4[S * S]; var normal = new Vector2[S * S]; var rng = new Rng(11);
-        Vector2 root = new(S * .5f, S * .995f), top = new(S * .5f, S * .02f);
-        void Leaflet(Vector2 at, Vector2 way, float length, float shade)
-        {
-            const float Wide = .052f;
-            var side = new Vector2(-way.Y, way.X); float r = length * (Wide + .1f), a = rng.Range(-1f, 1f); var end = at + way * length;
-            var tone = new Vector3(.86f + a * .10f, .9f + a * .05f, .8f - a * .12f) * shade; var tilt = new Vector2(rng.Range(-.35f, .35f), rng.Range(-.35f, .35f));
-            int x0 = (int)MathF.Max(1, MathF.Min(at.X, end.X) - r), x1 = (int)MathF.Min(S - 2, MathF.Max(at.X, end.X) + r), y0 = (int)MathF.Max(1, MathF.Min(at.Y, end.Y) - r), y1 = (int)MathF.Min(S - 2, MathF.Max(at.Y, end.Y) + r);
-            for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x)
-            {
-                var o = new Vector2(x + .5f, y + .5f) - at; float u = Vector2.Dot(o, way) / length, v = Vector2.Dot(o, side) / length;
-                if (u <= 0 || u >= 1) continue;
-                float w = Wide * MathF.Pow(MathF.Sin(MathF.PI * MathF.Pow(u, .7f)), .8f), k = Maths.Clamp01((w - MathF.Abs(v)) * length + .5f);
-                if (k <= 0) continue;
-                var c = tone * (.86f + .2f * u + MathF.Exp(-MathF.Abs(v) * length * .55f) * .35f);
-                ref var q = ref color[y * S + x]; q = Vector4.Lerp(q, new(c, 1), k);
-                normal[y * S + x] = Vector2.Lerp(normal[y * S + x], tilt + side * (v / Wide) * .45f, k);
-            }
-        }
-        for (int i = 0; i < 68; ++i)
-        {
-            float t = .06f + i / 68f * .92f, a = Maths.Lerp(1.25f, .45f, t) + rng.Range(-.05f, .05f), l = .47f * S * MathF.Pow(MathF.Sin(MathF.PI * MathF.Pow(t * .93f + .05f, .7f)), .7f);
-            Leaflet(Vector2.Lerp(root, top, t), new((i % 2 * 2 - 1) * MathF.Sin(a), -MathF.Cos(a)), MathF.Max(6, l), rng.Range(.75f, 1.05f));
-        }
-        for (int y = (int)top.Y; y < S; ++y) for (int x = S / 2 - 3; x < S / 2 + 3; ++x) color[y * S + x] = new(.72f, .74f, .55f, 1);
-        // Spread colour under the transparent parts, so edges never show a dark fringe.
-        var mean = Vector3.Zero; float sum = 0; foreach (var q in color) { mean += q.XYZ() * q.W; sum += q.W; } mean /= sum;
-        var pixels = new uint[S * S]; var bumps = new uint[S * S];
-        for (int i = 0; i < pixels.Length; ++i)
-        {
-            var q = color[i]; var c = Vector3.Lerp(mean * .85f, q.XYZ(), MathF.Min(1, q.W * 1.5f));
-            pixels[i] = new Color(c.X, c.Y, c.Z, q.W).Bytes; bumps[i] = new Color(normal[i].X * .5f + .5f, .5f - normal[i].Y * .5f, 1).Bytes;
-        }
-        return (Texture.Create(S, S, pixels, true, cutout: true), Texture.Create(S, S, bumps, false));
     }
 }
