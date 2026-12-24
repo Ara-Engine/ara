@@ -184,7 +184,7 @@ static void open_pads() {
     }
 }
 } // namespace ara
-namespace wi::scene {extern bool loading;}
+namespace wi::scene {extern bool loading; extern uint32_t new_turns;}
 namespace wi::renderer {int WorkWaiting();}
 namespace wi::graphics {bool LightRaysArrived();extern std::string& pipeline_file;void KeepPipelines(bool wait);}
 using namespace ara;
@@ -728,6 +728,26 @@ static void rain_pass(float dt,bool jumped) {
     passes[0].params1={rain.amount,float(std::fmod(elapsed_time,600.)),color,0};
 }
 
+// One in how many young light probes looks around in this picture. All of them would trace millions of rays while the camera races along or after it jumped, for each is young until it has looked 32 times. A probe comes with its
+// cell at the edge of its grid, so the three coordinates of the cell tell when that was. See araProbes.hlsli and probe_pace in stage.py.
+static uint32_t probe_turns(const XMFLOAT3& eye) {
+    constexpr int count[3]={32,8,32}, looks=16; constexpr float metres[3]={1.25f,1,1.25f};
+    static struct {int cell; float since;} rows[3][3][32]; static float clock[3]={},before=0; static uint32_t turns=1; static int jumped=0;
+    const bool anew=scene->ddgi.frame_index==0; const float at[3]={eye.x,eye.y,eye.z}; float young=0;
+    for (int s=0;s<3;++s) {
+        float settled=1; clock[s]+=1.f/(turns<<s);
+        for (int a=0;a<3;++a) {
+            const int first=int(std::floor(at[a]/(metres[a]*(1<<2*s))+.5f))-count[a]/2; int old=0;
+            for (int c=first;c<first+count[a];++c) {auto& r=rows[s][a][c&(count[a]-1)]; if (anew || r.cell!=c) r={c,clock[s]}; old+=clock[s]-r.since>=looks;}
+            settled*=float(old)/count[a];
+        }
+        young+=(1-settled)/(1<<s);
+    }
+    if (anew || young-before>.6f) jumped=24; else if (jumped) --jumped; // a whole grid at once. Nobody notices a slow picture right after that, but everybody sees light that is not there yet
+    before=young;
+    const float rays=young*(32*8*32)*44,most=(wi::renderer::GetDDGIRayCount()<64 ? 40000.f : 80000.f)*(jumped ? 4 : 1);
+    return turns=uint32_t(std::clamp(std::ceil(rays/most),1.f,16.f));
+}
 // How much the lamps around the viewer changed since the last picture, 0..1. Bounced light follows at once then, and keeps still otherwise, see ara_settle in araProbes.hlsli.
 static float lamps_changed(float dt) {
     struct Lamp {float power;XMFLOAT3 at,way;bool sun;};
@@ -876,6 +896,7 @@ ARA void ara_render(float dt) {
     if (!flat) {
         for (auto& r:ribbons_drawn) wi::renderer::DrawTrail(r.get());
         wi::renderer::SetDDGIBlendSpeed(lamps_changed(dt));
+        wi::scene::new_turns=probe_turns(camera.Eye);
         scene->ddgi.grid_min=camera.Eye; // the probes of the bounced light lie around it, see araProbes.hlsli
         choose_way();
         view->Update(std::max(dt,1e-6f)); // the renderer takes no notice of new objects when no time passes at all

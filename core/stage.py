@@ -219,20 +219,20 @@ def probe_rays(text):
 
 
 def probe_pace(text):
-    """Half of the probes in the innermost grid and an eighth of the others have their turn in a frame, those nobody needs less often, see ara_turns. One that is new or looks for its place gets all the rays there are, and waits for its turn only on a slow card, see probes_in_turn in renderer.py."""
+    """Half of the probes in the innermost grid and an eighth of the others have their turn in a frame, those nobody needs less often, see ara_turns. One that is new or looks for its place gets all the rays there are, and takes turns with the others when there are many, see probe_turns in view.cpp."""
     text = replace(text, "	const float3 probePos = ddgi_probe_position(probeCoord);\n", """	const float3 probePos = ddgi_probe_position(probeCoord);
 	StructuredBuffer<DDGIProbe> probe_buffer = bindless_structured_ddgi_probes[descriptor_index(GetScene().ddgi.probe_buffer)];
 	const uint age = push.frameIndex == 0 ? 0 : ara_age(probe_buffer[probeIndex], probeCoord);
-	const uint turns = age >= 32 ? ara_turns(push.rayCount, ara_idle(probe_buffer[probeIndex])) : age >= 2 ? push.newTurns : 1;
-	if ((probeIndex + push.frameIndex) & (turns - 1))
+	const uint turns = age >= (push.newTurns > 1 ? 16 : 32) ? ara_turns(push.rayCount, ara_idle(probe_buffer[probeIndex])) : age >= 2 ? push.newTurns << ara_shell : 1;
+	if ((probeIndex + push.frameIndex) % turns)
 	{
 		if (groupIndex == 0)
 			raycountBuffer[probeIndex] = 0;
 		return;
 	}
 """, "ddgi")
-    text = replace(text, "clamp(rayCount, DDGI_RAY_BUCKET_COUNT, DDGI_MAX_RAYCOUNT);", "clamp(rayCount, ara_shell == 0 ? 16 : 8, DDGI_MAX_RAYCOUNT);", "ddgi")
-    return replace(text, "		if(push.frameIndex == 0)\n", "		if (age < 16 || ara_full_look(age))\n", "ddgi")
+    text = replace(text, "clamp(rayCount, DDGI_RAY_BUCKET_COUNT, DDGI_MAX_RAYCOUNT);", "clamp(rayCount, ara_shell == 0 ? 16 : 8, push.newTurns > 1 ? 32 : DDGI_MAX_RAYCOUNT);", "ddgi")
+    return replace(text, "		if(push.frameIndex == 0)\n", "		if (age < (push.newTurns > 1 ? 2 : 16) || ara_full_look(age))\n", "ddgi")
 
 
 def probes_settle(text):

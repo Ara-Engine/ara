@@ -290,7 +290,7 @@ def steady_rays(text):
     """Figures bend, so what rays see of each has to follow its pose. A crowd would pay for that in every frame and nobody could tell in bounced light:
     32 meshes a frame take turns, which is all of them in most games. New ones take turns too, see trees_in_turn."""
     where = "wiRenderer.cpp"
-    text = replace(text, "namespace wi::renderer\n{\n", "namespace wi::scene { extern bool loading; int TreesWaiting(); bool TreeWaits(const wi::graphics::RaytracingAccelerationStructure& tree); }\nnamespace wi::renderer\n{\n", where)
+    text = replace(text, "namespace wi::renderer\n{\n", "namespace wi::scene { extern bool loading; extern uint32_t new_turns; int TreesWaiting(); bool TreeWaits(const wi::graphics::RaytracingAccelerationStructure& tree); }\nnamespace wi::renderer\n{\n", where)
     text = replace(text, "	if (!scene.ddgi.ray_buffer.IsValid())\n		return;\n", "	if (!scene.ddgi.ray_buffer.IsValid() || wi::scene::loading)\n		return;\n", where)
     text = replace(text, """			for (size_t i = 0; i < scene.meshes.GetCount(); ++i)
 			{
@@ -321,6 +321,7 @@ def trees_in_turn(text):
 {
 	static wi::unordered_set<const void*> trees_waiting;
 	bool loading = false; // nobody watches yet, see little_by_little
+	uint32_t new_turns = 1; // see probes_in_turn
 	int TreesWaiting() { return (int)trees_waiting.size(); }
 	bool TreeWaits(const RaytracingAccelerationStructure& tree) { return !trees_waiting.empty() && trees_waiting.count(tree.internal_state.get()) > 0; }
 
@@ -383,14 +384,10 @@ void ProcessDeferredTextureRequests(CommandList cmd)
 
 
 def probes_in_turn(text):
-    """New probes look around with all rays there are. A level starts with thousands of them, which held a small card at six pictures a second until the light had settled.
-    When pictures come slowly they take turns, up to one in eight: that takes as long, and the game moves meanwhile. See probe_pace in stage.py."""
+    """New probes look around with all rays there are, and take turns when there are many: after a jump of the camera, or while it races along. How many turns says probe_turns in view.cpp, see also probe_pace in stage.py."""
     where = "wiRenderer.cpp"
-    text = replace(text, "	DDGIPushConstants push;\n", """	static uint32_t new_turns = 1;
-	if (scene.dt > 0.05f) new_turns = std::min(8u, new_turns * 2);
-	else if (scene.dt < 0.03f) new_turns = std::max(1u, new_turns / 2);
-	struct : DDGIPushConstants { uint32_t newTurns; } push;
-	push.newTurns = new_turns;
+    text = replace(text, "	DDGIPushConstants push;\n", """	struct : DDGIPushConstants { uint32_t newTurns; } push;
+	push.newTurns = wi::scene::new_turns;
 """, where)
     return text
 
