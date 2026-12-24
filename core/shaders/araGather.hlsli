@@ -59,7 +59,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
 			const Spot o = Look((cell * ara_every + turn) * 2);
 			const float w = Same(s, o) * exp(-dot(apart, apart) * 0.7) + (all(int2(x, y) == 0) ? 0.0001 : 0);
 			const int2 there = cell * ara_every + turn; float counts = 0;
-			const float3 from = o.any ? AraWay(cell, o.N, ara_number > 0 ? before[there] : 0, before_way[there].xyz, counts) : 0;
+			const float3 from = o.any ? AraWay(cell, o.N, ara_number > 0 ? float4(before[there].rgb, AraMany(before[there].a)) : 0, before_way[there].xyz, counts) : 0;
 			ray.rgb *= counts * min(3, saturate(dot(from, s.N)) / max(0.05, dot(from, o.N))); // it was sent with the chances of its own face
 			now += float4(ray.rgb, 1) * w; way += float4(from * dot(ray.rgb, ara_bright), ray.a < 0 ? 0 : counts * rcp(max(ray.a, 0.02))) * w;
 		}
@@ -69,25 +69,35 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	const float2 size = GetCamera().internal_resolution, velocity = texture_velocity[pixel];
 	const float2 from = (((pixel + 0.5) / size + velocity) * size - 0.5) * 0.5; const int2 corner = floor(from); const float2 part = from - corner;
 	const float ahead = dot(s.P - GetCamera().position, GetCamera().forward);
-	float4 old = 0, old_way = 0; float sum = 0;
+	float4 old = 0, old_way = 0; float sum = 0, own = 0;
+	const float4 stood = mul(GetCamera().previous_view_projection, float4(s.P, 1)); // where it would have been if only the camera moved
+	const bool alone = any(abs(clipspace_to_uv(stood.xy / stood.w) * size - pixel - 0.5 - velocity * size) > 1);
+	// The first four are those around the place. Next to an edge they may all belong to another face, and behind a thing that moved on they lie on that thing:
+	// then the nearest ones around that lie in the plane of this face know its light
+	static const int2 ring[] = { int2(0, 0), int2(1, 0), int2(0, 1), int2(1, 1), int2(-1, 0), int2(2, 1), int2(0, 2), int2(1, -1), int2(-1, 1), int2(2, 0), int2(1, 2), int2(0, -1), int2(-3, 0), int2(4, 1), int2(0, 4), int2(1, -3), int2(-6, 1), int2(7, 0), int2(1, 7), int2(0, -6) };
 	[branch] if (ara_number > 0)
-		for (int i = 0; i < 4; ++i)
+		for (int i = 0; i < (own > 0.05 ? 4 : 20); ++i)
 		{
-			const int2 there = corner + int2(i & 1, i >> 1);
+			const int2 there = corner + ring[i];
 			if (any(there < 0) || any(there * 2 >= int2(size))) continue;
 			const float depth = texture_depth_history[there * 2];
 			if (depth <= 0) continue;
 			const float2 clip = uv_to_clipspace((there * 2 + 0.5) / size);
 			const float4 place = mul(GetCamera().previous_inverse_view_projection, float4(clip, depth, 1));
-			const float3 gap = place.xyz / place.w - s.P;
-			const float4 was = before[there];
+			const float3 gap = place.xyz / place.w - s.P; const float off = abs(dot(gap, s.N));
+			float4 was = before[there]; if (was.a <= 0) continue;
+			const bool facing = AraFacing(was.a, s.N); was.a = AraMany(was.a);
 			// Things that move carry their light along, as long as they were about as far away
-			const float same = max(abs(dot(gap, s.N)) < 0.01 * s.far + 0.02 && dot(gap, gap) < sqr(0.05 * s.far + 0.1), abs(1 / place.w - ahead) < 0.02 * ahead && any(abs(velocity * size) > 0.5));
-			const float w = (abs(there.x - from.x) < 1 ? 1 - abs(there.x - from.x) : 0) * (abs(there.y - from.y) < 1 ? 1 - abs(there.y - from.y) : 0) * same * (was.a > 0);
-			old += was * w; old_way += before_way[there] * w; sum += w;
+			const bool moves = alone && abs(1 / place.w - ahead) < 0.02 * ahead;
+			const bool near = off < 0.01 * s.far + 0.02 && dot(gap, gap) < sqr(0.05 * s.far + 0.1);
+			const float plane = moves ? 1 : facing * exp(-sqr(off / (0.0006 * s.far + 0.001)));
+			float w;
+			if (i < 4) w = (abs(there.x - from.x) < 1 ? 1 - abs(there.x - from.x) : 0) * (abs(there.y - from.y) < 1 ? 1 - abs(there.y - from.y) : 0) * (moves || near) * (0.01 + plane);
+			else w = 0.2 * plane * near / (1 + dot(there - from, there - from));
+			old += was * w; old_way += before_way[there] * w; sum += w; own += w > 0 ? plane * w : 0;
 		}
 	float many = 0;
-	if (sum > 0.05) { old /= sum; old_way /= sum; many = min(old.a, lerp(ara_most, 6, ara_hurry)); }
+	if (sum > 0.005) { old /= sum; old_way /= sum; many = min(old.a, lerp(ara_most, 6, ara_hurry)); }
 	else if (GetScene().ddgi.probe_buffer >= 0)
 	{
 		// What was hidden until now has no light of its own yet, and its first rays are a handful. The probes know about how bright it is there: that counts like some pictures
@@ -99,7 +109,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	}
 	++many;
 	const bool bad = any(isnan(now.rgb));
-	output[at] = float4(bad ? old.rgb : lerp(old.rgb, now.rgb, 1 / many), many);
+	output[at] = float4(bad ? old.rgb : lerp(old.rgb, now.rgb, 1 / many), AraKeep(many, s.N));
 	output_way[at] = bad ? old_way : lerp(old_way, way, 1 / many);
 }
 
@@ -117,6 +127,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	const int2 at = DTid.xy;
 	const float4 own = light[at];
 	if (own.a <= 0) { output[at] = 0; output_way[at] = 0; return; }
+	const float many = AraMany(own.a);
 	const Spot s = Look(at * 2);
 	// Near a corner light changes from one hand's breadth to the next, in the middle of a wall a wide mean is as true as a narrow one. What is blurred here is mixed with the
 	// next picture and blurred again, so the widths add up like the steps of a drunkard: with the root of their number.
@@ -124,7 +135,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	int2 size; light.GetDimensions(size.x, size.y);
 	float near = 0;
 	for (uint k = 0; k < 4; ++k) near += ways[clamp(at + int2(k & 1 ? 2 : -2, k & 2 ? 1 : -1), 0, size - 1)].a * 0.25;
-	const float wide = clamp(0.35 * metre / max(0.1, near), 2 * ara_every, 80) / sqrt(own.a);
+	const float wide = clamp(0.35 * metre / max(0.1, near), 2 * ara_every, 80) / sqrt(many);
 	// Along the edge between two walls light changes slowly, and only across it fast. How close things are tells which way the edge runs: there the blur reaches farther
 	const float4 mine = ways[at]; float2 slope = 0;
 	for (uint j = 0; j < 2; ++j)
@@ -160,7 +171,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
 		if (other.a <= 0) continue;
 		const Spot o = Look(there * 2);
 		const float off_line = on_line ? dot(there - at, across) : 0;
-		const float w = Same(s, o) * exp(-reach * 1.2 - sqr(off_line / 0.15)) * min(1, (other.a + 1) / (own.a + 1));
+		const float w = Same(s, o) * exp(-reach * 1.2 - sqr(off_line / 0.15)) * min(1, (AraMany(other.a) + 1) / (many + 1));
 		const float4 from = ways[there];
 		const float turned = Turned(other.rgb, from.xyz, o.N, s.N);
 		sum += other.rgb * turned * w; way += from * float4(turned.xxx, 1) * w; total += w;

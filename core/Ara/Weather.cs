@@ -150,7 +150,7 @@ public enum Smoothing { Off, Fxaa, Temporal }
 public enum Occlusion { Off, Good, RayTraced }
 /// <summary>What smooth surfaces mirror. Screen looks into the last picture, and into a blurred one of the surroundings for the rest. RayTraced follows real rays, which also find what is hidden or beyond the edges, and RayTracedFast takes the light there from the last picture where that has it.</summary>
 public enum Reflections { Probes, Screen, RayTraced, RayTracedFast }
-/// <summary>Light that surfaces throw back. RayTraced follows it from what the picture shows, so corners, folds and the shade under a chair are right, and stands in for Occlusion; RayTracedFast does the same with a quarter of the rays. Volume follows it into probes around the camera, a metre and more apart; VolumeFast does half the work and takes a little longer to notice a change.</summary>
+/// <summary>Light that surfaces throw back. RayTraced follows it from what the picture shows, so corners, folds and the shade under a chair are right, and stands in for Occlusion; RayTracedFast does the same with a quarter of the rays. Where the graphics card cannot trace rays, compute shaders follow them through the same triangles, here and in Reflections. Volume follows it into probes around the camera, a metre and more apart; VolumeFast does half the work and takes a little longer to notice a change.</summary>
 public enum Bounce { Sky, Screen, RayTraced, Surfels, Volume, VolumeFast, RayTracedFast }
 public enum Shadows { Off, Maps, RayTraced }
 public enum Upscale { Off, Fsr, Temporal }

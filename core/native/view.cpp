@@ -1627,9 +1627,8 @@ ARA int ara_ray_tracing() {return ray_tracing();}
 static void set_picture(AraPicture v) {
     bool rt=ray_tracing();
     view->setRaytracedDiffuseRange(std::clamp(1.1f/std::max(frame_dt,.001f),20.f,96.f)); // pictures that go into the mean of the gathered light
-    if (!rt) {
-        if (v.reflections>=2) v.reflections=1;
-        if (v.bounce==2 || v.bounce>=4) v.bounce=v.bounce==5?7:5; // one step less: the rays are looked up by compute shaders then, see software_rays in renderer.py. 7 is known only here
+    if (!rt) { // compute shaders trace the rays of mirrors and of bounced light then, see tree.inl
+        if (v.reflections==2) v.reflections=3;
         if (v.shadows==2) v.shadows=1;
         if (v.ao==2) v.ao=1;
     }
@@ -1681,7 +1680,7 @@ static void set_picture(AraPicture v) {
         view->setRaytracedDiffuseEnabled(gathers);
         wi::renderer::SetSurfelGIEnabled(v.bounce==3);
         wi::renderer::SetDDGIEnabled(gathers || v.bounce>=4);
-        wi::renderer::SetDDGIRayCount(v.bounce==7 ? 16 : v.bounce==5 ? 32 : 64); // at most, for a probe that has settled. With 32 they also have their turn half as often. New ones have twice as many, see probe_pace in stage.py
+        wi::renderer::SetDDGIRayCount(v.bounce==5 ? 32 : 64); // at most, for a probe that has settled. With 32 they also have their turn half as often. New ones have twice as many, see probe_pace in stage.py
     }
     wi::renderer::SetGIBoost(v.gi_boost>0?v.gi_boost:1);
     if (changed(&AraPicture::shadows) || changed(&AraPicture::shadow_size)) {

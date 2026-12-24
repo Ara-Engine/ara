@@ -95,8 +95,10 @@ void main(uint3 DTid : SV_DispatchThreadID, uint3 GTid : SV_GroupThreadID, uint3
 		half3 a = max(low, mean - spread), b = min(high, mean + spread), centre = (a + b) * 0.5, reach = max((b - a) * 0.5, 0.00003), off = old - centre;
 		half outside = max3(abs(off / reach));
 		if (outside > 1) old = centre + off / outside;
-		// Fast motion needs newer frames, and a softer one hides what cannot be resolved.
-		result = lerp(old, lerp(now, soft, saturate(speed * 0.02) * 0.5), lerp(0.07, 0.14, saturate(speed * 0.05)));
+		// Fast motion needs newer frames, and a softer one hides what cannot be resolved. Where fine things stand against something of
+		// another brightness, like leaves against the sky, one frame says little: more of them add up there, or the edges would flicker.
+		const float fine = saturate(spread.x * 8) * saturate(1.5 - speed * 0.5);
+		result = lerp(old, lerp(now, soft, saturate(speed * 0.02) * 0.5), lerp(lerp(0.07, 0.03, fine), 0.14, saturate(speed * 0.05)));
 	}
 	output[pixel] = saturateMediump(unpack_colour(result));
 }

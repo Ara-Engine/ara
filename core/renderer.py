@@ -402,6 +402,10 @@ def probes_in_turn(text):
 
 def gather(text):
     """Bounced light for each pixel from few rays, in place of the renderer's own version, whose filter throws away up to half of the light. See araGather.hlsli."""
+    probes = """		wi::jobsystem::Execute(raytracing_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::CS, shaders[CSTYPE_DDGI_RAYTRACE], "ddgi_raytraceCS.cso"); });\n"""
+    text = replace(text, probes, probes + probes.replace("CSTYPE_DDGI_RAYTRACE", "CSTYPE_POSTPROCESS_RTDIFFUSE").replace("ddgi_raytraceCS", "araGatherTreeCS")
+        + probes.replace("CSTYPE_DDGI_RAYTRACE", "CSTYPE_POSTPROCESS_RTREFLECTION").replace("ddgi_raytraceCS", "araMirrorTreeCS"), "wiRenderer.cpp") # on a card without rays of its own
+    start = text.index("void Postprocess_RTReflection("); text = text[:start] + replace(text[start:start+600], "	if (!device->CheckCapability(GraphicsDeviceCapability::RAYTRACING))\n		return;\n\n", "", "wiRenderer.cpp") + text[start+600:]
     a = text.index("void CreateRTDiffuseResources("); b = text.index("\n}\n", text.index("void Postprocess_RTDiffuse(", a)) + 3
     return text[:a]+"""void CreateRTDiffuseResources(RTDiffuseResources& res, XMUINT2 resolution, PostProcessQuality quality)
 {
@@ -433,7 +437,7 @@ def gather(text):
 // longest: so many pictures go into a mean
 void Postprocess_RTDiffuse(const RTDiffuseResources& res, const Scene& scene, const Texture& output, CommandList cmd, float longest)
 {
-	if (!device->CheckCapability(GraphicsDeviceCapability::RAYTRACING) || !scene.TLAS.IsValid() || wi::jobsystem::IsBusy(raytracing_ctx))
+	if ((!scene.TLAS.IsValid() && !scene.BVH.IsValid()) || wi::jobsystem::IsBusy(raytracing_ctx))
 		return;
 	device->EventBegin("Gather", cmd);
 	auto range = wi::profiler::BeginRangeGPU("Gather", cmd);
@@ -868,108 +872,10 @@ namespace ara
 
 
 def software_rays(text):
-    """Light also bounces on cards that cannot trace rays themselves: compute shaders look through a tree of triangles for the probes. The renderer put every triangle of the
-    world into it, in every frame. This one holds light versions of what stands near, and is made again only when some of that has changed."""
-    where = "wiGPUBVH.cpp"
-    a, b = text.index("		// Pre-gather scene properties:\n"), text.index("		if (totalTriangles > 0 && !primitiveCounterBuffer.IsValid())")
-    text = text[:a]+"		const uint totalTriangles = ChooseParts(scene);\n"+text[b:]
-    text = replace(text, "	void GPUBVH::Update(const wi::scene::Scene& scene)\n", """	struct Part { uint32_t object, subset, triangles; };
-	static wi::vector<Part> parts;
-	static bool stale = true; // the tree shows something else
-	static uint32_t ChooseParts(const Scene& scene)
-	{
-		constexpr uint32_t most = 400000;
-		static XMFLOAT3 middle = {};
-		static float reach = 100;
-		static uint64_t things = 0, places = 0;
-		static int since = 0;
-		const XMFLOAT3 eye = scene.ddgi.grid_min;
-		const float gone = wi::math::DistanceSquared(eye, middle);
-		if (gone > 64)
-		{
-			middle = eye;
-			reach = std::min(100.f, reach * 1.2f);
-		}
-		uint32_t total;
-		uint64_t now_things, now_places;
-		auto mix = [](uint64_t& sum, uint64_t value) { sum = (sum ^ value) * 1099511628211ull; sum ^= sum >> 29; };
-		for (;; reach *= 0.75f)
-		{
-			parts.clear();
-			total = 0;
-			now_things = now_places = 14695981039346656037ull;
-			for (size_t i = 0; i < scene.objects.GetCount(); ++i)
-			{
-				const ObjectComponent& object = scene.objects[i];
-				if (object.meshID == INVALID_ENTITY || object.mesh_index >= scene.meshes.GetCount() || !object.IsRenderable() || !object.IsCastingShadow() /* grass */)
-					continue;
-				const float away = wi::math::Distance(object.center, middle) - object.radius;
-				if (away > reach || object.radius < 0.01f * away)
-					continue;
-				const MeshComponent& mesh = scene.meshes[object.mesh_index];
-				if (mesh.IsSkinned())
-					continue;
-				const uint32_t levels = mesh.GetLODCount();
-				uint32_t first = 0, last = 0;
-				mesh.GetLODSubsetRange(away > reach * 0.3f ? levels - 1 : std::min(levels > 6 ? 3u : 2u, levels - 1), first, last);
-				const size_t before = parts.size();
-				for (uint32_t s = first; s < last && s < 256; ++s)
-				{
-					const MeshComponent::MeshSubset& subset = mesh.subsets[s];
-					const MaterialComponent* material = scene.materials.GetComponent(subset.materialID);
-					if (subset.indexCount < 3 || material == nullptr || !material->IsCastingShadow() || (material->GetFilterMask() & wi::enums::FILTER_TRANSPARENT))
-						continue;
-					parts.push_back({ (uint32_t)i, s, subset.indexCount / 3 });
-					total += subset.indexCount / 3;
-				}
-				if (parts.size() == before)
-					continue;
-				mix(now_things, uint64_t(i) << 32 | uint64_t(object.meshID) << 4 | (parts.size() - before));
-				const XMFLOAT4X4& world = scene.matrix_objects[i];
-				for (int k = 0; k < 16; k += 2)
-				{
-					uint64_t two;
-					std::memcpy(&two, world.m[k / 4] + k % 4, sizeof(two));
-					mix(now_places, two);
-				}
-			}
-			if (total <= most || reach < 15)
-				break;
-		}
-		// What is there now must be right at once, for a tree with things that are gone leads the rays astray. What only moves may lag
-		++since;
-		if (now_things != things || (now_places != places && since > 20))
-		{
-			things = now_things;
-			places = now_places;
-			since = 0;
-			stale = true;
-		}
-		return total;
-	}
-
-	void GPUBVH::Update(const wi::scene::Scene& scene)
-""", where)
-    # A tree without triangles is still one: its rays all meet the sky
-    text = replace(text, "		if (totalTriangles > 0 && !primitiveCounterBuffer.IsValid())", "		if (!primitiveCounterBuffer.IsValid())", where)
-    text = replace(text, "		if (totalTriangles == 0)\n		{\n			primitiveCounterBuffer = {};\n		}\n\n", "", where)
-    text = replace(text, "		if (totalTriangles > primitiveCapacity)\n		{\n			primitiveCapacity = std::max(2u, totalTriangles);\n", "		if (totalTriangles > primitiveCapacity)\n		{\n			stale = true;\n			primitiveCapacity = std::max(1024u, totalTriangles + totalTriangles / 4);\n", where)
-    text = replace(text, "		GraphicsDevice* device = wi::graphics::GetDevice();\n\n		auto range = wi::profiler::BeginRangeGPU(\"BVH Rebuild\", cmd);\n", "		if (!stale)\n			return;\n		stale = false;\n		GraphicsDevice* device = wi::graphics::GetDevice();\n\n		auto range = wi::profiler::BeginRangeGPU(\"BVH Rebuild\", cmd);\n", where)
-    a, b = text.index("			for (size_t i = 0; i < scene.objects.GetCount(); ++i)\n", text.index("BVH - Primitive Builder")), text.index("		{\n			GPUBarrier barriers[] = {\n				GPUBarrier::Buffer(&primitiveBuffer, ResourceState::UNORDERED_ACCESS")
-    return text[:a]+"""			for (const Part& part : parts)
-			{
-				BVHPushConstants push;
-				push.instanceIndex = part.object;
-				push.subsetIndex = part.subset;
-				push.primitiveCount = part.triangles;
-				push.primitiveOffset = primitiveCount;
-				device->PushConstants(&push, sizeof(push), cmd);
-				primitiveCount += part.triangles;
-				device->Dispatch((part.triangles + BVH_BUILDER_GROUPSIZE - 1) / BVH_BUILDER_GROUPSIZE, 1, 1, cmd);
-			}
-		}
-
-"""+text[b:]
+    """Light also bounces on cards that cannot trace rays themselves: compute shaders look through trees of triangles for it, see tree.inl. The renderer put every triangle of the
+    world into one, in every frame."""
+    a = text.index("	enum CSTYPES_BVH\n")
+    return text[:a]+(here/"tree.inl").read_text()+"}\n"
 
 
 def watched(text):
@@ -1688,7 +1594,7 @@ namespace wi::renderer
 """, "wiRenderer")
     text = replace(text, "\tstd::string shaderbinaryfilename = SHADERPATH + filename;\n\n\tif (!permutation_defines.empty())", """\tauto starts = [&](const char* name) { return filename.rfind(name, 0) == 0; };
 \tstruct Later { Later(int how) { wi::graphics::make_pipeline_later = how; } ~Later() { wi::graphics::make_pipeline_later = 0; } }
-\t\tlater(starts("ddgi_raytraceCS") ? 2 : starts("visibility_surfaceCS") || starts("raytraceCS") || starts("rtreflectionCS") || starts("rtdiffuseCS") || starts("rtaoCS")
+\t\tlater(starts("ddgi_raytraceCS") ? 2 : starts("visibility_surfaceCS") || starts("raytraceCS") || starts("rtreflectionCS") || starts("rtdiffuseCS") || starts("araGatherTreeCS") || starts("araMirrorTreeCS") || starts("rtaoCS")
 \t\t\t|| starts("rtshadowCS") || starts("surfel_raytraceCS"));
 \t// Nothing here uses these: the path tracer, baked light and surfels, and materials seen through windows or with parallax
 \tif (starts("raytraceCS") || starts("surfel_raytraceCS") || starts("renderlightmapPS")) return true;

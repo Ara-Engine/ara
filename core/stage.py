@@ -119,6 +119,9 @@ def ray_surface(text):
 		// I need to copy"""
     text = replace(text, "\t\t\tN = normalize(mul(bumpColor, TBN));\n", "\t\t\tN = normalize(N + mul(half3(bumpColor.rg, 0), TBN));\n", "surfaceHF")
     # A bump that leans away from the eye is not seen flat along. It would shine like water.
+    # The leaves of a crown shade each other. Rays between them know that; every other light has to be told, or a tree in the shade is as bright as the meadow
+    text = replace(text, "		sss = material.GetSSS();\n", "		sss = material.GetSSS(); ara_crown = AraCrown(material) ? 0.4 : 1;\n", "surfaceHF")
+    text = replace(text, "struct Surface\n", "static half ara_crown = 1;\ninline bool AraCrown(in ShaderMaterial material) { return material.GetSSS().a > 0 && material.GetAlphaTest() > 0; }\n\nstruct Surface\n", "surfaceHF")
     text = replace(text, "		NdotV = saturate(dot(N, V) + 1e-5);\n", "		NdotV = saturate(abs(dot(N, V)) + 1e-5);\n", "surfaceHF")
     return replace(text, "#ifdef SURFACE_LOAD_QUAD_DERIVATIVES\n\t\t// I need to copy", hook, "surfaceHF")
 
@@ -1097,7 +1100,7 @@ bool AraShown(float3 P, float3 N, float slack, inout float3 light)
 	const float depth = texture_depth_history[at * 2];
 	const float4 place = mul(GetCamera().previous_inverse_view_projection, float4(uv_to_clipspace((at * 2 + 0.5) * GetCamera().internal_resolution_rcp), depth, 1)), known = before[at];
 	const float3 gap = place.xyz / place.w - P;
-	if (depth <= 0 || known.a < 3 || abs(dot(gap, N)) > slack || dot(gap, gap) > sqr(slack * 4)) return false;
+	if (depth <= 0 || known.a <= 0 || AraMany(known.a) < 3 || !AraFacing(known.a, N) || abs(dot(gap, N)) > slack || dot(gap, gap) > sqr(slack * 4)) return false;
 	light = known.rgb;
 	return true;
 }
@@ -1114,15 +1117,22 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	RNG rng;
 	rng.init(DTid.xy, number);
 	float counts; const int2 cell = pixel / 2;
-	const float3 probePos = place + face * (0.001 + 0.0002 * length(place - GetCamera().position)), raydir = AraWay(DTid.xy, face, number > 0 ? before[cell] : 0, before_way[cell].xyz, counts);
+	const float3 probePos = place + face * (0.001 + 0.0002 * length(place - GetCamera().position)), raydir = AraWay(DTid.xy, face, number > 0 ? float4(before[cell].rgb, AraMany(before[cell].a)) : 0, before_way[cell].xyz, counts);
 	if (counts <= 0) { output[DTid.xy] = 0; return; } // into the ground
+	PrimitiveID ara_own; ara_own.init(); ara_own.unpack(texture_primitiveID[pixel]);
+#ifdef RTAPI
+	const float ara_leafy = 1.7; // a leaf passes on what falls on its back as well
+#else
+	const float ara_leafy = 0.4; // crowns are not in the tree of triangles, see AraCrown
+#endif
+	const float ara_share = AraCrown(load_material(ara_own.materialIndex)) ? ara_leafy : 1;
 	float3 radiance = 0;
 
 """+text[b:]
     text = replace(text, "			//RAY_FLAG_CULL_BACK_FACING_TRIANGLES |\n", "			RAY_FLAG_CULL_BACK_FACING_TRIANGLES | // see occlusion_rays\n", "gather")
     text = replace(text, "				const bool ara_from_probes = !surface.IsBackface();\n				float3 ddgi = ddgi_sample_irradiance(surface.P, surface.facenormal, surface.dominant_lightdir, surface.dominant_lightcolor);\n", "				float3 ddgi = 0;\n				const bool ara_from_probes = !surface.IsBackface() && !AraShown(surface.P, surface.facenormal, 0.01 + 0.004 * length(surface.P - GetCamera().position), ddgi);\n				[branch] if (surface.IsBackface() || ara_from_probes) ddgi = ddgi_sample_irradiance(surface.P, surface.facenormal, surface.dominant_lightdir, surface.dominant_lightcolor);\n", "gather")
     text = past_own_back(text, "		q.TraceRayInline(\n			scene_acceleration_structure,	// RaytracingAccelerationStructure AccelerationStructure\n			RAY_FLAG_CULL_BACK_FACING_TRIANGLES", "		if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)\n#else\n", "gather")
-    return replace(text, "rayBuffer[probeIndex * DDGI_MAX_RAYCOUNT + rayIndex].store(rayData);", "output[DTid.xy] = float4(rayData.radiance, rayData.depth);\n			return;", "gather", 2)
+    return replace(text, "rayBuffer[probeIndex * DDGI_MAX_RAYCOUNT + rayIndex].store(rayData);", "output[DTid.xy] = float4(rayData.radiance * ara_share, rayData.depth);\n			return;", "gather", 2)
 
 
 def noise_in_time(text):
@@ -1331,7 +1341,7 @@ inline half3 EnvBRDFApprox(half3 f0, half roughness, half NdotV) { const half2 s
 def open_bounce(text):
     ask = "ddgi_sample_irradiance(surface.P, surface.N, surface.dominant_lightdir, surface.dominant_lightcolor)"
     # The probes come before the reflections, which want to know how much of the sky they may show.
-    text = replace(text, "#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "	half3 ara_bounce = 0;\n#ifndef TRANSPARENT\n	const bool ara_gathered = camera.texture_rtdiffuse_index >= 0; // for each pixel, see araGather.hlsli\n#else\n	const bool ara_gathered = false;\n#endif\n#ifdef ARA_FAR_TREE\n	ara_bounce = ara_far.bounce.rgb; ara_beyond = ara_far.bounce.a; ara_sees = ara_far.sees;\n#else\n	[branch] if (ara_gathered)\n	{\n		Texture2D<half4> gathered = bindless_textures_half4[descriptor_index(camera.texture_rtdiffuse_index)];\n		ara_bounce = gathered[surface.pixel].rgb;\n		ara_dim = half4(gathered[surface.pixel + uint2(camera.internal_resolution.x, 0)].rgb, 1);\n		ara_sees = saturate(ara_dim.rgb / max(0.00001, GetAmbient(surface.R)));\n		ara_rough = saturate((surface.roughness - 0.3) * 5);\n	}\n	else if (GetScene().ddgi.probe_buffer >= 0)\n	{\n		ara_bounce = "+ask+";\n		ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R)); ara_dim = half4(min(ara_irradiance(surface.R), 60000), 1 - ara_beyond);\n	}\n#endif\n#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "shadingHF")
+    text = replace(text, "#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "	half3 ara_bounce = 0;\n#if !defined(TRANSPARENT) && !defined(ARA_FAR_TREE)\n	const bool ara_gathered = camera.texture_rtdiffuse_index >= 0; // for each pixel, see araGather.hlsli\n#else\n	const bool ara_gathered = false;\n#endif\n#ifdef ARA_FAR_TREE\n	ara_bounce = ara_far.bounce.rgb; ara_beyond = ara_far.bounce.a; ara_sees = ara_far.sees;\n#else\n	[branch] if (ara_gathered)\n	{\n		Texture2D<half4> gathered = bindless_textures_half4[descriptor_index(camera.texture_rtdiffuse_index)];\n		ara_bounce = gathered[surface.pixel].rgb;\n		ara_dim = half4(gathered[surface.pixel + uint2(camera.internal_resolution.x, 0)].rgb, 1);\n		ara_sees = saturate(ara_dim.rgb / max(0.00001, GetAmbient(surface.R)));\n		ara_rough = saturate((surface.roughness - 0.3) * 5);\n	}\n	else if (GetScene().ddgi.probe_buffer >= 0)\n	{\n		ara_bounce = "+ask+";\n		ara_sees = ara_sees_sky(surface.R, GetAmbient(surface.R)); ara_dim = half4(min(ara_irradiance(surface.R), 60000), 1 - ara_beyond);\n	}\n#endif\n#ifndef DISABLE_ENVMAPS\n	// Apply environment maps:\n", "shadingHF")
     text = replace(text, "		half3 irradiance = "+ask+";\n", "		half3 irradiance = ara_bounce * lerp(0.6, 1, ara_open);\n", "shadingHF")
     # Where no sky is to be seen metal would have nothing to mirror. It shows the light that the walls throw back.
     text = replace(text, "		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "		lighting.indirect.specular += irradiance * GetGIBoost() * (1 - ara_open) * surface.F;\n		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "shadingHF")
@@ -1339,7 +1349,9 @@ def open_bounce(text):
     text = replace(text, "max(0, BRDF_GetSpecular(surface, surface_to_light) * (float3)surface.dominant_lightcolor)", "max(0, BRDF_GetSpecular(surface, surface_to_light) * (float3)surface.dominant_lightcolor) * saturate((surface.roughness - 0.3) * 5)", "shadingHF")
     text = replace(text, "	[branch]\n	if (GetScene().ddgi.probe_buffer >= 0)\n	{\n		// Note: even if GI", "	[branch]\n	if (!ara_gathered && GetScene().ddgi.probe_buffer >= 0)\n	{\n		// Note: even if GI", "shadingHF")
     # Beyond the probes there is the light of the sky. Where the map tells how much of it a place sees it gets at least that.
-    return replace(text, "			lighting.indirect.diffuse = irradiance;\n", "			irradiance += lighting.indirect.diffuse * ara_beyond;\n			lighting.indirect.diffuse = ara_mapped ? max(irradiance, lighting.indirect.diffuse) : irradiance;\n", "shadingHF")
+    # A flat picture of a tree brings its own. Rays from its pixels would run into the real tree that stands in the same place
+    text = replace(text, "	if (!surface.IsGIApplied() && camera.texture_rtdiffuse_index >= 0)\n", "#ifdef ARA_FAR_TREE\n	if (false)\n#else\n	if (!surface.IsGIApplied() && camera.texture_rtdiffuse_index >= 0)\n#endif\n", "shadingHF")
+    return replace(text, "			lighting.indirect.diffuse = irradiance;\n", "			irradiance += lighting.indirect.diffuse * ara_beyond;\n			lighting.indirect.diffuse = (ara_mapped ? max(irradiance, lighting.indirect.diffuse) : irradiance) * ara_crown;\n", "shadingHF")
 
 
 def shown(name):
@@ -1457,47 +1469,94 @@ def software_tree(text):
     """See software_rays in renderer.py. Parts are counted from the first of the mesh, as the versions that an object shows change while the tree stays."""
     text = replace(text, "load_geometry(inst.geometryOffset + prim.subsetIndex)", "load_geometry(inst.baseGeometryOffset + prim.subsetIndex)", "bvh_primitivesCS")
     text = replace(text, "	if (material.IsTransparent() || material.GetAlphaTest() > 0)\n	{\n		bvhprim.flags |= BVH_PRIMITIVE_FLAG_TRANSPARENT;\n	}\n", "", "bvh_primitivesCS")
-    # Large triangles among small ones would make every branch as large as they are, so each of four sizes has a branch of its own
+    text = replace(text, "	primitiveBuffer.Store<BVHPrimitive>(primitiveID * sizeof(BVHPrimitive), bvhprim);\n	primitiveIDBuffer[primitiveID] = primitiveID;", "	primitiveBuffer.Store<BVHPrimitive>((push.base + primitiveID) * sizeof(BVHPrimitive), bvhprim);\n	primitiveIDBuffer[primitiveID] = push.base + primitiveID;", "bvh_primitivesCS")
+    # Large triangles among small ones would make every branch as large as they are, so each of four sizes has a branch of its own. The camera is in the middle, and the curve is finest
+    # there: with cells of the same size everywhere, those that reach far enough were half a metre wide, and all the triangles in one came in any order
     return replace(text, "const uint mortoncode = morton3D((centerAABB - GetScene().aabb_min) * GetScene().aabb_extents_rcp);", """const float ara_size = max3(maxAABB - minAABB);
-	const uint mortoncode = morton3D(saturate((centerAABB - GetScene().ddgi.grid_min) / 256 + 0.5)) >> 2 | (ara_size > 6 ? 3u : ara_size > 1.5 ? 2u : ara_size > 0.4 ? 1u : 0u) << 28; // the camera is in the middle""", "bvh_primitivesCS")
+	const float3 ara_off = centerAABB - GetScene().ddgi.grid_min, ara_cell = saturate(0.5 + sign(ara_off) * log2(1 + abs(ara_off) * 0.5) * (0.5 / log2(65.0)));
+	const uint mortoncode = morton3D(ara_cell) >> 2 | (ara_size > 6 ? 3u : ara_size > 1.5 ? 2u : ara_size > 0.4 ? 1u : 0u) << 28;""", "bvh_primitivesCS")
 
 
 def nearest_first(text):
-    """The way through that tree: of two boxes the nearer one first, and none twice. The renderer looked into all of them in the order of the tree."""
-    text = replace(text, "// Returns the closest hit primitive if any (useful for generic trace)", """// Where a ray enters a box, FLT_MAX if it misses it or something nearer is known
-inline float AraEnter(RayDesc ray, BVHNode box, float3 rcpDirection, float best)
+    """The way through that tree: of four boxes the nearest first, and none twice. The renderer looked into all of them in the order of the tree, two at a time. See araTreeCS.hlsl."""
+    text = replace(text, "// Returns the closest hit primitive if any (useful for generic trace)", """// Where a ray enters the four boxes of a knot, nearest first, with the number of the box in the two lowest bits. ~0 for those that it misses or enters behind something nearer
+inline uint4 AraEnter(AraKnot knot, float3 origin, float3 rcpDirection, float best)
 {
-	const float3 a = (box.min - ray.Origin) * rcpDirection, b = (box.max - ray.Origin) * rcpDirection, low = min(a, b), high = max(a, b);
-	const float near = max(max(low.x, low.y), max(low.z, 0)), far = min(min(high.x, high.y), min(high.z, best));
-	return near <= far ? near : FLT_MAX;
+	const float3 per = asfloat((uint3(knot.steps, knot.steps >> 8, knot.steps >> 16) & 255) << 23) * rcpDirection, first = (knot.origin - origin) * rcpDirection;
+	const uint4 each = uint4(0, 8, 16, 24);
+	const float4 ax = float4((knot.low.xxxx >> each) & 255) * per.x + first.x, bx = float4((knot.high.xxxx >> each) & 255) * per.x + first.x;
+	const float4 ay = float4((knot.low.yyyy >> each) & 255) * per.y + first.y, by = float4((knot.high.yyyy >> each) & 255) * per.y + first.y;
+	const float4 az = float4((knot.low.zzzz >> each) & 255) * per.z + first.z, bz = float4((knot.high.zzzz >> each) & 255) * per.z + first.z;
+	const float4 near = max(max(min(ax, bx), min(ay, by)), max(min(az, bz), 0)), far = min(min(max(ax, bx), max(ay, by)), min(max(az, bz), best));
+	return select(and(near <= far, knot.child != ara_none), (asuint(near) & ~3u) | uint4(0, 1, 2, 3), (uint4)~0u);
+}
+inline uint4 AraSorted(uint4 k)
+{
+	k = uint4(min(k.xz, k.yw), max(k.xz, k.yw));
+	const uint a = max(k.x, k.y), b = min(k.z, k.w);
+	return uint4(min(k.x, k.y), min(a, b), max(a, b), max(k.z, k.w));
 }
 // Returns the closest hit primitive if any (useful for generic trace)""", "raytracingHF")
-    for name, found, limit in (("inline RayHit TraceRay_Closest(", "					IntersectTriangle(ray, bestHit, prim, rng);\n", "bestHit.distance"), ("inline bool TraceRay_Any(", "					if (IntersectTriangleANY(ray, prim, rng)) return true;\n", "ray.TMax")):
-        a = text.index("	// push root node\n", text.index(name)); b = text.index("	} while (", a); b = text.index("\n", b)+1
-        text = text[:a]+"""	uint nodeIndex = 0;
-	[loop] while (primitiveCount > 0)
+    text = replace(text, "#define RAYTRACE_STACKSIZE 32\n", "#define RAYTRACE_STACKSIZE 40\n", "raytracingHF")
+    # Nothing in the tree lets light through, see ChooseParts. The question whether a triangle does brought the code of every surface function into the innermost loop, three times over
+    start = text.index("		if (prim.flags & BVH_PRIMITIVE_FLAG_TRANSPARENT)\n"); end = text.index("		else\n		{\n			bestHit = hit;\n		}\n", start)
+    text = replace(text[:start], "		hit.primitiveID = prim.primitiveID();\n", "", "raytracingHF")+"		bestHit = hit;\n"+text[end+len("		else\n		{\n			bestHit = hit;\n		}\n"):]
+    start = text.index("		if (prim.flags & BVH_PRIMITIVE_FLAG_TRANSPARENT)\n"); end = text.index("		return true;\n", start)
+    text = text[:start]+text[end:]
+    for name, found, limit in (("inline RayHit TraceRay_Closest(", "{\n				const float before = bestHit.distance;\n				IntersectTriangle(ray, bestHit, prim, rng);\n				if (bestHit.distance < before) met = at & ~ara_leaf;\n			}\n", "bestHit.distance"), ("inline bool TraceRay_Any(", "if (IntersectTriangleANY(ray, prim, rng)) return true;\n", "ray.TMax")):
+        start = text.index(name); start = text.index("	const float3 rcpDirection = rcp(ray.Direction);\n", start)
+        text = text[:start]+"	const float3 rcpDirection = rcp(select(abs(ray.Direction) < 0.0000001, 0.0000001, ray.Direction));\n"+text[text.index("\n", start)+1:]
+        a = text.index("	const uint primitiveCount = ", start); b = text.index("	} while (", a); b = text.index("\n", b)+1
+        text = text[:a]+"""	// Two trees, of what stands still and of what moves, see tree.inl
+	const uint still = primitiveCounterBuffer[0], moves = primitiveCounterBuffer[1];
+	uint at = still ? ara_still : 0, met = ara_none;
+	if (still && moves) stack[stackpos++][groupIndex] = 0;
+	[loop] while (still + moves > 0)
 	{
-		const BVHNode node = bvhNodeBuffer.Load<BVHNode>(nodeIndex * sizeof(BVHNode));
-		[branch] if (nodeIndex >= leafNodeOffset)
+		[branch] if (at & ara_leaf)
 		{
-			const BVHPrimitive prim = primitiveBuffer.Load<BVHPrimitive>(node.LeftChildIndex * sizeof(BVHPrimitive));
+			const BVHPrimitive prim = primitiveBuffer.Load<BVHPrimitive>((at & ~ara_leaf) * sizeof(BVHPrimitive));
 			if (prim.flags & mask)
-"""+found.replace("\t\t\t\t\t","\t\t\t\t")+"""		}
+				"""+found+"""		}
 		else
 		{
-			const float left = AraEnter(ray, bvhNodeBuffer.Load<BVHNode>(node.LeftChildIndex * sizeof(BVHNode)), rcpDirection, """+limit+"""), right = AraEnter(ray, bvhNodeBuffer.Load<BVHNode>(node.RightChildIndex * sizeof(BVHNode)), rcpDirection, """+limit+""");
-			[branch] if (min(left, right) < FLT_MAX)
+			const AraKnot knot = bvhNodeBuffer.Load<AraKnot>(at * sizeof(AraKnot));
+			const uint4 next = AraSorted(AraEnter(knot, ray.Origin, rcpDirection, """+limit+"""));
+			[branch] if (next.x != ~0u)
 			{
-				if (max(left, right) < FLT_MAX && stackpos < RAYTRACE_STACKSIZE) stack[stackpos++][groupIndex] = left < right ? node.RightChildIndex : node.LeftChildIndex;
-				nodeIndex = left < right ? node.LeftChildIndex : node.RightChildIndex;
+				if (next.w != ~0u && stackpos < RAYTRACE_STACKSIZE) stack[stackpos++][groupIndex] = knot.child[next.w & 3];
+				if (next.z != ~0u && stackpos < RAYTRACE_STACKSIZE) stack[stackpos++][groupIndex] = knot.child[next.z & 3];
+				if (next.y != ~0u && stackpos < RAYTRACE_STACKSIZE) stack[stackpos++][groupIndex] = knot.child[next.y & 3];
+				at = knot.child[next.x & 3];
 				continue;
 			}
 		}
 		if (stackpos == 0) break;
-		nodeIndex = stack[--stackpos][groupIndex];
+		at = stack[--stackpos][groupIndex];
 	}
-"""+text[b:]
+"""+("	if (met != ara_none) bestHit.primitiveID = primitiveBuffer.Load<BVHPrimitive>(met * sizeof(BVHPrimitive)).primitiveID();\n" if "Closest" in name else "")+text[b:]
     return text
+
+
+def knots(text):
+    """What a knot of that tree looks like, for the shaders: 64 bytes."""
+    text = replace(text, "		prim.unpack2(packed_prim);\n", "		prim.unpack2(packed_prim);\n		const ShaderMeshInstance inst = load_instance(prim.instanceIndex);\n		prim.subsetIndex += inst.baseGeometryOffset - inst.geometryOffset;\n", "ShaderInterop_BVH")
+    text = replace(text, "	uint primitiveOffset;\n", "	uint primitiveOffset;\n	uint base; // where this tree begins in the buffers that both share\n", "ShaderInterop_BVH")
+    return replace(text, "#endif // WI_SHADERINTEROP_BVH_H", """// Four boxes: where they begin and end in steps from their common corner, one byte each, and what is in them: another knot or, with the highest bit, a triangle
+struct AraKnot
+{
+	float3 origin;
+	uint steps; // the powers of two of the three steps, as in a float
+	uint4 child;
+	uint3 low;
+	uint3 high;
+	uint2 spare;
+};
+static const uint ara_none = ~0u;
+static const uint ara_leaf = 1u << 31;
+static const uint ara_still = 60000; // where the tree of what stands still begins: most_moving in tree.inl
+
+#endif // WI_SHADERINTEROP_BVH_H""", "ShaderInterop_BVH")
 
 
 def whole_tree(text):
@@ -1513,12 +1572,12 @@ patches["bvh_primitivesCS.hlsl"] = software_tree
 patches["bvh_propagateaabbCS.hlsl"] = whole_tree
 patches["bvh_hierarchyCS.hlsl"] = lambda text: replace(text, "		bvhFlagBuffer[idx] = 0;\n", "		if (idx < (primitiveCount + 31) / 32) bvhFlagBuffer[idx] = 0; // one bit for each\n", "bvh_hierarchyCS")
 patches["raytracingHF.hlsli"] = (lambda first: lambda text: nearest_first(first(text) if first else text))(patches.get("raytracingHF.hlsli"))
-patches["ShaderInterop_BVH.h"] = lambda text: replace(text, "		prim.unpack2(packed_prim);\n", "		prim.unpack2(packed_prim);\n		const ShaderMeshInstance inst = load_instance(prim.instanceIndex);\n		prim.subsetIndex += inst.baseGeometryOffset - inst.geometryOffset;\n", "ShaderInterop_BVH")
+patches["ShaderInterop_BVH.h"] = knots
 
 
-def room_tree(text):
-    """The surroundings on a card that cannot trace rays: its rays go through the tree of software_rays."""
-    text = replace(text, "#define RTAPI\n", "", "araRoomTreeCS")
+def through_trees(text, where):
+    """The surroundings, and the rays of mirrors, on a card that cannot trace rays: they go through the trees of tree.inl."""
+    text = replace(text, "#define RTAPI\n", "", where)
     text = replace(text, '#include "stochasticSSRHF.hlsli"\n', """// As much of a RayQuery as is asked for below. What lets light through is not in the tree
 struct TreeQuery
 {
@@ -1537,8 +1596,48 @@ struct TreeQuery
 #undef scene_acceleration_structure
 #define scene_acceleration_structure 0
 #include "stochasticSSRHF.hlsli"
-""", "araRoomTreeCS")
-    return replace(text, "AraRayPart(q.CommittedInstanceID(), q.CommittedGeometryIndex())", "q.CommittedGeometryIndex()", "araRoomTreeCS", 2)
+""", where)
+    return replace(text, "AraRayPart(q.CommittedInstanceID(), q.CommittedGeometryIndex())", "q.CommittedGeometryIndex()", where, 2)
+
+
+def mirror_tree(text):
+    """The rays of mirrors on such a card. The trees end at a hundred metres. A ray that finds nothing in them may still find a mountain or the other shore in the last picture."""
+    where = "araMirrorTreeCS"
+    text = through_trees(text, where)
+    text = replace(text, "		// miss:\n		[branch]\n		if (IsStaticSky())\n", """		// miss:
+		half3 ara_far = 0;
+		[branch] if (AraFar(ray.Origin + ray.Direction * 300, ara_far)) payload.data.xyz += ara_far;
+		else if (IsStaticSky())
+""", where)
+    return replace(text, "struct RayPayload\n", """// What the last picture shows in this direction, if that is farther away than the trees reach
+bool AraFar(float3 P, inout half3 light)
+{
+	const ShaderCamera camera = GetCamera();
+	const float4 clip = mul(camera.previous_view_projection, float4(P, 1));
+	const float2 uv = clipspace_to_uv(clip.xy / clip.w);
+	if (camera.texture_refraction_index < 0 || clip.w <= 0 || any(uv <= 0.002) || any(uv >= 0.998)) return false;
+	const float depth = texture_depth_history[uint2(uv * camera.internal_resolution)];
+	if (depth <= 0) return false;
+	const float4 seen = mul(camera.previous_inverse_view_projection, float4(clip.xy / clip.w, depth, 1));
+	if (distance(seen.xyz / seen.w, camera.position) < 80) return false;
+	light = bindless_textures_half4[descriptor_index(camera.texture_refraction_index)].SampleLevel(sampler_linear_clamp, uv, 0).rgb;
+	return true;
+}
+struct RayPayload
+""", where)
+
+
+def gather_tree(text):
+    """The light gathered for each pixel on a card that cannot trace rays: its rays go through the tree of software_rays."""
+    where = "araGatherTreeCS"
+    text = replace(text, "#define RTAPI\n", "", where)
+    return replace(text, "		RayHit hit = TraceRay_Closest(ray, push.instanceInclusionMask, rng);\n", """		RayHit hit = CreateRayHit();
+		[loop] for (uint ara_back = 0; ara_back < 4; ++ara_back)
+		{
+			hit = TraceRay_Closest(ray, push.instanceInclusionMask, rng);
+			if (hit.distance >= FLT_MAX - 1 || !hit.is_backface || !AraOwnBack(hit.distance, hit.primitiveID.instanceIndex, ray)) break;
+		}
+""", where)
 
 
 def kept_face(text):
@@ -1607,7 +1706,7 @@ def picture_light(text):
 	const float2 ara_around = float2(impostorTex.SampleLevel(sampler_linear_clamp, uv_col, 3).a, impostorTex.SampleLevel(sampler_linear_clamp, uv_sur, 3).a), ara_wide = float2(impostorTex.SampleLevel(sampler_linear_clamp, uv_col, 5).a, impostorTex.SampleLevel(sampler_linear_clamp, uv_sur, 5).a);
 	const float ara_hole = saturate(ara_around.y / max(0.02, ara_around.x) * 2 - 1 - ara_near) + saturate(ara_wide.y / max(0.02, ara_wide.x) * 2 - 1 - ara_near); // how deep between its neighbours
 	lighting.direct.diffuse *= lerp(1, 0.7 * exp(-ara_through * 8 - ara_hole * 4) * lerp(0.12, 1.1, smoothstep(-0.3, 0.95, dot(N, GetSunDirection()))), saturate(surfaceparams.b * 2));
-	surface.occlusion *= lerp(1, 0.8 * exp(-ara_hole * 6), saturate(surfaceparams.b * 2));
+	surface.occlusion *= lerp(1, 0.45 * exp(-ara_hole * 6), saturate(surfaceparams.b * 2));
 
 	half4 color = 0;
 """, "impostorPS")
@@ -1784,7 +1883,9 @@ def run(sdk, engine):
     for p in (here/"shaders").glob("*.*"):
         changed += publish(target/p.name, p.read_bytes())
     surroundings = room((target/"rtreflectionCS.hlsl").read_text())
-    changed += publish(target/"araRoomCS.hlsl", surroundings.encode()) + publish(target/"araRoomTreeCS.hlsl", room_tree(surroundings).encode())
+    changed += publish(target/"araRoomCS.hlsl", surroundings.encode()) + publish(target/"araRoomTreeCS.hlsl", through_trees(surroundings, "araRoomTreeCS").encode())
+    changed += publish(target/"araMirrorTreeCS.hlsl", mirror_tree((target/"rtreflectionCS.hlsl").read_text()).encode())
+    changed += publish(target/"araGatherTreeCS.hlsl", gather_tree((target/"rtdiffuseCS.hlsl").read_text()).encode())
     names = sorted((p.stem for p in (here/"shaders/surfaces").glob("*.hlsl")), key=str.lower)
     for n in names:
         changed += publish(target/"surfaces"/f"{n}.hlsl", functions((here/f"shaders/surfaces/{n}.hlsl").read_text()).encode())
