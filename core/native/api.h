@@ -208,6 +208,8 @@ struct AraPlace {vec3 at;float turn;float size;};
 ARA uint64_t ara_crowd(uint64_t mesh,float distance);
 ARA void ara_crowd_places(uint64_t crowd,int count,const AraPlace* places);
 ARA void ara_mesh_remove(uint64_t mesh);
+ARA void ara_mesh_unused(uint64_t mesh); // from any thread: remove it once nothing in the scene shows it, or a copy of it in other materials
+ARA void ara_mesh_tidy(); // now and then: removes those
 
 // ---- scene. Every id is an entity. World matrices are owned by the caller.
 struct AraObject {
@@ -352,7 +354,7 @@ struct AraPicture {
     int aa;                 // 0 off, 1 FXAA, 2 TAA
     int ao;                 // 0 off, 1 HBAO, 2 ray traced
     float ao_strength,ao_range;
-    int reflections;        // 0 probes, 1 screen, 2 ray traced
+    int reflections;        // 0 probes, 1 screen, 2 ray traced, 3 the same with the light of the last picture where that shows what a ray met
     int bounce;             // 0 sky and probes, 1 screen, 2 rays from each pixel, 3 surfels, 4 DDGI, 5 DDGI with half the work, 6 rays from each fourth pixel
     int shadows;            // 0 off, 1 maps, 2 ray traced
     int shadow_size,contact_shadows;
@@ -393,6 +395,7 @@ ARA const char* ara_frame_text();               // a line for each pass: number,
 ARA int ara_frame_value(int target,vec2 at,vec4* value); // what stands at a place from 0,0 to 1,1 in something that was written, as it is
 ARA int ara_frame_picture(int target,int wide,int high,vec4* out);
 ARA void ara_frame_drop();                      // gives the memory back
+ARA int ara_truth(int mode); // light followed path by path. 1 before anything is loaded: get ready, 2 add one path per pixel with every frame, 3 show them without noise, 0 the usual picture. How many there are, -1 without ray tracing
 ARA void ara_look(int what); // 0 the picture, or of all surfaces only: 1 colours, 2 normals, 3 roughness, 4 metal, 5 light
 ARA void ara_wireframe(int on);
 ARA void ara_grade(const uint32_t* cube,int side); // what becomes of each colour at the end, 10 bits each, red moves fastest. Null for as it is

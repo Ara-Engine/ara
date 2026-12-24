@@ -43,4 +43,18 @@ uint ara_lamp(float3 P, float3 N, inout RNG rng, out float share)
 	share = own > 0 ? total / own * count / looks : 0;
 	return chosen;
 }
+// What the picture in front of a lamp leaves of its light at a place, such as the beam of a headlight. at: a point on a panel, from -1 to 1
+float3 ara_pattern(ShaderEntity light, float3 P, float2 at)
+{
+	const uint picture = light.GetTextureIndex();
+	[branch] if (picture == 0) return 1;
+	half4 c;
+	[branch] if (light.GetType() == ENTITY_TYPE_POINTLIGHT) c = bindless_cubemaps_half4[descriptor_index(picture)].SampleLevel(sampler_linear_clamp, P - light.position, 0);
+	else
+	{
+		[branch] if (light.GetType() == ENTITY_TYPE_SPOTLIGHT) { const float4 clip = mul(load_entitymatrix(light.GetMatrixIndex()), float4(P, 1)); at = clip.xy / clip.w; }
+		c = bindless_textures_half4[descriptor_index(picture)].SampleLevel(sampler_linear_clamp, clipspace_to_uv(at), 0);
+	}
+	return c.rgb * c.a;
+}
 #endif

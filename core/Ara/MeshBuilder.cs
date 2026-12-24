@@ -387,7 +387,7 @@ public sealed unsafe class MeshBuilder
         parts.Add((Indices.Count, null)); return this;
     }
 
-    public Mesh Create() { ulong id = 0; Send(d => id = Native.ara_mesh_create((AraMeshData*)d)); return new(id, Measure(), levels.Count > 0 ? levels[0] : parts.Count) { MainMaterial = parts[0].material, Painted = colored }; }
+    public Mesh Create() { ulong id = 0; Send(d => id = Native.ara_mesh_create((AraMeshData*)d)); return new(id, Measure(), levels.Count > 0 ? levels[0] : parts.Count, 64 + Positions.Count * 60L + Indices.Count * 8L) { MainMaterial = parts[0].material, Painted = colored }; }
     /// <summary>Give an existing mesh new triangles.</summary>
     public void Replace(Mesh mesh) { Send(d => Native.ara_mesh_replace(mesh.Id, (AraMeshData*)d)); mesh.Bounds = Measure(); mesh.Painted = colored; }
     /// <summary>Continue from the triangles and materials of a finished mesh.</summary>

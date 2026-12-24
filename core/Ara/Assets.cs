@@ -50,6 +50,11 @@ public static class Assets
     internal static int Loading;
     /// <summary>True while something requested with an Async method is still on its way.</summary>
     public static bool Busy => Volatile.Read(ref Loading) > 0 || !Arrivals.IsEmpty;
+    /// <summary>Once a frame. Tests and captures wait for what is on its way, so that it comes at the same moment every time.</summary>
+    internal static void Arrive()
+    {
+        Deliver(4); if (App.Headless) for (var clock = System.Diagnostics.Stopwatch.StartNew(); Busy && clock.Elapsed.TotalSeconds < 10; Thread.Yield()) Deliver(20);
+    }
     internal static void Deliver(float budgetMs)
     {
         long until = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(budgetMs * System.Diagnostics.Stopwatch.Frequency / 1000);
@@ -302,7 +307,7 @@ public sealed unsafe class Material
     }
 }
 
-/// <summary>Triangles on the graphics card. Use the generators, a MeshBuilder, or a Model's meshes.</summary>
+/// <summary>Triangles on the graphics card. Use the generators, a MeshBuilder, or a Model's meshes. One that you built goes from memory by itself once nothing holds or shows it.</summary>
 public sealed unsafe class Mesh
 {
     internal ulong Id { get; }
@@ -313,20 +318,29 @@ public sealed unsafe class Mesh
     internal int parts = 1; internal bool Painted;
     static readonly ConcurrentDictionary<string, Mesh> cache = [];
     internal Mesh(ulong id) { Id = id; Measure(); }
-    internal Mesh(ulong id, Bounds bounds, int parts) { Id = id; Bounds = bounds; this.parts = parts; } // safe on any thread
+    readonly long weight; // what it takes in memory. Above 0 this object is the only one for its triangles, and takes them along when it goes
+    readonly Mesh? of; Dictionary<ulong, Mesh>? dressed; // the one it is a copy of in other materials, and its own copies
+    internal Mesh(ulong id, Bounds bounds, int parts, long weight = 0, Mesh? of = null) // safe on any thread
+    {
+        Id = id; Bounds = bounds; this.parts = parts; this.of = of; this.weight = weight; if (weight == 0) { GC.SuppressFinalize(this); return; }
+        GC.AddMemoryPressure(weight); Interlocked.Add(ref all, weight);
+    }
+    ~Mesh() { if (weight == 0) return; Native.ara_mesh_unused(Id); GC.RemoveMemoryPressure(weight); Interlocked.Add(ref all, -weight); }
+    static long all; // bytes
+    /// <summary>When a level ends, before the next one is made: a large one goes from memory at once, or both would be there together.</summary>
+    internal static void Tidy() { if (Interlocked.Read(ref all) < 200 << 20) return; GC.Collect(); GC.WaitForPendingFinalizers(); Native.ara_mesh_tidy(); }
     void Measure() { AraBounds b; Native.ara_mesh_bounds(Id, &b); Bounds = new(b.min, b.max); int n = 0; Native.ara_mesh_parts(Id, &n, null); parts = Math.Max(1, n); }
     public int Parts => parts;
     public void SetMaterial(Material m, int part = 0) { _ = m.Ready; Native.ara_mesh_material(Id, part, m.Id); }
-    static readonly Dictionary<ulong, Mesh> dressed = [];
     /// <summary>The same triangles with some materials exchanged for others, such as the paint of a single car. The geometry is shared.</summary>
     public Mesh With(params (Material old, Material now)[] swaps)
     {
         foreach (var s in swaps) _ = s.now.Ready;
         ulong id = Variant([.. swaps.SelectMany(s => (ulong[])[s.old.Id, s.now.Id])]); if (id == Id) return this;
-        return dressed.TryGetValue(id, out var m) ? m : dressed[id] = new(id, Bounds, parts) { MainMaterial = Array.Find(swaps, s => s.old == MainMaterial).now ?? MainMaterial };
+        return (dressed ??= []).TryGetValue(id, out var m) ? m : dressed[id] = new(id, Bounds, parts, 0, this) { MainMaterial = Array.Find(swaps, s => s.old == MainMaterial).now ?? MainMaterial };
     }
     /// <summary>A copy whose surface can bend with Reshape, for dents, waves and soft things. It shares triangles, texture coordinates and levels of detail with this one.</summary>
-    public Mesh Bendable() => Native.ara_mesh_own(Id) is not 0 and var id ? new(id, Bounds, parts) { MainMaterial = MainMaterial } : throw new InvalidOperationException($"{Source ?? "This mesh"} has nothing to bend");
+    public Mesh Bendable() => Native.ara_mesh_own(Id) is not 0 and var id ? new(id, Bounds, parts, Math.Max(1, weight)) { MainMaterial = MainMaterial } : throw new InvalidOperationException($"{Source ?? "This mesh"} has nothing to bend");
     /// <summary>Move the surface of a Bendable mesh. As many points as Read gives, in the same order.</summary>
     public void Reshape(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> normals)
     {
@@ -353,7 +367,7 @@ public sealed unsafe class Mesh
         Native.ara_mesh_read(Id, &v, &i, null, null, null, null);
         var (p, n, u, x) = (new Vector3[v], new Vector3[v], new Vector2[v], new uint[i]);
         fixed (Vector3* pp = p) fixed (Vector3* np = n) fixed (Vector2* up = u) fixed (uint* xp = x) Native.ara_mesh_read(Id, &v, &i, pp, np, up, xp);
-        return (p, n, u, x);
+        GC.KeepAlive(this); return (p, n, u, x);
     }
     public static Mesh Build(Action<MeshBuilder> build) { using var clock = new App.Timed("Mesh.Build"); var b = new MeshBuilder(); build(b); return b.Create(); }
 
@@ -412,7 +426,7 @@ public sealed unsafe class Mesh
         Log.Error($"Unknown mesh {source}");
         return null;
     }
-    /// <summary>Remove it from memory once nothing uses it.</summary>
+    /// <summary>Remove it from memory now, when you know that nothing shows it. Without this it goes a little later by itself.</summary>
     public void Free() { Native.ara_remove(Id); if (Source != null) cache.TryRemove(Source, out _); }
 }
 

@@ -148,7 +148,8 @@ public enum Quality { Auto, Low, Medium, High, Ultra }
 public enum Tone { Film, Aces, Uchimura, None }
 public enum Smoothing { Off, Fxaa, Temporal }
 public enum Occlusion { Off, Good, RayTraced }
-public enum Reflections { Probes, Screen, RayTraced }
+/// <summary>What smooth surfaces mirror. Screen looks into the last picture, and into a blurred one of the surroundings for the rest. RayTraced follows real rays, which also find what is hidden or beyond the edges, and RayTracedFast takes the light there from the last picture where that has it.</summary>
+public enum Reflections { Probes, Screen, RayTraced, RayTracedFast }
 /// <summary>Light that surfaces throw back. RayTraced follows it from what the picture shows, so corners, folds and the shade under a chair are right, and stands in for Occlusion; RayTracedFast does the same with a quarter of the rays. Volume follows it into probes around the camera, a metre and more apart; VolumeFast does half the work and takes a little longer to notice a change.</summary>
 public enum Bounce { Sky, Screen, RayTraced, Surfels, Volume, VolumeFast, RayTracedFast }
 public enum Shadows { Off, Maps, RayTraced }
@@ -165,7 +166,7 @@ public sealed class Picture
     public Smoothing Smoothing = Smoothing.Temporal;
     [Section("Light")] public Occlusion Occlusion = Occlusion.RayTraced;
     [Range(0, 4)] public float OcclusionStrength = 1;
-    public Reflections Reflections = Reflections.Screen;
+    public Reflections Reflections = Reflections.RayTracedFast;
     public Bounce Bounce = Bounce.RayTracedFast;
     [Range(0, 4)] public float BounceStrength = 1;
     public Shadows Shadows = Shadows.Maps;
@@ -223,10 +224,10 @@ public sealed class Picture
         Quality = q;
         (Occlusion, Reflections, Bounce, Shadows, ShadowSize, LampShadows, Upscale, Scale, Volumetric, Detail, Most) = q switch
         {
-            Quality.Low => (Occlusion.Good, Reflections.Probes, Bounce.VolumeFast, /* without it, rooms are as bright as the day outside */ Shadows.Maps, 1024, 3, Upscale.Temporal, .6f, false, .6f, .9f),
-            Quality.Medium => (Occlusion.Good, Reflections.Screen, Bounce.VolumeFast, Shadows.Maps, 1536, 10, Upscale.Temporal, .75f, true, .85f, 1.4f),
+            Quality.Low => (Occlusion.Good, Reflections.Probes, Bounce.VolumeFast, /* without it, rooms are as bright as the day outside */ Shadows.Maps, 1024, 10, Upscale.Temporal, .6f, false, .6f, .9f),
+            Quality.Medium => (Occlusion.Good, Reflections.Screen, Bounce.VolumeFast, Shadows.Maps, 1536, 14, Upscale.Temporal, .75f, true, .85f, 1.4f),
             Quality.Ultra => (Occlusion.RayTraced, Reflections.RayTraced, Bounce.RayTraced, Shadows.Maps, 4096, 28, Upscale.Off, 1f, true, 1.5f, 0f),
-            _ => (Occlusion.RayTraced, Reflections.Screen, Bounce.RayTracedFast, Shadows.Maps, 2048, 14, Upscale.Off, 1f, true, 1f, 2.4f)
+            _ => (Occlusion.RayTraced, Reflections.RayTracedFast, Bounce.RayTracedFast, Shadows.Maps, 2048, 14, Upscale.Off, 1f, true, 1f, 2.4f)
         };
     }
 
@@ -285,7 +286,7 @@ public static partial class World
     internal static Action? EditorCamera;
     /// <summary>Weather to show instead, for a clear view while editing.</summary>
     internal static Weather? Shown;
-    internal static void Present(float dt) { Assets.Deliver(4); Present(dt, false); }
+    internal static void Present(float dt) => Present(dt, false);
     /// <summary>Draw the same moment again, so that temporal effects settle.</summary>
     internal static void Hold(float dt) { Present(dt, true); Ui.Flush(); Sync(); Native.ara_render(dt); }
 }

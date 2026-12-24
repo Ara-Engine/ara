@@ -23,6 +23,16 @@ static class LookTests
         float inside = Changes(); Camera.Main!.Node.Position = new(0, 1.6f, -12); float outside = Changes(); World.Picture = new(); World.Weather = new();
         Check.That(inside < .1f && outside > .2f && outside > inside * 5, $"Rain changes {inside:0.000} % of the picture under a roof, which should be none, and {outside:0.000} % in the open");
     }
+    /// <summary>The path tracer of --truth guesses nothing, so what the game draws has to come close to it: a room lit by the sun through its open side, where most light has bounced.</summary>
+    [Test] static void TheLightIsWhatItShouldBe()
+    {
+        if (!Picture.RayTracing) return;
+        World.Picture = Picture.For(Quality.High); World.Picture.AutoExposure = false; World.Weather = Weather.Clear; World.Sun(200, 35); World.Ground(60, new Material("#808080", .9f)); World.Camera(new(1.5f, 1.6f, -4.5f), new(-1, 1.2f, 2));
+        Material Plain(string color) => new(color, .9f); World.Box(new(0, 3.1f, 1), new(6.2f, .2f, 6), Plain("#c0c0c0")); World.Box(new(-3, 1.5f, 1), new(.2f, 3, 6), Plain("#c03020")); World.Box(new(3, 1.5f, 1), new(.2f, 3, 6), Plain("#3060c0")); World.Box(new(0, 1.5f, 4), new(6, 3, .2f), Plain("#c0c0c0")); World.Box(new(.8f, .5f, 2), new(1, 1, 1), Plain("#c0c0c0"));
+        App.Simulate(2, true); var score = Truth.Compare(Path.Combine(Path.GetTempPath(), $"ara-truth-{Environment.ProcessId}.png"), 64); foreach (var file in Directory.GetFiles(Path.GetTempPath(), $"ara-truth-{Environment.ProcessId}*")) File.Delete(file);
+        World.Picture = new(); World.Weather = new();
+        Check.That(score is { Flip: < .13f, Dark: > .88f and < 1.12f, Middle: > .88f and < 1.12f, Bright: > .93f and < 1.07f }, $"{score}"); // a picture as small as in the tests has many edges, a larger one gets .07
+    }
     static int Count(Func<int, int, int, bool> like) { App.Simulate(.4f, true); int n = 0; foreach (var c in App.Pixels(out _, out _)) if (like((int)(c & 255), (int)(c >> 8 & 255), (int)(c >> 16 & 255))) ++n; return n; }
     [Test] static void WhoeverIsHiddenShowsInTheirColour()
     {
@@ -70,12 +80,13 @@ static class LookTests
             void Put(Vector3 at, Vector3 scale, float fade = 0, int parts = 1) { var n = World.Spawn("Stone", at); n.LocalScale = scale; n.Add<MeshView>(s => { s.Mesh = Stone(parts); s.Fade = fade; }); }
             Put(new(-3.2f, 0, 0), new(1)); Put(new(-1, 0, 0), new(-1, 1, 1)); Put(new(1.2f, 0, 0), new(1), .5f); Put(new(3.4f, 0, 0), new(1, .6f, 1), 0, 2); Put(new(6, 0, 40), new(1)); World.Spawn<Mirror>(new(0, 2.6f, 3), m => { m.Size = new(7, 2); m.Node.LookAt(new(0, 2.2f, -5)); });
             Seats.Count = seats; for (int i = 0; i < seats; ++i) { var n = World.Spawn("Eye", new(i * 1.5f, 2, -6)); n.Seat = seats > 1 ? i + 1 : 0; n.LookAt(new(0, 1.2f, 0)); n.Add<Camera>(); }
-            App.Simulate(1, true); var p = App.Pixels(out _, out _).ToArray(); Seats.Count = 1; World.Picture = new(); return p;
+            App.Simulate(1, true); var p = App.Pixels(out int w, out int h); var small = new uint[w / 4 * (h / 4)]; Seats.Count = 1; World.Picture = new();
+            for (int y = 0; y < h / 4 * 4; ++y) for (int x = 0; x < w / 4 * 4; ++x) small[y / 4 * (w / 4) + x / 4] += p[y * w + x] >> 8 & 255; return small; // squares of 4 x 4: edges with fewer triangles may differ, a missing piece may not
         }
         foreach (int seats in new[] { 1, 2 })
         {
-            var a = Picture(true, seats); var b = Picture(false, seats); int off = 0; for (int i = 0; i < a.Length; ++i) if (Math.Abs((int)(a[i] >> 8 & 255) - (int)(b[i] >> 8 & 255)) > 20) ++off;
-            Check.That(off < a.Length / 200, $"For {seats} people {100f * off / a.Length:0.00} % of the picture differs");
+            var a = Picture(true, seats); var b = Picture(false, seats); int off = 0; for (int i = 0; i < a.Length; ++i) if (Math.Abs((int)a[i] - (int)b[i]) > 16 * 20) ++off;
+            Check.That(off < 4, $"For {seats} people {off} places of {a.Length} differ");
         }
     }
     [Test] static void ShadowsGoWhereThingsGo()

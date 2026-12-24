@@ -76,7 +76,7 @@ It ends with the component and stands still while that is off. `World.Begin` doe
 
 **Clouds.** `Weather.Clouds` is how much of the sky they fill. They are solid: lit through by the sun, throwing shadows, seen in water and glass, and you can fly around and through them, `CloudBase` metres up. `CloudHeight` goes from flat rags (0) over fair-weather heaps (.5) to towers (1), `HighClouds` adds thin ice far above. From .9 on the cover closes to a grey sky. A low sun behind them (`World.Sun(heading, 6)`) is the most dramatic light there is.
 
-**What shiny things mirror.** Metal, lacquer, chrome and polished floors show what stands around them, off the screen and behind the camera too, on every quality and every card: a few rays a frame keep a picture of the surroundings, which costs about .2 ms on a laptop, .6 without ray tracing. So give metal a real `Metalness` and a low `Roughness` and it looks like metal. High adds sharp reflections of what is on the screen, Ultra traces them. A `Probe` keeps a sharper picture of a room or a hangar than that one. A `Mirror` is for a perfect picture you look into.
+**What shiny things mirror.** Metal, lacquer, chrome and polished floors show what stands around them, off the screen and behind the camera too, on every quality and every card: a few rays a frame keep a picture of the surroundings, which costs about .2 ms on a laptop, .6 without ray tracing. So give metal a real `Metalness` and a low `Roughness` and it looks like metal. Medium adds sharp reflections of what is on the screen. High follows a ray from every shiny place, so a cup stands on its own reflection, and Ultra follows twice as many. A `Probe` keeps a sharper picture of a room or a hangar than that one. A `Mirror` is for a perfect picture you look into.
 
 **The sea.** `Weather.Ocean`, `SeaLevel` and `WaveHeight`, in metres from trough to crest: .3 is a calm day, 1 a fresh wind, 3 a storm. Longer waves, ripples and whitecaps follow from that. `WaterLoss` says how fast red, green and blue are lost with depth, so it decides how clear the water is, and `WaterColor` how deep water looks. `Floats` lets a body swim, `Boat` sails, `Dry` keeps the water out of a hull.
 
@@ -88,7 +88,7 @@ It ends with the component and stands still while that is off. `World.Begin` doe
 
 **Space, or any other sky.** `Weather.Space` with `World.Planet(at, radius, Surfaces.Planet(…))` for planets and moons, and `Physics.Gravity = default`. `Weather.Dome` puts any material around the world in place of the sky. `MeshView.Sky` marks something far away as part of it, so it shows in reflections.
 
-**Things.** `World.Show(mesh, material, at)`, with a `BodyKind` to make it solid. Meshes come from `Mesh.Box`, `RoundBox`, `Rock`…, from `Mesh.Build(b => …)` with a `MeshBuilder` (`b.Part(material)`, `b.Tint` and `b.Place` count for what is added after them), from `Flora`, from outlines with `MeshBuilder.Loft` for hulls and fuselages, or from a file: `World.Model("Models/car.glb", at)`. GLB, glTF, FBX and OBJ load directly. A `Swarm` draws thousands of copies that each move, such as rubble, birds or bullets.
+**Things.** `World.Show(mesh, material, at)`, with a `BodyKind` to make it solid. Meshes come from `Mesh.Box`, `RoundBox`, `Rock`…, from `Mesh.Build(b => …)` with a `MeshBuilder` (`b.Part(material)`, `b.Tint` and `b.Place` count for what is added after them), from `Flora`, from outlines with `MeshBuilder.Loft` for hulls and fuselages, or from a file: `World.Model("Models/car.glb", at)`. GLB, glTF, FBX and OBJ load directly. A `Swarm` draws thousands of copies that each move, such as rubble, birds or bullets. A mesh you built goes from memory by itself once nothing holds or shows it, so a world may build and drop pieces for hours. `World.Clear()` empties everything before the next level.
 
 **A library of free models**, about 520 scanned things, 128 people and 17 animals, is one command away: `ara find old chair` lists what fits with its size and weight, `ara find old chair a.png` shows what it looks like, and `ara get MODEL` adds one to the game with its licence noted. The Library tab of the editor is the same with the mouse: click a picture and it stands in the scene, or drag a surface onto a thing.
 
@@ -666,6 +666,7 @@ ara shot . a.png --set Quality=Low --set Exposure=1.4               # what belon
 ara shot . a.png --do Night.Dawn                                    # call a static method of yours first, to begin at a moment
 ara shot . a.png --bare                                             # without the interface
 ara shot . a.png --quality low --size 1280x720
+ara shot . a.png --truth                                            # and the same moment as light would paint it, see Is the light right?
 ara show . Models/car/car.gltf a.png                                # a model from four sides, on squares of a metre: size, front, names of its parts
 ara film . a.mp4 --seconds 10                                       # with sound
 ara hear . a.wav --at 5 --seconds 20                                # sound without a picture: how loud, and what plays when, how far away
@@ -686,6 +687,8 @@ A moment that takes minutes to play to, such as an ending, deserves a method tha
 ```
 
 `help` lists all, with `stats`, `speed .2`, `set weather.rain 1`, `fly` for a free camera, `go Harbour` and `restart` from the engine. In a shipped game players switch the console on in the settings; `Terminal.Allowed = false` takes it away, `Terminal.Cheats = false` turns cheats off and puts back what they changed, and `Terminal.Cheated` tells whether a record counts. `--command "give 50; god"` runs them at the start of a picture or a test.
+
+**Is the light right?** `--truth` answers that without an opinion. It keeps the moment still and lets a path tracer light it, following 128 rays from every pixel from bounce to bounce, which takes about a minute. Beside `a.png` come `a-truth.png`, and `a-wrong.png`, which glows where an eye would notice a difference. The log says how large it is (FLIP: 0 is the same picture, .05 hard to tell apart, above .2 another mood) and how much of the light there should be the game has in dark, middle and bright places. A room that looks flat or a colour that seems off: see here whether the scene asks for it or the quick way of drawing it is to blame. It needs a card with ray tracing. Water, glass, smoke and flames lie over both pictures in the same way and are not judged. Forests far away are flat pictures for the rays too, so the ground under them comes out too bright there.
 
 **Sketches** show what the code thinks, from anywhere: `Sketch.Arrow(from, to)`, `Line Path Ring Ball Box Solid`, `Sketch.Text(at, "hungry")`, for some `seconds` or as long as they are drawn again. `Sketch.Watch("speed", speed)` writes a value into the corner with its curve. Shipped games leave them out; pictures show them with `--sketch`.
 

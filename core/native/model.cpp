@@ -732,7 +732,7 @@ uint32_t figure_level(Entity id,const MeshComponent& mesh,const wi::primitive::A
     auto half=box.getHalfWidth(),middle=box.getCenter();
     float size=std::max({half.x,half.y,half.z}),distance=wi::math::Distance(middle,camera.Eye);
     // From its distance alone, so it neither changes nor costs more when the camera turns.
-    float share=size/std::max(size,(distance-size)*std::tan(camera.fov*.5f)),last=float(mesh.GetLODCount()-1),level=std::log2(1/share)+bias;
+    float share=size/std::max(size,(distance-size)*std::tan(camera.fov*.5f)),last=float(mesh.GetLODCount()-1),level=wi::scene::ara_rays_finest ? 0 : std::log2(1/share)+bias; // see ara_truth
     auto it=figures.find(id);
     if (it!=figures.end()) it->second.ready=uint32_t(std::clamp(level-.15f,0.f,last)); // the finer level moves along a little before it shows
     return uint32_t(std::clamp(level,0.f,last));

@@ -867,6 +867,8 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern ulong ara_crowd(ulong mesh, float distance);
     [DllImport(Library)] public static extern void ara_crowd_places(ulong crowd, int count, AraPlace* places);
     [DllImport(Library)] public static extern void ara_mesh_remove(ulong mesh);
+    [DllImport(Library)] public static extern void ara_mesh_unused(ulong mesh);
+    [DllImport(Library)] public static extern void ara_mesh_tidy();
     [DllImport(Library)] public static extern ulong ara_object_create(ulong mesh);
     [DllImport(Library)] public static extern void ara_object_set(ulong @object, AraObject* value);
     [DllImport(Library)] public static extern void ara_object_mesh(ulong @object, ulong mesh);
@@ -914,6 +916,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern int ara_frame_value(int target, Vector2 at, Vector4* value);
     [DllImport(Library)] public static extern int ara_frame_picture(int target, int wide, int high, Vector4* @out);
     [DllImport(Library)] public static extern void ara_frame_drop();
+    [DllImport(Library)] public static extern int ara_truth(int mode);
     [DllImport(Library)] public static extern void ara_look(int what);
     [DllImport(Library)] public static extern void ara_wireframe(int on);
     [DllImport(Library)] public static extern void ara_grade(uint* cube, int side);

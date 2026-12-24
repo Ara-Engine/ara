@@ -16,6 +16,7 @@
 
 struct SDL_Window;
 namespace video {struct Pipe;}
+namespace wi::scene {extern bool ara_rays_finest;} // see ara_truth
 
 namespace ara {
 using wi::ecs::Entity;
@@ -76,6 +77,7 @@ void keep_again(int surface); // its Keep function changed
 void flush_meshes();        // publish meshes finished on other threads
 Entity turned_round(Entity mesh); // for negative sizes
 void forget_twin(Entity mesh);
+void sweep_meshes(const std::unordered_map<uint64_t,uint64_t>& inverted); // see ara_mesh_unused
 void set_mesh(uint64_t object,uint64_t mesh);
 void face(uint64_t object,const XMFLOAT4X4& world); // call when an object moved: its size may have become negative
 void queue_mesh(Entity entity,wi::scene::MeshComponent&& mesh,bool replace);
@@ -106,6 +108,7 @@ struct Room {
 };
 bool room_pending();
 void trace_room(const wi::RenderPath3D& path,gpu::CommandList cmd); // called by the renderer
+bool mirrors_fast(const wi::RenderPath3D& path); // too
 
 // ---- ui.cpp
 void init_ui();

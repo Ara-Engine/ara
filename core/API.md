@@ -427,7 +427,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `Material With(int param, Vector4 value)`
 - `Material With(int param, Color value)`
 
-**class Mesh** — Triangles on the graphics card. Use the generators, a MeshBuilder, or a Model's meshes.
+**class Mesh** — Triangles on the graphics card. Use the generators, a MeshBuilder, or a Model's meshes. One that you built goes from memory by itself once nothing holds or shows it.
 - `string Source` How to make it again, for scene files: "box 1 2 1" or "Models/tree.glb#2".
 - `Material MainMaterial` The material this mesh was made with, null when it uses the default one.
 - `IReadOnlyList<Material> Materials` What it wears, a material for each part.
@@ -444,7 +444,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `static Mesh Quad(float width = 1, float height = 1)` Upright rectangle facing -Z, towards a viewer that looks along +Z.
 - `static Mesh Panel(float width = 1, float height = 1, bool mirrored = false)` A rectangle that looks along +Z and shows a picture once, upright for whoever stands in front.
 - `static Mesh Named(string source)` Get a mesh from its Source text.
-- `void Free()` Remove it from memory once nothing uses it.
+- `void Free()` Remove it from memory now, when you know that nothing shows it. Without this it goes a little later by itself.
 - `void SetMaterial(Material m, int part = 0)`
 - `static Mesh Build(Action<MeshBuilder> build)`
 - `static Mesh Box(float x, float y, float z)`
@@ -587,7 +587,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **enum Occlusion** `Off Good RayTraced`
 
-**enum Reflections** `Probes Screen RayTraced`
+**enum Reflections** `Probes Screen RayTraced RayTracedFast` What smooth surfaces mirror. Screen looks into the last picture, and into a blurred one of the surroundings for the rest. RayTraced follows real rays, which also find what is hidden or beyond the edges, and RayTracedFast takes the light there from the last picture where that has it.
 
 **enum Bounce** `Sky Screen RayTraced Surfels Volume VolumeFast RayTracedFast` Light that surfaces throw back. RayTraced follows it from what the picture shows, so corners, folds and the shade under a chair are right, and stands in for Occlusion; RayTracedFast does the same with a quarter of the rays. Volume follows it into probes around the camera, a metre and more apart; VolumeFast does half the work and takes a little longer to notice a change.
 

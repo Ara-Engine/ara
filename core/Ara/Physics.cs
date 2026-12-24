@@ -28,7 +28,7 @@ public sealed class Shape
     /// <summary>Do the slow part now, on any thread, so that a body gets this shape at once.</summary>
     internal unsafe Shape Baked()
     {
-        using var list = new Physics.ShapeList([this], Vector3.One); ulong id = Native.ara_shape_bake(list.Data);
+        using var list = new Physics.ShapeList([this], Vector3.One); ulong id = Native.ara_shape_bake(list.Data); GC.KeepAlive(this);
         return id == 0 ? this : new() { kind = 7, baked = new(id), offset = offset, rotation = rotation, surface = surface };
     }
     internal sealed class Bake(ulong id) { internal readonly ulong Id = id; ~Bake() => Native.ara_shape_free(Id); }

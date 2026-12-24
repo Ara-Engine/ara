@@ -8,6 +8,10 @@
 #include <chrono>
 #include <map>
 #include <mutex>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+#include <unordered_set>
 using namespace wi::graphics;
 using namespace wi::scene;
 
@@ -750,8 +754,8 @@ static MeshComponent sharing(MeshComponent& source) {
     return copy;
 }
 
+static std::map<std::vector<uint64_t>,uint64_t> made; // a mesh and what it wears instead of what -> the copy
 ARA uint64_t ara_mesh_variant(uint64_t id,const uint64_t* swaps,int count) {
-    static std::map<std::vector<uint64_t>,uint64_t> made;
     flush_meshes();
     auto* source=scene->meshes.GetComponent(id);
     if (!source) return id;
@@ -878,6 +882,41 @@ ARA void ara_mesh_parts(uint64_t id,int* count,AraMeshPart* out) {
     int per=mesh->subsets_per_lod?int(mesh->subsets_per_lod):int(mesh->subsets.size());
     *count=per;
     if (out) for (int i=0;i<per;++i) out[i]={int(mesh->subsets[i].indexOffset),int(mesh->subsets[i].indexCount),mesh->subsets[i].materialID};
+}
+
+// Meshes that the game has lost sight of. They go as soon as nothing in the scene shows them, together with their copies in other materials.
+static std::mutex unused_lock;
+static std::unordered_set<Entity> unused;
+ARA void ara_mesh_unused(uint64_t id) {std::scoped_lock hold(unused_lock);unused.insert(id);}
+void ara::sweep_meshes(const std::unordered_map<uint64_t,uint64_t>& inverted) {
+    std::unordered_map<Entity,Entity> going; // and whom it was copied from
+    {
+        std::scoped_lock hold(unused_lock);
+        if (unused.empty()) return;
+        for (auto id:unused) going[id]=id;
+    }
+    for (auto& [key,copy]:made) if (auto it=going.find(key[0]);it!=going.end()) {auto of=it->second;going[copy]=of;} // copies of copies too: a copy comes after its source in here
+    std::unordered_set<Entity> shown;
+    auto see=[&](Entity mesh) {if (auto it=going.find(mesh);it!=going.end()) shown.insert(it->second);};
+    for (size_t i=0;i<scene->objects.GetCount();++i) see(scene->objects[i].meshID);
+    for (size_t i=0;i<scene->emitters.GetCount();++i) see(scene->emitters[i].meshID);
+    for (size_t i=0;i<scene->hairs.GetCount();++i) see(scene->hairs[i].meshID);
+    for (auto& [object,mesh]:inverted) see(mesh);
+    for (auto it=going.begin();it!=going.end();) it=shown.count(it->second)?going.erase(it):std::next(it);
+    if (going.empty()) return;
+    for (auto it=made.begin();it!=made.end();) it=going.count(it->second)?made.erase(it):std::next(it);
+    size_t freed=0;
+    for (auto& [id,of]:going) {
+        if (auto* m=scene->meshes.GetComponent(id)) freed+=m->vertex_positions.size()*48+m->indices.size()*4;
+        forget_twin(id);forget_shape(id);scene->Entity_Remove(id,false,false);
+    }
+    {
+        std::scoped_lock hold(unused_lock);
+        for (auto& [id,of]:going) unused.erase(id);
+    }
+#ifdef __GLIBC__
+    if (freed>200u<<20) malloc_trim(0); // a whole level went. Without this the C library keeps its memory for itself
+#endif
 }
 
 // How far a mesh reaches from the upright line through its middle, and up and down, as shares of its radius in 8 bits each: its flat picture needs no more room

@@ -3,18 +3,21 @@
 // Every surface function has a shader of its own here, which is asked for when a material with it comes into the scene. Until it is ready the plain look stands in.
 // A few kinds of material still go the old way on top of this: mirrors, brushed metal, cloth, water, drawings and what blends into the ground.
 #include "once.hpp"
+#include "api.h"
 #include "shaders/ShaderInterop_Renderer.h"
 #include <algorithm>
 using namespace wi::graphics;
 using wi::scene::MaterialComponent;
 
+namespace wi::scene {extern bool ara_rays_finest;}
 namespace wi::renderer {bool LoadSurfaceMatter(int id,bool coat,Shader& shader);GPUBuffer& SeenClustersBuffer();int SurfaceFunctionCount();}
 
 namespace ara {
 constexpr uint32_t keys=1024,most_lists=256,at_light=most_lists*12,counts_size=at_light+24+most_lists*8;   // as in araOnce.hlsli
 struct Push {uint32_t tiles,list,lists,material;float front;};
 
-static Shader sort_pixels,starts,spread,plain_matter[2],shade[2];
+static Shader sort_pixels,starts,spread,plain_matter[2],shade[2],paint[2],clean;
+static int painting=0;static uint32_t paths=0;   // see ara_truth
 struct Matter {std::shared_ptr<Shader> shader;std::atomic<int> state{0};};  // 0 wanted, 1 on its way, 2 ready, 3 does not compile
 static std::unique_ptr<Matter> matters[keys];
 static wi::jobsystem::context built_in,own;
@@ -28,6 +31,13 @@ void init_once() {
     load(plain_matter[0],"araMatterCS.cso");load(plain_matter[1],"araMatterCS.cso",{"CLEARCOAT"});
     load(shade[0],"araShadeCS.cso");load(shade[1],"araShadeCS.cso",{"CLEARCOAT"});
     own.priority=wi::jobsystem::Priority::Low;
+}
+static bool filtered=false;
+bool painting_truth() {return painting>1;}
+bool painting_paths() {return painting==2 || (painting==3 && !filtered);}
+static void paint_truth() {
+    for (int i=0;i<2;++i) if (!paint[i].IsValid()) wi::renderer::LoadShader(ShaderStage::CS,paint[i],"araTruthCS.cso",ShaderModel::SM_6_5,i?wi::vector<std::string>{"CLEARCOAT"}:wi::vector<std::string>{});
+    if (!clean.IsValid()) wi::renderer::LoadShader(ShaderStage::CS,clean,"araTruthCS.cso",ShaderModel::SM_6_5,{"ARA_CLEAN"});
 }
 bool once_pending() {return wi::jobsystem::IsBusy(built_in) || wi::jobsystem::IsBusy(own);}
 void end_once() {wi::jobsystem::Wait(built_in);wi::jobsystem::Wait(own);for (auto& m:matters) m.reset();}
@@ -253,14 +263,56 @@ void Once::light(const Frame& f,CommandList cmd) {
     gpu->BindResource(&shine,3,cmd);
     if (coats) gpu->BindResource(&under,4,cmd);
     gpu->BindUAV(f.light,0,cmd);
+    const bool truth=painting_truth() && paint[0].IsValid() && paint[1].IsValid() && clean.IsValid(), done=truth && painting==3 && paths>0;
+    if (truth) {
+        if (total.desc.width!=f.light->desc.width || total.desc.height!=f.light->desc.height) {
+            TextureDesc desc;
+            desc.width=f.light->desc.width;desc.height=f.light->desc.height;desc.format=Format::R32G32B32A32_FLOAT;
+            desc.bind_flags=BindFlag::SHADER_RESOURCE|BindFlag::UNORDERED_ACCESS;desc.layout=ResourceState::SHADER_RESOURCE_COMPUTE;
+            for (Texture* t:{&total,&smooth[0],&smooth[1]}) {gpu->CreateTexture(&desc,nullptr,t);gpu->SetName(t,"ara_once.total");}
+            paths=0;
+        }
+        const auto written=[&](const Texture& t,bool on) {const auto a=t.desc.layout,b=ResourceState::UNORDERED_ACCESS;gpu->Barrier(GPUBarrier::Image(&t,on?a:b,on?b:a),cmd);};
+        if (done && !filtered) {
+            filtered=true;
+            gpu->BindComputeShader(&clean,cmd);
+            for (uint32_t i=0;i<6;++i) { // the last one keeps the places in the other texture
+                const Push push{0,i,0,paths,0};
+                gpu->PushConstants(&push,sizeof push,cmd);
+                gpu->BindResource(i?&smooth[(i-1)%2]:&total,5,cmd);
+                written(smooth[i%2],true);
+                gpu->BindUAV(&smooth[i%2],2,cmd);
+                gpu->Dispatch(tiles.x,tiles.y,1,cmd);
+                written(smooth[i%2],false);
+            }
+        }
+        gpu->BindResource(&smooth[0],5,cmd);
+        written(total,true);
+        gpu->BindUAV(&total,1,cmd);
+        gpu->BindResource(&smooth[1],6,cmd);
+    }
     for (uint32_t i=0;i<(coats?2u:1u);++i) {
-        gpu->BindComputeShader(&shade[i],cmd);
-        const Push push{tiles.x*tiles.y,i,0,0,0};
+        gpu->BindComputeShader(truth?&paint[i]:&shade[i],cmd);
+        const Push push{tiles.x*tiles.y,i,truth?uint32_t(wi::renderer::raytracing_inclusion_mask_diffuse):0,truth?paths:0,done?1.f:0.f};
         gpu->PushConstants(&push,sizeof push,cmd);
         gpu->DispatchIndirect(&counts,at_light+i*sizeof(IndirectDispatchArgs),cmd);
     }
+    if (truth) gpu->Barrier(GPUBarrier::Image(&total,ResourceState::UNORDERED_ACCESS,total.desc.layout),cmd);
+    if (truth && !done) ++paths;
     gpu->Barrier(GPUBarrier::Image(f.light,ResourceState::UNORDERED_ACCESS,f.light->desc.layout),cmd);
     wi::profiler::EndRange(range);
     gpu->EventEnd(cmd);
 }
+}
+
+// What the light on everything would be, see araTruthCS.hlsl. 1 before a world is loaded: whatever is drawn is as fine as it was made, and the same for rays, or a lighter version
+// would throw its shadow on the full one. 2: from now on every picture adds one path per pixel. 3: show what they found without its noise, the first time as it is and then with
+// smooth edges after some pictures. 0: the usual picture again.
+ARA int ara_truth(int mode) {
+    if (!GetDevice()->CheckCapability(GraphicsDeviceCapability::RAYTRACING)) return -1;
+    if (mode==1) {wi::scene::ara_rays_finest=true;wi::renderer::SetMeshShaderAllowed(false);}
+    if (mode==2 && ara::painting!=2) {ara::paint_truth();ara::paths=0;}
+    if (mode==3 && ara::painting!=3) ara::filtered=false;
+    ara::painting=mode;
+    return int(ara::paths);
 }

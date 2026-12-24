@@ -134,6 +134,24 @@ static class CharacterTests
 
 static class WorldTests
 {
+    /// <summary>A world that builds things while it is played would fill the memory otherwise.</summary>
+    [Test] static unsafe void MeshesGoOnceNobodyShowsThem()
+    {
+        static ulong Built() => Mesh.Build(b => b.Ball(default, 1)).Id;
+        static ulong Shown(out Node by) { var m = Mesh.Build(b => b.Part(new Material("#ff0000")).Ball(default, 1)); by = World.Show(m); return m.Id; }
+        static ulong Dressed(out Node by) { var red = new Material("#ff0000"); var m = Mesh.Build(b => b.Part(red).Ball(default, 1)); by = World.Show(m.With((red, new Material("#0000ff")))); return m.Id; }
+        static bool There(ulong mesh) { int n = 0; Native.ara_mesh_parts(mesh, &n, null); return n > 0; }
+        void Wait() { GC.Collect(); GC.WaitForPendingFinalizers(); App.Simulate(1.1f); }
+        ulong gone = Built(), kept = Shown(out var a), source = Dressed(out var b); Check.That(There(gone), "it is there at first"); Wait();
+        Check.That(!There(gone), "A mesh that nothing holds or shows stays in memory"); Check.That(There(kept) && There(source), "One that is shown is gone, or the one it is a copy of"); a.Destroy(); b.Destroy(); a = b = null!; Wait();
+        Check.That(!There(kept) && !There(source), "It stays after the last thing that showed it is gone");
+    }
+    /// <summary>Without drawing a game has to go the same way, so what grows in the background has to arrive there too.</summary>
+    [Test] static void TreesAreSolidWithoutDrawing()
+    {
+        World.Terrain(400, 256, (x, z) => 0); World.Camera(new(0, 2, 0), new(0, 2, 5)); World.Forest(6, 0, Flora.Oak(1)); App.Simulate(1);
+        Check.That(Enumerable.Range(0, 72).Any(i => Physics.Ray(new(0, 1.5f, 0), Maths.Around(i * 5), out _, 60)), "Nothing stands in the way in the middle of a forest");
+    }
     [Test] public static void NewestCameraOfEqualsShows()
     {
         World.Clear(); World.Camera(new(1, 2, -9), default); App.Simulate(.1f); var second = World.Camera(new(5, 2, -9), default); App.Simulate(.1f);

@@ -796,7 +796,7 @@ static bool look_ahead(float dt) {
     view->room.again|=lens.cut || view->cut;
     view->room.tell();
     rain_pass(dt,lens.cut || view->cut);
-    view->setEyeAdaptionRate(view->settle>0 ? 1000.f : view->exposure_rate);
+    view->setEyeAdaptionRate(ara::painting_truth() ? 0.f : view->settle>0 ? 1000.f : view->exposure_rate);
     auto& flash=scene->weather.rain_color;
     bool now=view->settle>0 || lens.cut || view->cut || flash.x+flash.y+flash.z>0;
     if (view->settle>0) --view->settle;
@@ -818,6 +818,7 @@ void ara::trace_room(const wi::RenderPath3D& path,CommandList cmd) {
     auto& own=static_cast<const View&>(path); // there are no others
     if (wi::renderer::GetDDGIEnabled()) own.room.trace(*own.scene,own.camera->Eye,cmd);
 }
+bool ara::mirrors_fast(const wi::RenderPath3D& path) {return static_cast<const View&>(path).picture.reflections==3;}
 
 // Lit once per pixel, unless the picture shows its lines
 static void choose_way() {
@@ -1192,13 +1193,14 @@ static Entity make_entity() {
     return e;
 }
 
+static std::unordered_map<uint64_t,uint64_t> inverted; // things of negative size, and the mesh they would show otherwise
+ARA void ara_mesh_tidy() {sweep_meshes(inverted);}
 ARA uint64_t ara_object_create(uint64_t mesh) {
     auto e=make_entity();
     scene->objects.Create(e).meshID=mesh;
     return e;
 }
 // What has a negative size shows its mesh turned round, see turned_round. This remembers the mesh it was given.
-static std::unordered_map<uint64_t,uint64_t> inverted;
 void ara::set_mesh(uint64_t id,uint64_t mesh) {
     auto* o=scene->objects.GetComponent(id);
     if (!o) return;
@@ -1623,7 +1625,7 @@ static void set_picture(AraPicture v) {
     bool rt=ray_tracing();
     view->setRaytracedDiffuseRange(std::clamp(1.1f/std::max(frame_dt,.001f),20.f,96.f)); // pictures that go into the mean of the gathered light
     if (!rt) {
-        if (v.reflections==2) v.reflections=1;
+        if (v.reflections>=2) v.reflections=1;
         if (v.bounce==2 || v.bounce>=4) v.bounce=v.bounce==5?7:5; // one step less: the rays are looked up by compute shaders then, see software_rays in renderer.py. 7 is known only here
         if (v.shadows==2) v.shadows=1;
         if (v.ao==2) v.ao=1;
@@ -1665,7 +1667,7 @@ static void set_picture(AraPicture v) {
     view->setAOPower(v.ao_strength);
     view->setAORange(v.ao_range);
     if (changed(&AraPicture::reflections)) {
-        view->setRaytracedReflectionsEnabled(v.reflections==2);
+        view->setRaytracedReflectionsEnabled(v.reflections>=2);
         view->setSSREnabled(v.reflections==1);
         view->setReflectionRoughnessCutoff(.6f); // beyond it, the blurred picture of the surroundings is as good, see traced_first in stage.py
     }

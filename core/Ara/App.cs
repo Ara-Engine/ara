@@ -87,7 +87,7 @@ public static unsafe class App
         public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync, Rays; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
-        public string? Eye, Look; public bool Sheet;
+        public string? Eye, Look; public bool Sheet; public int Truth;
         public readonly List<string> Overrides = [], Do = [];
     }
 
@@ -149,6 +149,7 @@ public static unsafe class App
     internal static bool Paused; internal static bool OneTick;
     /// <summary>Seconds since the start, also while no game time passes.</summary>
     internal static double Clock { get; private set; }
+    internal static bool KeepsLight => options.Buffer == "hdr";
     /// <summary>What captures and scripted input go by: game time, which runs on while the game is paused.</summary>
     internal static double Script => Editing ? Clock : Time.Now + held; static double held;
     static bool Moving => World.Playing && !Paused;
@@ -156,7 +157,7 @@ public static unsafe class App
     internal static readonly string[] Alone = ["picture", "colours", "normals", "roughness", "metal", "light"];
 
     /// <summary>What the command line takes besides words for the game. Those have no dashes in front, or come after a lone "--".</summary>
-    const string Known = "--shot --film --hear --frame --pass --pixel --check --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --sketch --flaws --bare --saves --mod --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
+    const string Known = "--shot --film --hear --frame --pass --pixel --check --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --truth --sketch --flaws --bare --saves --mod --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
     static bool Parse(string[] args)
     {
         if (Array.IndexOf(args, "--") is >= 0 and var end) { Arguments.AddRange(args[(end + 1)..]); args = args[..end]; }
@@ -206,7 +207,7 @@ public static unsafe class App
                     case "--validate": o.Validate = true; break;
                     case "--no-audio": o.NoAudio = true; break;
                     case "--no-vsync": o.NoVsync = true; break;
-                    case "--stats": o.Stats = true; break;
+                    case "--stats": o.Stats = true; break; case "--truth": int.TryParse(i + 1 < args.Length ? args[i + 1] : "", out int paths); if (paths > 0) ++i; o.Truth = paths > 0 ? paths : 128; break;
                     case "--sketch": o.Sketch = true; break;
                     case "--command": o.Command = Value(); break;
                     case "--mod": o.Mod = Value(); break;
@@ -294,6 +295,7 @@ public static unsafe class App
         int result = Native.ara_init(&init);
         Marshal.FreeCoTaskMem(title); Marshal.FreeCoTaskMem(path); Marshal.FreeCoTaskMem(log); Marshal.FreeCoTaskMem(pipelines);
         DrainLog();
+        if (result == 0 && options.Truth > 0) Native.ara_truth(1);
         if (result == 0) { Shaders.Register(); Keep(); if (!options.Test) { Model.Ahead(); if (!options.Edit) Late.Ahead(); } }
         if (result != 0)
         {
@@ -609,6 +611,7 @@ public static unsafe class App
                 if (only < 0) { if (Native.ara_capture_buffer(buffer, other) == 0) { Log.Error($"No picture of {buffer}: this frame has none, or there is no such buffer. Known: {string.Join(", ", Alone.Where(n => n != ""))}, hdr, depth, ao, velocity, gi, shadow, reflections"); return 1; } }
                 else { Native.ara_look(only); for (int k = 0; k < 12; ++k) World.Hold(dt); Save(other); Native.ara_look(0); for (int k = 0; k < 12; ++k) World.Hold(dt); }
             }
+            if (options.Truth > 0 && Truth.Compare(path, options.Truth) is null) return 1;
             Log.Info($"Saved {path} at {Time.Now:0.00} s{(Script - Time.Now > .1 ? $" of the game, {Script:0.00} s after it began: it was paused or slowed down" : "")}");
             if (options.Stats) { var s = Stats; Log.Info($"{Adapter}: cpu {s.Cpu:0.00} ms, gpu {s.Gpu:0.00} ms, {s.Objects} objects, {s.Lights} lights, {s.Memory >> 20} MB"); }
             ++saved;

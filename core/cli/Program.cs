@@ -52,6 +52,8 @@ static class Program
           --language ar                     the game in another language
           --stats                           times per pass      --sketch  what the code draws with Sketch      --flaws   pixels that are not a number, and black holes
           --buffer colours|normals|roughness|metal|light   the same picture once more with only that, also ao, gi, shadow, reflections, velocity, depth, hdr
+          --truth [PATHS]                   the same moment beside it as a path tracer lights it, which takes a minute: what light does in truth, how far the game's picture
+                                            is from that, and where. For whoever judges light, materials or a change to the renderer
           --saves                           pictures and tests start without saved progress and settings; this uses the player's own
           --fullscreen  --no-vsync  --no-audio  --validate
         An option nobody knows is an error. Words for the game itself have no dashes, or come after a lone --.

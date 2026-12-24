@@ -11,16 +11,16 @@ public sealed class Fracture
     /// <summary>A flat convex polygon, counter-clockwise from outside.</summary>
     readonly record struct Face(Point[] Points, bool Inner);
 
-    static readonly Dictionary<(ulong, ulong, ulong, int, int), Task<Fracture>> cache = [];
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mesh, Dictionary<(ulong, ulong, int, int), Task<Fracture>>> cache = []; // they go with the mesh
     /// <summary>Cut a closed mesh into about this many pieces. Runs in the background; the same request always gives the same pieces.</summary>
     public static Task<Fracture> Of(Mesh mesh, int pieces = 14, Material? outside = null, Material? inside = null, int seed = 1)
     {
-        var key = (mesh.Id, outside?.Id ?? 0, inside?.Id ?? 0, pieces, seed);
-        if (cache.TryGetValue(key, out var t)) return t;
+        var key = (outside?.Id ?? 0, inside?.Id ?? 0, pieces, seed); var known = cache.GetOrCreateValue(mesh);
+        if (known.TryGetValue(key, out var t)) return t;
         var (p, n, u, x) = mesh.Read();
         var own = outside ?? mesh.MainMaterial; var core = inside ?? own;
         _ = own?.Ready; _ = core?.Ready;
-        return cache[key] = Task.Run(() => Cut(p, n, u, x, mesh.Bounds, pieces, own, core, seed));
+        var box = mesh.Bounds; return known[key] = Task.Run(() => Cut(p, n, u, x, box, pieces, own, core, seed));
     }
 
     static Fracture Cut(Vector3[] p, Vector3[] n, Vector2[] u, uint[] x, Bounds box, int count, Material? outside, Material? inside, int seed)

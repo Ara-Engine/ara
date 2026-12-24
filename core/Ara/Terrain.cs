@@ -33,7 +33,7 @@ public sealed partial class Terrain : Component
     // Another size or grid keeps the hills and the paint
     void Remake(float[] h, uint[]? p)
     {
-        heights = h; paint = p == null ? null : Stretched(p, (int)MathF.Sqrt(p.Length), PaintSide); painted = null; paintDirty = paint != null;
+        heights = h; paint = p == null ? null : Stretched(p, (int)MathF.Sqrt(p.Length), PaintSide); painted?.Free(); painted = null; paintDirty = paint != null;
         foreach (var t in tiles.Values) t.view.Node.Destroy(); tiles.Clear(); Undig();
         foreach (var c in cuts) Do(c);
         if (started) All();
@@ -69,7 +69,7 @@ public sealed partial class Terrain : Component
         foreach (var c in cuts) { var at = c.Owner.Node.Matrix; if (at == c.Last && at != c.Place) { c.Place = at; c.Owner.Touched(); } c.Last = at; }
         Rebuild(); if (earth != null) { if (!World.Playing) earth.Step(); Skylight.Frame(); }
     }
-    public override void Stop() { earth?.Clear(); if (Main == this) Main = World.All<Terrain>().FirstOrDefault(t => t != this); foreach (var t in tiles.Values) t.view.Node.Destroy(); tiles.Clear(); }
+    public override void Stop() { earth?.Clear(); if (Main == this) Main = World.All<Terrain>().FirstOrDefault(t => t != this); foreach (var t in tiles.Values) t.view.Node.Destroy(); tiles.Clear(); painted?.Free(); painted = null; paintDirty = paint != null; }
 
     // ---- ask
     /// <summary>World height of the ground at a point on the map.</summary>

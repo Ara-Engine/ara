@@ -255,7 +255,8 @@ def light_ray_scene(text):
     """Rays need less detail than the picture. Every mesh gets one structure, from its second lighter version, or the third for large ones, which all its painted and dented
     copies share. The renderer keeps one per level of detail and copy, which took gigabytes, and refits whatever may bend in every frame."""
     where = "wiScene.cpp"
-    text = replace(text, "assert(uint32_t(mesh.BLASes.size()) == lod_count);\n				for (uint32_t lod = 0; lod < lod_count; ++lod)", "for (uint32_t lod = std::min(lod_count > 6 ? 3u : 2u, lod_count - 1), once = 0; once < 1; ++once)", where)
+    text = replace(text, "namespace wi::scene\n{\n", "namespace wi::scene\n{\n	extern bool ara_rays_finest;\n", where)
+    text = replace(text, "assert(uint32_t(mesh.BLASes.size()) == lod_count);\n				for (uint32_t lod = 0; lod < lod_count; ++lod)", "for (uint32_t lod = ara_rays_finest ? 0 : std::min(lod_count > 6 ? 3u : 2u, lod_count - 1), once = 0; once < 1; ++once)", where)
     text = replace(text, "auto& geometry = mesh.BLASes[lod].desc", "auto& geometry = mesh.BLASes[0].desc", where)
     # Hair with two sides must not give two sides to the whole figure: rays that start below its lighter version would end inside it and darken the coat.
     text = replace(text, "if (material.IsDoubleSided())\n\t\t\t\t\t\t{\n\t\t\t\t\t\t\tmesh._flags |= MeshComponent::TLAS_FORCE_DOUBLE_SIDED;", "if (material.IsDoubleSided() && !mesh.IsSkinned())\n\t\t\t\t\t\t{\n\t\t\t\t\t\t\tmesh._flags |= MeshComponent::TLAS_FORCE_DOUBLE_SIDED;", where)
@@ -290,7 +291,7 @@ def steady_rays(text):
     """Figures bend, so what rays see of each has to follow its pose. A crowd would pay for that in every frame and nobody could tell in bounced light:
     32 meshes a frame take turns, which is all of them in most games. New ones take turns too, see trees_in_turn."""
     where = "wiRenderer.cpp"
-    text = replace(text, "namespace wi::renderer\n{\n", "namespace wi::scene { extern bool loading; extern uint32_t new_turns; extern wi::graphics::Texture probe_light; int TreesWaiting(); bool TreeWaits(const wi::graphics::RaytracingAccelerationStructure& tree); }\nnamespace wi::renderer\n{\n", where)
+    text = replace(text, "namespace wi::renderer\n{\n", "namespace wi::scene { extern bool loading, ara_rays_finest; extern uint32_t new_turns; extern wi::graphics::Texture probe_light; int TreesWaiting(); bool TreeWaits(const wi::graphics::RaytracingAccelerationStructure& tree); }\nnamespace wi::renderer\n{\n", where)
     text = replace(text, "	if (!scene.ddgi.ray_buffer.IsValid())\n		return;\n", "	if (!scene.ddgi.ray_buffer.IsValid() || wi::scene::loading)\n		return;\n", where)
     text = replace(text, """			for (size_t i = 0; i < scene.meshes.GetCount(); ++i)
 			{
@@ -480,7 +481,8 @@ void Postprocess_RTDiffuse(const RTDiffuseResources& res, const Scene& scene, co
 
 def light_ray_mesh(text):
     where = "wiScene_Components.cpp"
-    text = replace(text, "		const uint32_t lod_count = GetLODCount();\n		BLASes.resize(lod_count);\n		for (uint32_t lod = 0; lod < lod_count; ++lod)\n", "		BLASes.resize(1);\n		for (uint32_t lod = std::min(GetLODCount() > 6 ? 3u : 2u, GetLODCount() - 1), once = 0; once < 1; ++once)\n", where)
+    text = replace(text, "namespace wi::scene\n{\n", "namespace wi::scene\n{\n	bool ara_rays_finest = false; // see ara_truth\n", where)
+    text = replace(text, "		const uint32_t lod_count = GetLODCount();\n		BLASes.resize(lod_count);\n		for (uint32_t lod = 0; lod < lod_count; ++lod)\n", "		BLASes.resize(1);\n		for (uint32_t lod = ara_rays_finest ? 0 : std::min(GetLODCount() > 6 ? 3u : 2u, GetLODCount() - 1), once = 0; once < 1; ++once)\n", where)
     text = replace(text, "			if (streamoutBuffer.IsValid())\n			{\n				desc.flags |= RaytracingAcceleration", "			if (so_pre.IsValid())\n			{\n				desc.flags |= RaytracingAcceleration", where)
     text = replace(text, "				if (so_pos.IsValid())\n				{\n					geometry.triangles.vertex_format", "				if (so_pre.IsValid())\n				{\n					geometry.triangles.vertex_format", where)
     text = replace(text, "CreateRaytracingAccelerationStructure(&desc, &BLASes[lod]);", "CreateRaytracingAccelerationStructure(&desc, &BLASes[0]);", where)
@@ -633,7 +635,7 @@ def mirrors(text):
             own = own.replace("			GPUBarrier::Image(&res.texture_resolve_reprojectionDepth, "+state, "")
         own = own.replace("		device->ClearUAV(&res.texture_resolve_reprojectionDepth, 0, cmd);\n", "")
         i, j = own.index("	// Resolve pass:\n"), own.index("	res.frame++;")
-        own = own[:i]+f"	MirrorPictures(res, output, cmd, roughnessCutoff);\n\n"+own[j:]
+        own = own[:i]+"	MirrorPictures(res, output, cmd, std::abs(roughnessCutoff));\n\n"+own[j:]
         text = text[:a]+own+text[b:]
     return replace(text, "void CreateRTReflectionResources(", """// The two steps of araMirror.hlsli. What they write is a UAV already, see the start of Postprocess_SSR
 template<typename Resources>
@@ -704,8 +706,16 @@ def solid_bounce(text):
 def surroundings(text):
     """See room.cpp. Its rays need the shadow maps and what the reflections need, so they go with them."""
     where = "wiRenderPath3D.cpp"
-    text = replace(text, "namespace wi\n{\n", "namespace ara { void trace_room(const wi::RenderPath3D& view, wi::graphics::CommandList cmd); }\nnamespace wi\n{\n", where)
+    text = replace(text, "namespace wi\n{\n", "namespace ara { void trace_room(const wi::RenderPath3D& view, wi::graphics::CommandList cmd); bool mirrors_fast(const wi::RenderPath3D& view); }\nnamespace wi\n{\n", where)
+    text = replace(text, "					getReflectionRoughnessCutoff()\n				);\n", "					ara::mirrors_fast(*this) ? -getReflectionRoughnessCutoff() : getReflectionRoughnessCutoff() // less than 0: Reflections.RayTracedFast, see mirror_rays in stage.py\n				);\n", where)
     return replace(text, "			if (getRaytracedReflectionEnabled())\n			{\n				wi::renderer::Postprocess_RTReflection(\n", "			ara::trace_room(*this, cmd);\n			if (getRaytracedReflectionEnabled())\n			{\n				wi::renderer::Postprocess_RTReflection(\n", where)
+
+
+def steady_paths(text):
+    """The paths of --truth all start from the same picture: no part of a pixel aside for smooth edges, see painting_paths in once.cpp."""
+    where = "wiRenderPath3D.cpp"
+    text = replace(text, "namespace wi\n{\n", "namespace ara { bool painting_paths(); }\nnamespace wi\n{\n", where)
+    return replace(text, "		else if (wi::renderer::GetTemporalAAEnabled() && wi::renderer::GetWireframeMode()", "		else if (!ara::painting_paths() && wi::renderer::GetTemporalAAEnabled() && wi::renderer::GetWireframeMode()", where)
 
 
 def kept_light(text):
@@ -873,15 +883,15 @@ def software_rays(text):
 				const ObjectComponent& object = scene.objects[i];
 				if (object.meshID == INVALID_ENTITY || object.mesh_index >= scene.meshes.GetCount() || !object.IsRenderable() || !object.IsCastingShadow() /* grass */)
 					continue;
-				const float far = wi::math::Distance(object.center, middle) - object.radius;
-				if (far > reach || object.radius < 0.01f * far)
+				const float away = wi::math::Distance(object.center, middle) - object.radius;
+				if (away > reach || object.radius < 0.01f * away)
 					continue;
 				const MeshComponent& mesh = scene.meshes[object.mesh_index];
 				if (mesh.IsSkinned())
 					continue;
 				const uint32_t levels = mesh.GetLODCount();
 				uint32_t first = 0, last = 0;
-				mesh.GetLODSubsetRange(far > reach * 0.3f ? levels - 1 : std::min(levels > 6 ? 3u : 2u, levels - 1), first, last);
+				mesh.GetLODSubsetRange(away > reach * 0.3f ? levels - 1 : std::min(levels > 6 ? 3u : 2u, levels - 1), first, last);
 				const size_t before = parts.size();
 				for (uint32_t s = first; s < last && s < 256; ++s)
 				{
@@ -1340,7 +1350,7 @@ def lamp_bodies(text):
 def shown(text):
     """The shaders can show one property of all surfaces instead of the picture, see shown in stage.py."""
     text = replace(text, "bool forceUnlit = false;\n", "bool forceUnlit = false;\nint ara_look = 0;\n", "wiRenderer.cpp")
-    return replace(text, "	if (IsForceUnlit())\n", "	frameCB.options |= uint32_t(ara_look) << 24;\n	if (IsForceUnlit())\n", "wiRenderer.cpp")
+    return replace(text, "	if (IsForceUnlit())\n", "	frameCB.options |= uint32_t(ara_look) << 24 | (wi::scene::ara_rays_finest ? 1u << 23 : 0u);\n	if (IsForceUnlit())\n", "wiRenderer.cpp")
 
 
 def far_lights(text):
@@ -1367,6 +1377,7 @@ def figures(text):
 def figure_levels(text):
     where = "wiScene.cpp"
     text = replace(text, "namespace wi::scene\n{\n", "namespace ara { uint32_t figure_level(wi::ecs::Entity id, const wi::scene::MeshComponent& mesh, const wi::primitive::AABB& box, const wi::scene::CameraComponent& camera, float bias); extern std::vector<const wi::scene::CameraComponent*> other_eyes; }\nnamespace wi::scene\n{\n", where)
+    text = replace(text, "const XMMATRIX& ViewProjection) const\n	{\n		if (mesh.GetLODCount() < 2)\n", "const XMMATRIX& ViewProjection) const\n	{\n		if (ara_rays_finest || mesh.GetLODCount() < 2) // the paths of --truth start on what the picture shows and must meet the same\n", where)
     return replace(text, "object.lod = ComputeObjectLODForView(object, aabb, mesh, camera.GetViewProjection());",
                    """auto level = [&](const CameraComponent& of) { return mesh.IsSkinned() ? (uint16_t)ara::figure_level(object.meshID, mesh, aabb, of, object.lod_bias) : (uint16_t)ComputeObjectLODForView(object, aabb, mesh, of.GetViewProjection()); };
 					uint16_t finest = level(camera);
@@ -2140,7 +2151,7 @@ def rest_of_the_picture(text):
 
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiGPUBVH.cpp": software_rays, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
            "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue, without_rays, watched),
-           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, gather_picture, solid_bounce, surroundings, kept_light, dense_views, each_pixel_once),
+           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, gather_picture, solid_bounce, surroundings, kept_light, steady_paths, dense_views, each_pixel_once),
            "wiRenderer.cpp": each(fine_colour, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, gather, mirrors, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, coloured_maps, thin_things, dense_models, rest_of_the_picture, own_shadow_maps),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, trees_in_turn, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
 

@@ -11,12 +11,12 @@ A game engine in C# with a thin C++ layer over Wicked Engine and Jolt. Read [REA
 
 ## Changing the engine
 
-- `core/Ara/*.cs` builds with any game. After a change in `core/native`, `core/shaders`, `core/stage.py`, `core/renderer.py`, `core/models` or `core/sounds` run `python3 core/build.py`.
+- `core/Ara/*.cs` builds with any game. After a change in `core/native`, `core/shaders`, `core/stage.py`, `core/renderer.py`, `core/models` or `core/sounds` run `python3 core/build.py`. C++ has to compile for Windows too: `python3 core/build.py --windows` tells within a minute (names such as `far` and `near` are taken there).
 - `core/native/api.h` is the only border between C# and C++. `core/bind.py` writes `Native.g.cs` from it. Never edit that file.
 - Everything on this machine that is being built with the engine reads `core/Ara` directly. Try larger changes on a copy of the folder and bring them back when they build.
 - The figures in `core/models` are made, not drawn: `core/tools/cast.py` from Rocketbox avatars, `core/tools/forge.py` (knight, raider, ogre, goblin) from the same bodies, and `core/tools/moves.py` gives them all their movements. `core/tools/figures.txt` lists what `ara get` can make. Change those, not the .glb.
 - The renderer in `out/wicked/upstream` stays as downloaded. Changes to it are text patches in `core/stage.py` (shaders) and `core/renderer.py` (C++), and each fails loudly when its place is gone. Struct layouts in its headers must not change.
-- Run `./ara test core/tests` and the tests of the games you touched. After a change to light or materials capture `wilds`, `breach`, `coast`, `void`, `splash` and `bastion` by day and at night, and compare with before. Some of them once more with `ARA_RAYS=0`, which is what a card without ray tracing draws.
+- Run `./ara test core/tests` and the tests of the games you touched. After a change to light or materials capture `wilds`, `breach`, `coast`, `void`, `splash` and `bastion` by day and at night, and compare with before. Some of them once more with `ARA_RAYS=0`, which is what a card without ray tracing draws. `ara shot --truth` compares a picture with a path tracer: a change that is meant to look better should also bring its FLIP down.
 - Adding a public type or method: write its `///` sentence, then `dotnet run --project core/tools/api` writes API.md again. Mention it in GUIDE.md if a game maker should know it.
 - Keep names plain and short. Comments say what the code cannot.
 

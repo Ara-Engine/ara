@@ -61,7 +61,7 @@ public static partial class World
     {
         foreach (var n in roots.ToArray()) n.Destroy();
         timers.Clear(); foreach (var s in sequences.ToArray()) s.Stop(); sequences.Clear(); tweens.Clear(); movers.Clear(); touched.Clear(); Flecks.Clear(); Net.Cleared(); Nav.Clear();
-        Native.ara_physics_reset();
+        Native.ara_physics_reset(); Mesh.Tidy();
     }
     public static void ResetClock() { Time.Tick = 0; Time.Now = 0; Time.Scale = 1; }
     /// <summary>As it is before a program puts anything into it.</summary>
@@ -207,7 +207,7 @@ public static partial class World
     {
         Time.Delta = dt;
         Time.Blend = alpha;
-        Main.Run();
+        Main.Run(); Assets.Arrive();
         StartPending();
         BlendMovers(alpha); Liquid.Ahead(alpha);
         RunTweens(dt);
@@ -215,7 +215,9 @@ public static partial class World
         lateFrame.Run(static c => c.LateFrame());
         StartPending();
         ApplyTouched();
+        if (++swept % 60 == 0) Native.ara_mesh_tidy();
     }
+    static int swept;
     /// <summary>Let the world live for a few ticks without anybody's hand on it, then hold it there. For the editor.</summary>
     internal static void Glance(int ticks)
     {

@@ -683,6 +683,13 @@ def volume_light(text):
     # The highlight of a lamp with a size is as large as the lamp, and only as bright as its light spread over that size.
     text = replace(text, "	half3 F;		// fresnel term computed from VdotH\n", "	half3 F;		// fresnel term computed from VdotH\n	half spread;	// how much the size of the lamp widens a highlight\n", "brdf")
     text = replace(text, "		F = F_Schlick(surface.f0, VdotH);\n", "		F = lerp(F_Schlick(surface.f0, VdotH), surface.f0, 0.8 * sqr(surface.roughness)); // seen flat along, a rough wall hides its own shine\n		spread = 0;\n", "brdf")
+    # What a surface mirrors it cannot scatter. How much that is depends on how flat the eye looks along it, not on the half way to the lamp: seen from far a rough ground was too bright by a tenth.
+    text = replace(text, "	half3 diffuse = (1 - lerp(surface_to_light.F, 0, saturate(surface.sss.a)));\n", """#ifdef EMITTEDPARTICLE_LIGHTING
+	half3 diffuse = (1 - lerp(surface_to_light.F, 0, saturate(surface.sss.a)));
+#else
+	half3 diffuse = (1 - lerp(surface.F, 0, saturate(surface.sss.a)));
+#endif
+""", "brdf")
     text = replace(text, "half3 BRDF_GetSpecular(", "inline half AraSpread(half a, half spread) { return sqr(a / saturate(a + spread)); }\nhalf3 BRDF_GetSpecular(", "brdf")
     text = replace(text, "	half Vis = V_SmithGGXCorrelated_Anisotropic(", "	D *= AraSpread(sqrt(surface.aniso.at * surface.aniso.ab), surface_to_light.spread);\n	half Vis = V_SmithGGXCorrelated_Anisotropic(", "brdf")
     # Where bumps lean away from the eye the formula has no answer, and a rough wall seen flat along got plain bright patches.
@@ -837,7 +844,7 @@ def ray_part(text):
 inline uint AraRayPart(uint instance, uint part)
 {
 	ShaderMeshInstance inst = load_instance(instance);
-	uint per = max(1, inst.geometryCount), levels = max(1, inst.baseGeometryCount / per), level = min(levels > 6 ? 3 : 2, levels - 1);
+	uint per = max(1, inst.geometryCount), levels = max(1, inst.baseGeometryCount / per), level = GetFrame().options & (1u << 23) ? 0 : min(levels > 6 ? 3 : 2, levels - 1); // see ara_truth
 	return inst.baseGeometryOffset + level * per + part - inst.geometryOffset;
 }
 inline bool AraLetsThrough(uint instance, uint part)
@@ -983,6 +990,7 @@ void main(uint3 id : SV_DispatchThreadID)
 	ray.TMax = 5000;
 	ray.Origin = postprocess.params0.xyz;
 	ray.Direction = normalize(uv_to_cubemap((DTid + 0.5) * postprocess.resolution_rcp, id.z));
+	const bool ara_fast = false;
 
 """+text[b:]
     a, b = text.index("	const float minraycone = 0.05;\n"), text.index("	float4 additive_dist = ")
@@ -1006,6 +1014,10 @@ def open_probes(text):
     # A leaf passes on what falls on its back. Without that a crown of leaves in the shade is a black hole.
     text = replace(text, "NdotL = saturate(dot(L, surface.N));", "NdotL = saturate((dot(L, surface.N) + max3(surface.sss.rgb)) * min3(surface.sss_inv.rgb));", "ddgi", 4)
     text = replace(text, "normalize(L + max3(surface.sss))", "normalize(L)", "ddgi")
+    # A lamp's pattern and shadow as in the picture itself: a headlight threw the light of a bare bulb back from the road, and the glass around a lamp hid it, although that casts no shadow
+    for lamp in ("pointlight(dist2, range, light.GetRange2Rcp())", "spotlight(dist2, range, light.GetRange2Rcp(), spot_factor, light.GetAngleScale(), light.GetAngleOffset())"):
+        text = replace(text, f"lightColor * attenuation_{lamp};", f"lightColor * attenuation_{lamp} * ara_pattern(light, surface.P, 0);", "ddgi")
+    text = replace(text, "						push.instanceInclusionMask,		// uint InstanceInclusionMask\n						newRay", "						1,		// raytracing_inclusion_mask_shadow\n						newRay", "ddgi")
     text = replace(text, "#if 1\n			// Light sampling:\n", """			const float3 ara_mirrors = max(0, EnvBRDFApprox(surface.f0, surface.roughness, surface.NdotV)), ara_own = surface.albedo * (1 - ara_mirrors);
 			float3 ara_straight = 0, ara_glint = 0;
 #if 1
@@ -1109,6 +1121,25 @@ def mirror_rays(text):
 					if (GetCamera().texture_rtdiffuse_index >= 0) ara_bounce *= 0.75; // about what the short ray of open_probes takes away
 				}
 """, where)
+    text = mirrored_mirrors(text)
+    # Reflections.RayTracedFast comes with a cutoff less than 0. The ray finds the right place, and the last picture mostly has the light there. A look into the picture alone also finds
+    # places, but takes what is behind a ball for what the ball hides: it stood on a shiny table without its own reflection.
+    # A dull surface gathers dozens of pictures anyway, so there every other ray does, like the black fields of a chessboard. Those run side by side in the left half and the rest in the
+    # right one: threads that wait for others in the same group would save nothing.
+    text = replace(text, "void main(uint2 DTid : SV_DispatchThreadID)\n{\n", """void main(uint2 ara_thread : SV_DispatchThreadID)
+{
+	const bool ara_fast = rtreflection_roughness_cutoff < 0; const uint ara_half = (uint(postprocess.resolution.x) + 1) / 2, ara_round = uint(rtreflection_frame);
+	const bool ara_rest = ara_fast && ara_thread.x >= ara_half;
+	const uint2 DTid = ara_fast ? uint2((ara_rest ? ara_thread.x - ara_half : ara_thread.x) * 2 + ((ara_thread.y + ara_round + (ara_round >> 2) + ara_rest) & 1), ara_thread.y) : ara_thread;
+""", where)
+    text = replace(text, "	if (!NeedReflection(roughness, depth, rtreflection_roughness_cutoff))\n", "	if (!NeedReflection(roughness, depth, abs(rtreflection_roughness_cutoff)) || (ara_rest && roughness > 0.2))\n", where)
+    text = replace(text, "		// closest hit:\n		PrimitiveID prim;\n", """		// closest hit:
+		const float3 ara_met = q.WorldRayOrigin() + q.WorldRayDirection() * q.CommittedRayT(); half3 ara_light = 0;
+		[branch] if (ara_fast && !AraMetal(q) && AraPictured(ara_met, ara_light)) payload.data.xyz += ara_light;
+		else {
+		PrimitiveID prim;
+""", where)
+    text = replace(text, "		if (!ara_again) payload.data.w = q.CommittedRayT();\n", "		}\n		if (!ara_again) payload.data.w = q.CommittedRayT();\n", where)
     return replace(text, "[numthreads(8, 4, 1)]\n", """#include "araGatherWay.hlsli"
 // The bounced light at a place that a ray met, if the last picture shows it
 bool AraShown(float3 P, float3 N, float slack, inout half3 light)
@@ -1126,6 +1157,63 @@ bool AraShown(float3 P, float3 N, float slack, inout half3 light)
 	return true;
 }
 [numthreads(8, 4, 1)]
+""", where)
+
+
+def mirrored_mirrors(text):
+    """Metal seen in a mirror is itself one, and has no other colour than what it faces. With the mean light of the place instead, the underside of a gold ball shone where the ball
+    stands on a table, so its reflection was a bright spot and the ball seemed to float. One more ray follows from there. All the lines below a second time would fill the registers of
+    any card, so what this one meets is looked up in the last picture, or has the mean colour of its texture in the bounced light."""
+    where = "rtreflectionCS"
+    text = replace(text, "			lighting.indirect.specular += max(0, EnvironmentReflection_Global(surface));\n", """			[branch] if (surface.roughness < 0.6 && max3(surface.F) > 0.3 && !surface.IsBackface())
+			{
+				ray.Origin = surface.P + surface.facenormal * 0.002; ray.TMin = 0.001;
+				ray.Direction = normalize(ReflectionDir_GGX(surface.V, surface.N, surface.roughness, blue_noise(DTid.xy).zw).xyz);
+				payload.data.w = q.CommittedRayT(); ara_again = true;
+				lighting.indirect.specular += surface.F * AraSecond(q, ray, asuint(postprocess.params1.x), 0.25 * sqr(surface.roughness));
+			}
+			else
+				lighting.indirect.specular += max(0, EnvironmentReflection_Global(surface));
+""", where)
+    text = replace(text, "		payload.data.w = q.CommittedRayT();\n	}\n", "		if (!ara_again) payload.data.w = q.CommittedRayT();\n	}\n", where)
+    text = replace(text, "	float4 additive_dist = float4(0, 0, 0, FLT_MAX);\n", "	float4 additive_dist = float4(0, 0, 0, FLT_MAX); bool ara_again = false;\n", where)
+    return replace(text, "PUSHCONSTANT(postprocess, PostProcess);\n", """PUSHCONSTANT(postprocess, PostProcess);
+// The light that came from a place in the last picture, if that shows it
+bool AraPictured(float3 P, inout half3 light)
+{
+	const ShaderCamera camera = GetCamera();
+	const float4 clip = mul(camera.previous_view_projection, float4(P, 1));
+	const float2 uv = clipspace_to_uv(clip.xy / clip.w);
+	if (camera.texture_refraction_index < 0 || clip.w <= 0 || any(uv <= 0.002) || any(uv >= 0.998)) return false;
+	const float4 seen = mul(camera.previous_inverse_view_projection, float4(clip.xy / clip.w, texture_depth_history[uint2(uv * camera.internal_resolution)], 1));
+	const float far = distance(P, camera.position);
+	if (distance(seen.xyz / seen.w, P) > 0.005 + 0.005 * far) return false;
+	light = bindless_textures_half4[descriptor_index(camera.texture_refraction_index)].SampleLevel(sampler_linear_clamp, uv, 0).rgb; // it has smaller versions only when glass asks for them
+	return true;
+}
+ShaderMaterial AraMaterial(wiRayQuery q) { return load_material(load_geometry(load_instance(q.CommittedInstanceID()).geometryOffset + AraRayPart(q.CommittedInstanceID(), q.CommittedGeometryIndex())).materialIndex); }
+// Metal looks different from every side, so what the picture shows of it does not count
+bool AraMetal(wiRayQuery q)
+{
+	const ShaderMaterial material = AraMaterial(q); half metal = material.GetMetalness();
+	[branch] if (metal > 0.2 && material.textures[SURFACEMAP].IsValid()) metal *= material.textures[SURFACEMAP].GetTexture().SampleLevel(sampler_linear_clamp, 0.5, 16).b;
+	return metal > 0.2;
+}
+half3 AraSecond(inout wiRayQuery q, RayDesc ray, uint mask, float wide)
+{
+	q.TraceRayInline(scene_acceleration_structure, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, mask, ray);
+	while (q.Proceed());
+	if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+		return GetScene().globalprobe < 0 ? 0 : bindless_cubemaps_half4[descriptor_index(GetScene().globalprobe)].SampleLevel(sampler_linear_clamp, ray.Direction, 8 * wide).rgb;
+	const float3 P = ray.Origin + ray.Direction * q.CommittedRayT();
+	half3 light = 0;
+	if (AraPictured(P, light)) return light;
+	const ShaderMaterial material = AraMaterial(q);
+	half3 colour = material.GetBaseColor().rgb;
+	[branch] if (material.textures[BASECOLORMAP].IsValid()) colour *= material.textures[BASECOLORMAP].GetTexture().SampleLevel(sampler_linear_clamp, 0.5, 16).rgb;
+	ara_seen = (half3)-ray.Direction; half3 ignored = 0, ignored_too = 0;
+	return colour * (GetScene().ddgi.probe_buffer >= 0 ? ddgi_sample_irradiance(P, -ray.Direction, ignored, ignored_too) : GetAmbient(-ray.Direction)) + material.GetEmissive().rgb;
+}
 """, where)
 
 
@@ -1358,7 +1446,7 @@ struct TreeQuery
 #define scene_acceleration_structure 0
 #include "stochasticSSRHF.hlsli"
 """, "araRoomTreeCS")
-    return replace(text, "AraRayPart(q.CommittedInstanceID(), q.CommittedGeometryIndex())", "q.CommittedGeometryIndex()", "araRoomTreeCS")
+    return replace(text, "AraRayPart(q.CommittedInstanceID(), q.CommittedGeometryIndex())", "q.CommittedGeometryIndex()", "araRoomTreeCS", 2)
 
 
 def kept_face(text):
