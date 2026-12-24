@@ -74,10 +74,12 @@ Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with
 
 ## What is in it
 
-- **Places.** Lands with erosion, rivers, lakes, an ocean, roads, forests and meadows up to the horizon, weather that wets and snows things in, day and night, scanned surfaces, and thirty materials that need no textures.
+- **Places.** Lands with erosion, rivers, lakes, an ocean, planets, roads, forests and meadows up to the horizon, weather that wets and snows things in, day and night, and thirty materials that need no textures. Mountains look like rock from any distance and never like a repeated photo.
+- **Surfaces.** 870 scanned ones to search, and any photo becomes one without seams, with its relief.
 - **Buildings.** Houses from a floor plan in a few lines: rooms, doors that open for players and walkers, windows, lamps, signs, and light that comes in through the glass and stays out of closed rooms.
 - **Light.** Bounced light without baking that follows a switch within half a second, shadows that soften with distance, reflections, volumetric fog and clouds, rays on cards that have them, a look for each place.
 - **Detail.** Scans with millions of triangles go in as they are. Every part of them is drawn just as fine as can be seen, so a thousand such statues in one picture are no problem.
+- **Liquids, fire and steam.** They move by themselves on the graphics card: water that fills a tank and leaks through the hole you shot in it, molten iron that runs down a channel, cools and glows on what it touches, smoke that finds its way out through a door. Moving things push them and are carried by them, and code can ask how many litres are where.
 - **Digging.** Any land can be dug and filled, by a player or by a shell, down to caves with ore. Asteroids and small planets too, and worlds of blocks.
 - **People and animals.** Figures of many trades with a shared set of movements, movement graphs, feet on the ground, hands on things, faces that speak, capes and tails that swing, ragdolls that get up again.
 - **Minds.** Enemies and companions that see, hear, remember, take turns and flank, described in a few lines, and sword fights with parries and weight.
