@@ -583,13 +583,13 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 
 **enum Tone** `Film Aces Uchimura None` How bright light becomes a picture. Film keeps shadows open and burns to white softly; Aces is darker and harder.
 
-**enum Smoothing** `Off Fxaa Temporal Msaa4`
+**enum Smoothing** `Off Fxaa Temporal`
 
 **enum Occlusion** `Off Good RayTraced`
 
 **enum Reflections** `Probes Screen RayTraced`
 
-**enum Bounce** `Sky Screen RayTraced Surfels Volume VolumeFast` Light that surfaces throw back. Volume follows it with rays into probes around the camera, off the screen too; VolumeFast does half the work and takes a little longer to notice a change.
+**enum Bounce** `Sky Screen RayTraced Surfels Volume VolumeFast RayTracedFast` Light that surfaces throw back. RayTraced follows it from what the picture shows, so corners, folds and the shade under a chair are right, and stands in for Occlusion; RayTracedFast does the same with a quarter of the rays. Volume follows it into probes around the camera, a metre and more apart; VolumeFast does half the work and takes a little longer to notice a change.
 
 **enum Shadows** `Off Maps RayTraced`
 

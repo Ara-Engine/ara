@@ -146,11 +146,11 @@ public sealed class Weather
 public enum Quality { Auto, Low, Medium, High, Ultra }
 /// <summary>How bright light becomes a picture. Film keeps shadows open and burns to white softly; Aces is darker and harder.</summary>
 public enum Tone { Film, Aces, Uchimura, None }
-public enum Smoothing { Off, Fxaa, Temporal, Msaa4 = 4 }
+public enum Smoothing { Off, Fxaa, Temporal }
 public enum Occlusion { Off, Good, RayTraced }
 public enum Reflections { Probes, Screen, RayTraced }
-/// <summary>Light that surfaces throw back. Volume follows it with rays into probes around the camera, off the screen too; VolumeFast does half the work and takes a little longer to notice a change.</summary>
-public enum Bounce { Sky, Screen, RayTraced, Surfels, Volume, VolumeFast }
+/// <summary>Light that surfaces throw back. RayTraced follows it from what the picture shows, so corners, folds and the shade under a chair are right, and stands in for Occlusion; RayTracedFast does the same with a quarter of the rays. Volume follows it into probes around the camera, a metre and more apart; VolumeFast does half the work and takes a little longer to notice a change.</summary>
+public enum Bounce { Sky, Screen, RayTraced, Surfels, Volume, VolumeFast, RayTracedFast }
 public enum Shadows { Off, Maps, RayTraced }
 public enum Upscale { Off, Fsr, Temporal }
 
@@ -166,7 +166,7 @@ public sealed class Picture
     [Section("Light")] public Occlusion Occlusion = Occlusion.RayTraced;
     [Range(0, 4)] public float OcclusionStrength = 1;
     public Reflections Reflections = Reflections.Screen;
-    public Bounce Bounce = Bounce.Volume;
+    public Bounce Bounce = Bounce.RayTracedFast;
     [Range(0, 4)] public float BounceStrength = 1;
     public Shadows Shadows = Shadows.Maps;
     public int ShadowSize = 2048;
@@ -225,8 +225,8 @@ public sealed class Picture
         {
             Quality.Low => (Occlusion.Good, Reflections.Probes, Bounce.VolumeFast, /* without it, rooms are as bright as the day outside */ Shadows.Maps, 1024, 3, Upscale.Temporal, .6f, false, .6f, .9f),
             Quality.Medium => (Occlusion.Good, Reflections.Screen, Bounce.VolumeFast, Shadows.Maps, 1536, 10, Upscale.Temporal, .75f, true, .85f, 1.4f),
-            Quality.Ultra => (Occlusion.RayTraced, Reflections.RayTraced, Bounce.Volume, Shadows.Maps, 4096, 28, Upscale.Off, 1f, true, 1.5f, 0f),
-            _ => (Occlusion.RayTraced, Reflections.Screen, Bounce.Volume, Shadows.Maps, 2048, 14, Upscale.Off, 1f, true, 1f, 2.4f)
+            Quality.Ultra => (Occlusion.RayTraced, Reflections.RayTraced, Bounce.RayTraced, Shadows.Maps, 4096, 28, Upscale.Off, 1f, true, 1.5f, 0f),
+            _ => (Occlusion.RayTraced, Reflections.Screen, Bounce.RayTracedFast, Shadows.Maps, 2048, 14, Upscale.Off, 1f, true, 1f, 2.4f)
         };
     }
 

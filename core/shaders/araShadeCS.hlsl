@@ -99,7 +99,7 @@ void main(uint group : SV_GroupID, uint lane : SV_GroupIndex)
 		Lighting lighting;
 		lighting.create(0, 0, ambient, 0);
 		[branch] if (camera.texture_ssr_index >= 0) ara_traced = bindless_textures_half4[descriptor_index(camera.texture_ssr_index)].SampleLevel(sampler_linear_clamp, uv, 0);
-		ara_traced.a *= saturate((0.6 - way.b) * 8);
+		ara_traced.a *= AraMirrors(way.b);
 		TiledLighting(surface, lighting, lamps, camera);
 		[branch] if (camera.texture_ssgi_index >= 0) surface.ssgi = bindless_textures_half4[descriptor_index(camera.texture_ssgi_index)].SampleLevel(sampler_linear_clamp, uv, 0).rgb;
 		[branch] if (camera.texture_ao_index >= 0) surface.occlusion *= bindless_textures_half4[descriptor_index(camera.texture_ao_index)].SampleLevel(sampler_linear_clamp, uv, 0).r;

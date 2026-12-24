@@ -6,7 +6,14 @@
 #define ARA_SHELLS 3 // see also probe_shells in renderer.py
 static uint ara_shell = 0;   // the grid that the functions below speak of
 static half ara_beyond = 0;  // after ddgi_sample_irradiance: how much of the light is missing, because the place lies outside of all grids
-static float3 ara_light[4];  // and the light itself, as spherical harmonics
+// And the light itself. Few numbers: the shader that lights the picture has them all at hand, and with some more only six of eight groups of threads fit on a card at once.
+struct AraLight
+{
+	float3 all;		// what comes from everywhere, the first number of spherical harmonics
+	float3 x, y, z;	// which way each colour of it goes: the other three
+	float3 given;	// what a surface that faces the way that was asked for gets
+};
+static AraLight ara_light;
 static float3 ara_seen = 0;  // which way a place is seen from, set before by whoever follows a ray. Otherwise it is the camera
 
 inline float ara_wide() { return float(1u << (2 * ara_shell)); }
@@ -66,6 +73,17 @@ inline float2 ddgi_probe_depth_uv(uint3 probeCoord, half3 direction)
 {
 	return (ddgi_probe_depth_pixel(probeCoord) + (encode_oct(normalize(direction)) * 0.5 + 0.5) * DDGI_DEPTH_RESOLUTION) * GetScene().ddgi.depth_texture_resolution_rcp;
 }
+// The same for the light: 8 x 8 directions, each with what a surface facing that way gets. The four harmonics alone would let the floor glow from the sun on itself
+inline uint2 ara_light_pixel(uint3 probeCoord)
+{
+	const uint3 place = ara_place(probeCoord), size = ara_dimensions();
+	return uint2(place.x + place.y * size.x, place.z + ara_shell * size.z) * (DDGI_COLOR_RESOLUTION + 2) + 1;
+}
+inline float2 ara_light_uv(uint3 probeCoord, float2 way)
+{
+	const uint3 size = ara_dimensions();
+	return (ara_light_pixel(probeCoord) + way * DDGI_COLOR_RESOLUTION) / float2(uint2(size.x * size.y, size.z * ARA_SHELLS) * (DDGI_COLOR_RESOLUTION + 2));
+}
 // 1 in the middle of the grid, 0 at its outermost probes
 inline half ara_inside(float3 P)
 {
@@ -105,13 +123,14 @@ float3x3 ara_turned(float a, float b, float c)
 		2 * (q.x * q.z - q.y * q.w), 2 * (q.y * q.z + q.x * q.w), 1 - 2 * (q.x * q.x + q.y * q.y));
 }
 
-// The light at a place from the eight probes around it in one grid, and the sum of their weights: 0 where none of them has seen anything yet
-void ara_gather(float3 P, half3 N, out float3 light[4], out float total)
+// Adds the light at a place from the eight probes around it in one grid to ara_light, times share. Gives the sum of their weights: 0 where none of them has seen anything yet
+void ara_gather(float3 P, half3 N, float share, out float total)
 {
-	light[0] = light[1] = light[2] = light[3] = 0;
 	total = 0;
 	StructuredBuffer<DDGIProbe> probe_buffer = bindless_structured_ddgi_probes[descriptor_index(GetScene().ddgi.probe_buffer)];
 	Texture2D<half4> depths = bindless_textures_half4[descriptor_index(GetScene().ddgi.depth_texture)];
+	Texture2D<half4> probe_lights = bindless_textures_half4[descriptor_index(asint(GetScene().ddgi.padding))];
+	const float2 facing = encode_oct(N) * 0.5 + 0.5;
 	const float3 surface = P;
 	// Away from the surface, which would hide the probes to the side of the place. Mostly towards the eye: nothing can be in between there, while the normal of a groove
 	// under the ceiling leads into the roof, and lines of daylight ran along the edges of rooms.
@@ -145,37 +164,43 @@ void ara_gather(float3 P, half3 N, out float3 light[4], out float total)
 		const float3 near = max(0.04, lerp(1 - alpha, alpha, offset)); // in a corner the only probe on this side of the walls may be the farthest
 		weight *= near.x * near.y * near.z;
 		const SH::L1_RGB radiance = probe.radiance.Unpack();
-		for (uint k = 0; k < 4; ++k)
-			light[k] += radiance.C[k] * weight;
 		total += weight;
+		weight *= share;
+		ara_light.all += radiance.C[0] * weight;
+		ara_light.x += radiance.C[3] * weight;
+		ara_light.y += radiance.C[1] * weight;
+		ara_light.z += radiance.C[2] * weight;
+		ara_light.given += probe_lights.SampleLevel(sampler_linear_clamp, ara_light_uv(coord, facing), 0).rgb * weight;
 	}
 }
 // The same from all grids that have the place, from the finest to the coarsest, into ara_light and ara_beyond
 void ara_gather_all(float3 P, half3 N)
 {
-	for (uint k = 0; k < 4; ++k)
-		ara_light[k] = 0;
-	float beyond = 1;
+	ara_light = (AraLight)0;
+	float beyond = 1, sum = 0;
 	for (uint shell = 0; shell < ARA_SHELLS; ++shell)
 	{
 		if (AraAll(beyond <= 0.004)) break;
 		ara_shell = shell;
-		const float share = ara_inside(P) * beyond;
-		float3 light[4] = { (float3)0, (float3)0, (float3)0, (float3)0 };
+		const float share = beyond > 0.004 ? ara_inside(P) * beyond : 0;
 		float total = 0;
-		[branch] if (share > 0 && beyond > 0.004)
-			ara_gather(P, N, light, total);
+		[branch] if (share > 0)
+			ara_gather(P, N, share, total);
+		sum += total * share;
 #ifdef ARA_TOGETHER
 		total = AraSum(total, ara_near).x;
-		for (uint j = 0; j < 4; ++j)
-			light[j] = AraSum(float4(light[j], 0), ara_near).rgb;
 #endif
-		if (share <= 0 || total <= 0)
-			continue;
-		for (uint k = 0; k < 4; ++k)
-			ara_light[k] += light[k] * share / total;
-		beyond -= share;
+		if (total > 0)
+			beyond -= share;
 	}
+#ifdef ARA_TOGETHER
+	const float4 a = AraSum(float4(ara_light.all, sum), ara_near);
+	ara_light.all = a.rgb; sum = a.a;
+	ara_light.given = AraSum(float4(ara_light.given, 0), ara_near).rgb;
+	ara_light.x = AraSum(float4(ara_light.x, 0), ara_near).rgb; ara_light.y = AraSum(float4(ara_light.y, 0), ara_near).rgb; ara_light.z = AraSum(float4(ara_light.z, 0), ara_near).rgb;
+#endif
+	const float part = sum > 0 ? (1 - beyond) / sum : 0;
+	ara_light.all *= part; ara_light.x *= part; ara_light.y *= part; ara_light.z *= part; ara_light.given *= part;
 	ara_shell = 0;
 	ara_beyond = beyond;
 }
@@ -185,8 +210,7 @@ inline float3 ara_irradiance(float3 N)
 {
 	// Read plainly, the four numbers give less than nothing on the side away from a strong light: a black hole in the ceiling over a lamp. So the curve gets
 	// narrower the more the light comes from one side, and what is left over comes from everywhere (Geomerics, Reconstructing Diffuse Lighting from Spherical Harmonic Data)
-	const float3 all = max(0.000001, 0.28209479 * ara_light[0]);
-	const float3 y = 0.32573501 * ara_light[1], z = 0.32573501 * ara_light[2], x = 0.32573501 * ara_light[3];
+	const float3 all = max(0.000001, 0.28209479 * ara_light.all), x = 0.32573501 * ara_light.x, y = 0.32573501 * ara_light.y, z = 0.32573501 * ara_light.z;
 	const float3 main = max(0.000001, sqrt(x * x + y * y + z * z)), sided = min(0.98, main / (2 * all));
 	const float3 towards = saturate(0.5 + 0.5 * (N.x * x + N.y * y + N.z * z) / main), rest = (1 - sided) / (1 + sided), narrow = 1 + 2 * sided;
 	return all * (rest + (1 - rest) * (narrow + 1) * pow(max(0.000001, towards), narrow));
@@ -205,13 +229,12 @@ half3 ddgi_sample_irradiance(in float3 P, in half3 N, inout half3 out_dominant_l
 	ara_gather_all(P, N);
 	if (ara_beyond < 1)
 	{
-		SH::L1_RGB light;
-		for (uint i = 0; i < 4; ++i)
-			light.C[i] = clamp(ara_light[i], -40000.0, 40000.0);
-		SH::ApproximateDirectionalLight(light, out_dominant_lightdir, out_dominant_lightcolor);
-		out_dominant_lightdir = normalize(out_dominant_lightdir + N * 0.8); // light can't come from behind the surface
+		// One light that stands for most of it, see SH::ApproximateDirectionalLight
+		const float3 way = float3(dot(ara_light.x, 1), dot(ara_light.y, 1), dot(ara_light.z, 1)), main = way / max(0.000001, length(way));
+		out_dominant_lightcolor = (half3)min(0.42671 * (main.x * ara_light.x + main.y * ara_light.y + main.z * ara_light.z), 40000.0);
+		out_dominant_lightdir = normalize(half3(main) + N * 0.8); // light can't come from behind the surface
 	}
-	return (half3)min(ara_irradiance(N), MEDIUMP_FLT_MAX);
+	return (half3)min(ara_light.given, MEDIUMP_FLT_MAX);
 }
 
 // The light that comes along a ray from beyond its end, where it has met nothing. P: the end of the ray. ara_beyond tells how much of it is missing
@@ -220,6 +243,6 @@ half3 ara_far_light(float3 P, half3 way)
 	ara_seen = -way;
 	ara_gather_all(P, way);
 	ara_seen = 0;
-	const float3 light = max(0, 0.28209479 * ara_light[0] + 0.48860251 * (ara_light[1] * way.y + ara_light[2] * way.z + ara_light[3] * way.x));
+	const float3 light = max(0, 0.28209479 * ara_light.all + 0.48860251 * (ara_light.x * way.x + ara_light.y * way.y + ara_light.z * way.z));
 	return (half3)min(light, MEDIUMP_FLT_MAX);
 }

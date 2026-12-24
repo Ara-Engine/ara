@@ -819,10 +819,10 @@ void ara::trace_room(const wi::RenderPath3D& path,CommandList cmd) {
     if (ray_tracing() && wi::renderer::GetDDGIEnabled()) own.room.trace(*own.scene,own.camera->Eye,cmd);
 }
 
-// Lit once per pixel, unless the picture has several samples in each or shows its lines
+// Lit once per pixel, unless the picture shows its lines
 static void choose_way() {
     static const bool off=[] {auto* s=getenv("ARA_ONCE");return s && !std::strcmp(s,"0");}(); // to compare
-    view->setVisibilityComputeShadingEnabled(!off && view->getMSAASampleCount()<=1 && !wi::renderer::IsWireRender());
+    view->setVisibilityComputeShadingEnabled(!off && !wi::renderer::IsWireRender());
 }
 
 static bool veiled=false;
@@ -1115,7 +1115,7 @@ ARA int ara_capture_buffer(const char* name,const char* path) {
     else if (n=="depth") t=&view->depthBuffer_Copy;
     else if (n=="ao") t=&view->rtAO;
     else if (n=="velocity") t=&view->rtVelocity;
-    else if (n=="gi") t=&view->rtSSGI;
+    else if (n=="gi") t=view->getRaytracedDiffuseEnabled()?&view->rtRaytracedDiffuse:&view->rtSSGI;
     else if (n=="shadow") t=&view->rtShadow;
     else if (n=="reflections") t=&view->rtSSR;
     if (!t || !t->IsValid()) {fail("No such buffer in this frame: "+n);return 0;}
@@ -1621,6 +1621,7 @@ ARA int ara_ocean_height(int count,const vec3* at,vec3* surface) {
 ARA int ara_ray_tracing() {return ray_tracing();}
 static void set_picture(AraPicture v) {
     bool rt=ray_tracing();
+    view->setRaytracedDiffuseRange(std::clamp(1.1f/std::max(frame_dt,.001f),20.f,96.f)); // pictures that go into the mean of the gathered light
     if (!rt) {
         if (v.reflections==2) v.reflections=1;
         if (v.bounce==2 || v.bounce>=4) v.bounce=1;
@@ -1654,12 +1655,12 @@ static void set_picture(AraPicture v) {
     if (changed(&AraPicture::aa)) {
         wi::renderer::SetTemporalAAEnabled(v.aa==2 && v.upscale!=2);
         view->setFXAAEnabled(v.aa==1);
-        view->setMSAASampleCount(v.aa>2?uint32_t(v.aa):1);
     }
-    if (changed(&AraPicture::ao)) {
+    const bool gathers=v.bounce==2 || v.bounce==6;
+    if (changed(&AraPicture::ao) || changed(&AraPicture::bounce)) {
         // The renderer's MSAO is not among them: beside a path-traced picture it takes half of the light out of every room
         static constexpr wi::RenderPath3D::AO modes[]={wi::RenderPath3D::AO_DISABLED,wi::RenderPath3D::AO_HBAO,wi::RenderPath3D::AO_RTAO};
-        view->setAO(modes[std::clamp(v.ao,0,2)]);
+        view->setAO(modes[gathers ? 0 : std::clamp(v.ao,0,2)]); // rays for each pixel know what is near
     }
     view->setAOPower(v.ao_strength);
     view->setAORange(v.ao_range);
@@ -1670,10 +1671,11 @@ static void set_picture(AraPicture v) {
     }
     if (changed(&AraPicture::bounce)) {
         view->setSSGIEnabled(v.bounce==1);
-        view->setRaytracedDiffuseEnabled(v.bounce==2);
-        view->setRaytracedDiffuseRange(3); // the light from beyond comes from the probes, see ara_far_light
+        view->setRaytracedDiffuseEnabled(false);
+        view->setRaytracedDiffuseQuality(v.bounce==2 ? wi::renderer::PostProcessQuality::High : wi::renderer::PostProcessQuality::Medium); // how many rays, see gather in renderer.py
+        view->setRaytracedDiffuseEnabled(gathers);
         wi::renderer::SetSurfelGIEnabled(v.bounce==3);
-        wi::renderer::SetDDGIEnabled(v.bounce==2 || v.bounce>=4);
+        wi::renderer::SetDDGIEnabled(gathers || v.bounce>=4);
         wi::renderer::SetDDGIRayCount(v.bounce==5 ? 32 : 64); // at most, for a probe that has settled. With 32 they also have their turn half as often. New ones have twice as many, see probe_pace in stage.py
     }
     wi::renderer::SetGIBoost(v.gi_boost>0?v.gi_boost:1);

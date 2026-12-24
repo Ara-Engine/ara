@@ -290,7 +290,7 @@ def steady_rays(text):
     """Figures bend, so what rays see of each has to follow its pose. A crowd would pay for that in every frame and nobody could tell in bounced light:
     32 meshes a frame take turns, which is all of them in most games. New ones take turns too, see trees_in_turn."""
     where = "wiRenderer.cpp"
-    text = replace(text, "namespace wi::renderer\n{\n", "namespace wi::scene { extern bool loading; extern uint32_t new_turns; int TreesWaiting(); bool TreeWaits(const wi::graphics::RaytracingAccelerationStructure& tree); }\nnamespace wi::renderer\n{\n", where)
+    text = replace(text, "namespace wi::renderer\n{\n", "namespace wi::scene { extern bool loading; extern uint32_t new_turns; extern wi::graphics::Texture probe_light; int TreesWaiting(); bool TreeWaits(const wi::graphics::RaytracingAccelerationStructure& tree); }\nnamespace wi::renderer\n{\n", where)
     text = replace(text, "	if (!scene.ddgi.ray_buffer.IsValid())\n		return;\n", "	if (!scene.ddgi.ray_buffer.IsValid() || wi::scene::loading)\n		return;\n", where)
     text = replace(text, """			for (size_t i = 0; i < scene.meshes.GetCount(); ++i)
 			{
@@ -322,6 +322,7 @@ def trees_in_turn(text):
 	static wi::unordered_set<const void*> trees_waiting;
 	bool loading = false; // nobody watches yet, see little_by_little
 	uint32_t new_turns = 1; // see probes_in_turn
+	wi::graphics::Texture probe_light; // see probe_shells
 	int TreesWaiting() { return (int)trees_waiting.size(); }
 	bool TreeWaits(const RaytracingAccelerationStructure& tree) { return !trees_waiting.empty() && trees_waiting.count(tree.internal_state.get()) > 0; }
 
@@ -389,7 +390,92 @@ def probes_in_turn(text):
     text = replace(text, "	DDGIPushConstants push;\n", """	struct : DDGIPushConstants { uint32_t newTurns; } push;
 	push.newTurns = wi::scene::new_turns;
 """, where)
-    return text
+    text = replace(text, "			GPUBarrier::Image(&scene.ddgi.depth_texture, ResourceState::SHADER_RESOURCE_COMPUTE, ResourceState::UNORDERED_ACCESS),\n", """			GPUBarrier::Image(&scene.ddgi.depth_texture, ResourceState::SHADER_RESOURCE_COMPUTE, ResourceState::UNORDERED_ACCESS),
+			GPUBarrier::Image(&wi::scene::probe_light, ResourceState::SHADER_RESOURCE_COMPUTE, ResourceState::UNORDERED_ACCESS),
+""", where)
+    text = replace(text, "			GPUBarrier::Image(&scene.ddgi.depth_texture, ResourceState::UNORDERED_ACCESS, ResourceState::SHADER_RESOURCE_COMPUTE),\n", """			GPUBarrier::Image(&scene.ddgi.depth_texture, ResourceState::UNORDERED_ACCESS, ResourceState::SHADER_RESOURCE_COMPUTE),
+			GPUBarrier::Image(&wi::scene::probe_light, ResourceState::UNORDERED_ACCESS, ResourceState::SHADER_RESOURCE_COMPUTE),
+""", where)
+    return replace(text, "			&scene.ddgi.variance_buffer,\n			&scene.ddgi.probe_buffer,\n", "			&scene.ddgi.variance_buffer,\n			&scene.ddgi.probe_buffer,\n			&wi::scene::probe_light,\n", where)
+
+
+def gather(text):
+    """Bounced light for each pixel from few rays, in place of the renderer's own version, whose filter throws away up to half of the light. See araGather.hlsli."""
+    a = text.index("void CreateRTDiffuseResources("); b = text.index("\n}\n", text.index("void Postprocess_RTDiffuse(", a)) + 3
+    return text[:a]+"""void CreateRTDiffuseResources(RTDiffuseResources& res, XMUINT2 resolution, PostProcessQuality quality)
+{
+	res.frame = 0;
+	res.quality = quality;
+	const uint32_t every = quality == PostProcessQuality::High ? 1 : 2; // a ray for each pixel of half the size, or for one in four of them
+	TextureDesc desc;
+	desc.bind_flags = BindFlag::SHADER_RESOURCE | BindFlag::UNORDERED_ACCESS;
+	desc.layout = ResourceState::SHADER_RESOURCE_COMPUTE;
+	desc.format = Format::R16G16B16A16_FLOAT;
+	desc.width = ((resolution.x + 1) / 2 + every - 1) / every;
+	desc.height = ((resolution.y + 1) / 2 + every - 1) / every;
+	device->CreateTexture(&desc, nullptr, &res.texture_rayIndirectDiffuse);
+	device->SetName(&res.texture_rayIndirectDiffuse, "gather.rays");
+	desc.width = (resolution.x + 1) / 2;
+	desc.height = (resolution.y + 1) / 2;
+	device->CreateTexture(&desc, nullptr, &res.texture_spatial);
+	device->SetName(&res.texture_spatial, "gather.mixed");
+	device->CreateTexture(&desc, nullptr, &res.texture_spatial_variance);
+	device->SetName(&res.texture_spatial_variance, "gather.mixed_way");
+	for (int i = 0; i < 2; ++i)
+	{
+		device->CreateTexture(&desc, nullptr, &res.texture_temporal[i]);
+		device->SetName(&res.texture_temporal[i], "gather.light");
+		device->CreateTexture(&desc, nullptr, &res.texture_temporal_variance[i]);
+		device->SetName(&res.texture_temporal_variance[i], "gather.way");
+	}
+}
+// longest: so many pictures go into a mean
+void Postprocess_RTDiffuse(const RTDiffuseResources& res, const Scene& scene, const Texture& output, CommandList cmd, float longest)
+{
+	if (!device->CheckCapability(GraphicsDeviceCapability::RAYTRACING) || !scene.TLAS.IsValid() || wi::jobsystem::IsBusy(raytracing_ctx))
+		return;
+	device->EventBegin("Gather", cmd);
+	auto range = wi::profiler::BeginRangeGPU("Gather", cmd);
+	BindCommonResources(cmd);
+
+	PostProcess push = {};
+	const uint8_t mask = raytracing_inclusion_mask_diffuse;
+	std::memcpy(&push.params1.x, &mask, sizeof(mask));
+	push.params0 = float4(res.quality == PostProcessQuality::High ? 1.f : 2.f, GetDDGIBlendSpeed(), longest, float(res.frame % 65536 + (res.frame >= 65536 ? 4 : 0)));
+	const int now = res.frame % 2, before = 1 - now;
+
+	auto step = [&](const char* name, SHADERTYPE shader, std::initializer_list<const Texture*> read, std::initializer_list<const Texture*> written)
+	{
+		device->EventBegin(name, cmd);
+		wi::vector<GPUBarrier> ready, done;
+		wi::vector<const GPUResource*> in(read.begin(), read.end()), out(written.begin(), written.end());
+		for (const Texture* t : written)
+		{
+			ready.push_back(GPUBarrier::Image(t, t->desc.layout, ResourceState::UNORDERED_ACCESS));
+			done.push_back(GPUBarrier::Image(t, ResourceState::UNORDERED_ACCESS, t->desc.layout));
+		}
+		device->Barrier(ready.data(), (uint32_t)ready.size(), cmd);
+		device->BindComputeShader(&shaders[shader], cmd);
+		device->PushConstants(&push, sizeof(push), cmd);
+		if (!in.empty())
+			device->BindResources(in.data(), 0, (uint32_t)in.size(), cmd);
+		device->BindUAVs(out.data(), 0, (uint32_t)out.size(), cmd);
+		const TextureDesc& size = (*written.begin())->desc;
+		const uint32_t wide = shader == CSTYPE_POSTPROCESS_RTDIFFUSE_UPSAMPLE ? size.width / 2 : size.width; // it has two pictures side by side
+		device->Dispatch((wide + 7) / 8, shader == CSTYPE_POSTPROCESS_RTDIFFUSE ? (size.height + 3) / 4 : (size.height + 7) / 8, 1, cmd);
+		device->Barrier(done.data(), (uint32_t)done.size(), cmd);
+		device->EventEnd(cmd);
+	};
+	step("Rays", CSTYPE_POSTPROCESS_RTDIFFUSE, { &res.texture_temporal[before], &res.texture_temporal_variance[before] }, { &res.texture_rayIndirectDiffuse });
+	step("Mix", CSTYPE_POSTPROCESS_RTDIFFUSE_TEMPORAL, { &res.texture_rayIndirectDiffuse, &res.texture_temporal[before], &res.texture_temporal_variance[before] }, { &res.texture_spatial, &res.texture_spatial_variance });
+	step("Blur", CSTYPE_POSTPROCESS_RTDIFFUSE_SPATIAL, { &res.texture_spatial, &res.texture_spatial_variance }, { &res.texture_temporal[now], &res.texture_temporal_variance[now] });
+	step("Widen", CSTYPE_POSTPROCESS_RTDIFFUSE_UPSAMPLE, { &res.texture_temporal[now], &res.texture_temporal_variance[now] }, { &output });
+
+	res.frame++;
+	wi::profiler::EndRange(range);
+	device->EventEnd(cmd);
+}
+"""+text[b:]
 
 
 def light_ray_mesh(text):
@@ -429,6 +515,18 @@ def probe_shells(text):
     text = replace(text, "				const uint32_t probe_count = ddgi.grid_dimensions.x * ddgi.grid_dimensions.y * ddgi.grid_dimensions.z;\n", "				const uint32_t probe_count = ddgi.grid_dimensions.x * ddgi.grid_dimensions.y * ddgi.grid_dimensions.z * 3;\n", where)
     text = replace(text, "DDGI_MAX_RAYCOUNT", "128", where, 2)
     text = replace(text, "				tex.height = DDGI_DEPTH_TEXELS * ddgi.grid_dimensions.z;\n", "				tex.height = DDGI_DEPTH_TEXELS * ddgi.grid_dimensions.z * 3;\n", where)
+    # What each probe sees, as a surface facing any way would: 8 x 8 directions and a border, for ddgi_sample_irradiance
+    text = replace(text, "				device->SetName(&ddgi.depth_texture, \"ddgi.depth_texture\");\n", """				device->SetName(&ddgi.depth_texture, "ddgi.depth_texture");
+				tex.width = (DDGI_COLOR_RESOLUTION + 2) * ddgi.grid_dimensions.x * ddgi.grid_dimensions.y;
+				tex.height = (DDGI_COLOR_RESOLUTION + 2) * ddgi.grid_dimensions.z * 3;
+				tex.format = Format::R11G11B10_FLOAT;
+				device->CreateTexture(&tex, nullptr, &probe_light);
+				device->SetName(&probe_light, "probe_light");
+""", where)
+    text = replace(text, "		shaderscene.ddgi.depth_texture = device->GetDescriptorIndex(&ddgi.depth_texture, SubresourceType::SRV);\n", """		shaderscene.ddgi.depth_texture = device->GetDescriptorIndex(&ddgi.depth_texture, SubresourceType::SRV);
+		const int light = device->GetDescriptorIndex(&probe_light, SubresourceType::SRV);
+		std::memcpy(&shaderscene.ddgi.padding, &light, sizeof(light));
+""", where)
     a, b = text.index("			float3 grid_min = bounds.getMin();\n			grid_min.x -= 1;"), text.index("		else if (ddgi.ray_buffer.IsValid()) // if ray_buffer is valid, it means DDGI was not from serialization")
     text = text[:a]+"		}\n"+text[b:]
     text = replace(text, "		shaderscene.ddgi.probe_count = ddgi.grid_dimensions.x * ddgi.grid_dimensions.y * ddgi.grid_dimensions.z;\n", "		shaderscene.ddgi.probe_count = ddgi.grid_dimensions.x * ddgi.grid_dimensions.y * ddgi.grid_dimensions.z * 3;\n", where)
@@ -516,6 +614,57 @@ void UpdatePerFrameData(
 def dry_eyes(text):
     """The picture is only taken through the water when the camera is near or below it."""
     return replace(text, "			if (scene->weather.IsOceanEnabled())\n			{\n				wi::renderer::Postprocess_Underwater(", "			if (scene->weather.IsOceanEnabled() && camera->Eye.y < scene->weather.oceanParameters.waterHeight + 1 + 1.4f * scene->weather.oceanParameters.wave_amplitude)\n			{\n				wi::renderer::Postprocess_Underwater(", "wiRenderPath3D.cpp")
+
+
+def mirrors(text):
+    """The rays of reflections go through araMirror.hlsli instead of the renderer's three steps at half the size."""
+    kinds = (("RTReflection", "rtreflection", "RTREFLECTION"), ("SSR", "ssr", "SSR"))
+    for kind, name, _ in kinds:
+        a = text.index(f"void Create{kind}Resources("); b = text.index(f'"{name}.texture_temporal_variance[1]");\n', a)
+        own = text[a:b]
+        i = own.index("	desc.format = Format::R16G16B16A16_FLOAT;\n	device->CreateTexture(&desc, nullptr, &res.texture_resolve);")
+        own = own[:i]+"	desc.width = resolution.x;\n	desc.height = resolution.y;\n"+own[i:]
+        own = replace(own, "	desc.format = Format::R16_FLOAT;\n	device->CreateTexture(&desc, nullptr, &res.texture_resolve_variance);", "	desc.format = Format::R16G16_FLOAT;\n	device->CreateTexture(&desc, nullptr, &res.texture_resolve_variance);", kind)
+        own = replace(own, f"	device->CreateTexture(&desc, nullptr, &res.texture_resolve_reprojectionDepth);\n	device->SetName(&res.texture_resolve_reprojectionDepth, \"{name}.texture_resolve_reprojectionDepth\");\n", "", kind)
+        text = text[:a]+own+text[b:]
+        a = text.index(f"void Postprocess_{kind}("); b = text.index("\n}\n", a)
+        own = text[a:b]
+        for state in ("res.texture_resolve_reprojectionDepth.desc.layout, ResourceState::UNORDERED_ACCESS),\n",):
+            own = own.replace("			GPUBarrier::Image(&res.texture_resolve_reprojectionDepth, "+state, "")
+        own = own.replace("		device->ClearUAV(&res.texture_resolve_reprojectionDepth, 0, cmd);\n", "")
+        i, j = own.index("	// Resolve pass:\n"), own.index("	res.frame++;")
+        own = own[:i]+f"	MirrorPictures(res, output, cmd, roughnessCutoff);\n\n"+own[j:]
+        text = text[:a]+own+text[b:]
+    return replace(text, "void CreateRTReflectionResources(", """// The two steps of araMirror.hlsli. What they write is a UAV already, see the start of Postprocess_SSR
+template<typename Resources>
+static void MirrorPictures(const Resources& res, const Texture& output, CommandList cmd, float cutoff)
+{
+	const int now = res.frame % 2, before = 1 - now;
+	PostProcess push = {};
+	push.params0 = float4((float)quality_downscalefactor(res.quality), GetDDGIBlendSpeed(), cutoff, float(res.frame % 65536));
+	auto step = [&](const char* name, SHADERTYPE shader, std::initializer_list<const GPUResource*> read, std::initializer_list<const GPUResource*> written)
+	{
+		device->EventBegin(name, cmd);
+		device->BindComputeShader(&shaders[shader], cmd);
+		device->PushConstants(&push, sizeof(push), cmd);
+		device->BindResources(read.begin(), 0, (uint32_t)read.size(), cmd);
+		device->BindUAVs(written.begin(), 0, (uint32_t)written.size(), cmd);
+		device->Dispatch((res.texture_resolve.desc.width + 7) / 8, (res.texture_resolve.desc.height + 7) / 8, 1, cmd);
+		wi::vector<GPUBarrier> done;
+		for (const GPUResource* t : written)
+			done.push_back(GPUBarrier::Image((const Texture*)t, ResourceState::UNORDERED_ACCESS, ((const Texture*)t)->desc.layout));
+		device->Barrier(done.data(), (uint32_t)done.size(), cmd);
+		device->EventEnd(cmd);
+	};
+	step("Mirrors, mix", CSTYPE_POSTPROCESS_SSR_RESOLVE, { &res.texture_rayIndirectSpecular, &res.texture_rayDirectionPDF, &res.texture_rayLengths, &res.texture_temporal[before], &res.texture_temporal_variance[before] }, { &res.texture_resolve, &res.texture_resolve_variance });
+	step("Mirrors, blur", CSTYPE_POSTPROCESS_SSR_TEMPORAL, { &res.texture_resolve, &res.texture_resolve_variance }, { &res.texture_temporal[now], &res.texture_temporal_variance[now], &output });
+}
+void CreateRTReflectionResources(""", "mirrors")
+
+
+def gather_picture(text):
+    """What the last step of the gather writes: on the left the light a surface gets, on the right what a rough one mirrors."""
+    return replace(text, "			desc.width = internalResolution.x;\n			desc.height = internalResolution.y;\n			device->CreateTexture(&desc, nullptr, &rtRaytracedDiffuse);\n", "			desc.width = internalResolution.x * 2;\n			desc.height = internalResolution.y;\n			device->CreateTexture(&desc, nullptr, &rtRaytracedDiffuse);\n", "wiRenderPath3D.cpp")
 
 
 def solid_bounce(text):
@@ -1538,6 +1687,11 @@ def one_queue(text):
 """, "wiGraphicsDevice_Vulkan")
 
 
+def without_rays(text):
+    """ARA_RAYS=0 makes any card one without ray tracing, to see what those get."""
+    return replace(text, "			if (\n				raytracing_features.rayTracingPipeline == VK_TRUE &&", "			const char* rays = getenv(\"ARA_RAYS\");\n			if (\n				(!rays || *rays != '0') && raytracing_features.rayTracingPipeline == VK_TRUE &&", "wiGraphicsDevice_Vulkan")
+
+
 def shade_in_order(text):
     """The last step of the ray traced contact shade wrote into a picture that the card was told is only read."""
     where = "wiRenderer.cpp"
@@ -1880,9 +2034,9 @@ def rest_of_the_picture(text):
 
 
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
-           "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue, watched),
-           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, surroundings, kept_light, dense_views, each_pixel_once),
-           "wiRenderer.cpp": each(fine_colour, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, coloured_maps, thin_things, dense_models, rest_of_the_picture, own_shadow_maps),
+           "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue, without_rays, watched),
+           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, gather_picture, solid_bounce, surroundings, kept_light, dense_views, each_pixel_once),
+           "wiRenderer.cpp": each(fine_colour, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, gather, mirrors, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, coloured_maps, thin_things, dense_models, rest_of_the_picture, own_shadow_maps),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, trees_in_turn, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
 
 

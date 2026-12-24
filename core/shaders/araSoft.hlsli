@@ -9,6 +9,7 @@ inline float AraTurn(uint2 pixel)
 #endif
 	return blue_noise(pixel).x * 2 * PI;
 }
+inline float AraOwnTurn(uint2 pixel) { return blue_noise(pixel).y * 2 * PI; }
 // Points in a disk that lie evenly, however many there are
 inline float2 AraSpot(uint i, uint count, float turn)
 {
@@ -36,7 +37,7 @@ inline half3 AraSoftShadow(in ShaderEntity light, in Surface surface, float2 siz
 	Texture2D<half4> atlas = bindless_textures_half4[descriptor_index(GetFrame().texture_shadowatlas_index)];
 	const float4 border = shadow_border_clamp(light, 0);
 	const float2 scale = light.shadowAtlasMulAdd.xy, base = mad(uv, scale, light.shadowAtlasMulAdd.zw);
-	const float turn = AraTurn(surface.pixel);
+	const float turn = AraTurn(surface.pixel), own = AraOwnTurn(surface.pixel);
 	const float slack = near * 0.004 / (deep * deep); // 4 mm
 	uint i;
 	float2 spread = texel * mad(light.GetRadius(), 8, 2);
@@ -44,7 +45,7 @@ inline half3 AraSoftShadow(in ShaderEntity light, in Surface surface, float2 siz
 	bool sure = false;
 	[branch] if (!AraAll(small))
 	{
-		float4 found = 0; // how many are in the way, how far, how many were asked, and whether the place itself is lit
+		float4 found = 0; // how many are in the way, how far, how many were asked, and whether the place itself is in the shadow
 		for (i = 0; i < 8 / ARA_STEP; ++i)
 		{
 			const float2 offset = AraSpot(i * ARA_STEP + AraFirst(), 8, turn) * search;
@@ -53,9 +54,9 @@ inline half3 AraSoftShadow(in ShaderEntity light, in Surface surface, float2 siz
 			found += over > slack ? float4(1, over, 1, 0) : float4(0, 0, 1, 0);
 		}
 		found = there ? found : 0;
-		found.w = there && atlas.SampleCmpLevelZero(sampler_cmp_depth, base, at.z).r > 0;
+		found.w = there && atlas.SampleCmpLevelZero(sampler_cmp_depth, base, at.z).r < 1;
 		found = AraSum(found);
-		sure = found.x == 0 || found.x == found.z && found.w == 0; // most places lie all in the light or all in the shadow
+		sure = found.x + found.w == 0 || found.x == found.z && found.w * 8 == found.z * ARA_STEP; // most places lie all in the light or all in the shadow
 		shadow = found.x == 0;
 		sure = sure && !small;
 		if (!small) spread = clamp(across * found.y / (max(1, found.x) * near) * 0.5, texel * 1.5, search * 1.5);
@@ -63,12 +64,12 @@ inline half3 AraSoftShadow(in ShaderEntity light, in Surface surface, float2 siz
 	[branch] if (!AraAll(sure))
 	{
 		float4 lit = 0;
-		for (i = 0; i < 12 / ARA_STEP; ++i)
+		for (i = 0; i < ARA_TAPS; ++i)
 		{
-			const float2 offset = AraSpot(i * ARA_STEP + AraFirst(), 12, turn + 2.2) * spread;
+			const float2 offset = AraSpot(i, ARA_TAPS, own) * spread;
 			lit += float4(atlas.SampleCmpLevelZero(sampler_cmp_depth, clamp(mad(offset, scale, base), border.xy, border.zw), at.z + dot(slope, offset)).r, 1, 0, 0);
 		}
-		lit = AraSum(there ? lit : 0);
+		lit = AraSum(there ? lit : 0, float3(uv, 0), max(spread.x, spread.y));
 		if (!sure) shadow = lit.x / max(1, lit.y);
 	}
 #ifndef DISABLE_TRANSPARENT_SHADOWMAP
@@ -104,7 +105,7 @@ inline half3 AraSoftCube(in ShaderEntity light, in Surface surface, float3 to)
 	Texture2D<half4> atlas = bindless_textures_half4[descriptor_index(GetFrame().texture_shadowatlas_index)];
 	const float near = light.GetCubemapDepthRemapNear(), far = light.GetCubemapDepthRemapFar(), plane = dot(surface.facenormal, to);
 	const float3 side = normalize(cross(to, abs(to.y) < 0.9 * deep ? float3(0, 1, 0) : float3(1, 0, 0))), other = normalize(cross(to, side));
-	const float turn = AraTurn(surface.pixel);
+	const float turn = AraTurn(surface.pixel), own = AraOwnTurn(surface.pixel);
 	float spread = texel * mad(size, 8, 2);
 	half3 shadow = 1;
 	bool sure = false;
@@ -129,13 +130,13 @@ inline half3 AraSoftCube(in ShaderEntity light, in Surface surface, float3 to)
 	[branch] if (!AraAll(sure))
 	{
 		float4 lit = 0;
-		for (i = 0; i < 12 / ARA_STEP; ++i)
+		for (i = 0; i < ARA_TAPS; ++i)
 		{
 			float there;
-			const float2 uv = AraCubePlace(light, surface, AraSpot(i * ARA_STEP + AraFirst(), 12, turn + 2.2) * spread, side, other, to, plane, there);
+			const float2 uv = AraCubePlace(light, surface, AraSpot(i, ARA_TAPS, own) * spread, side, other, to, plane, there);
 			lit += float4(atlas.SampleCmpLevelZero(sampler_cmp_depth, uv, near + far / there).r, 1, 0, 0);
 		}
-		lit = AraSum(lit);
+		lit = AraSum(lit, surface.P, spread);
 		if (!sure) shadow = lit.x / lit.y;
 	}
 #ifndef DISABLE_TRANSPARENT_SHADOWMAP

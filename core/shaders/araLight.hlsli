@@ -3,42 +3,70 @@
 // All lamps that reach a pixel, for araShadeCS.hlsl. The renderer's functions light_... work out the light of each, but not its shadow: that is done here, where the four pixels of a square
 // can do it together, see araTogether.hlsli. All pixels of a wave see the same lamps in the same order.
 
-inline half3 AraSunShadow(in ShaderEntity light, in Surface surface, half NdotL)
+// The shadow of the sun: sharp where things touch, softer the farther it falls, as wide as the sun is in the sky. After Percentage-Closer Soft Shadows by Randima Fernando.
+inline half3 AraSunShadow(in ShaderEntity light, in Surface surface)
 {
 	// The smallest map that has the place. Towards its edge more and more pixels take the next one, so that no line is seen
-	const uint count = light.GetShadowCascadeCount(), taps = 16;
+	const uint count = light.GetShadowCascadeCount(), looks = 8, taps = 8;
 	const half early = dither(surface.pixel + GetTemporalAASampleRotation());
+	const float straight = abs(dot(surface.facenormal, light.GetDirection())), steep = min(sqrt(saturate(1 - straight * straight)) / max(straight, 0.01), 4);
+	float4x4 map = 0;
 	uint cascade = count;
 	float3 at = 0;
+	float dot_size = 1;
 	for (uint i = 0; i < count; ++i)
 	{
-		at = mul((float3x4)load_entitymatrix(light.GetMatrixIndex() + i), float4(AraShadowPoint(light, surface, i, NdotL), 1)).xyz;
+		map = load_entitymatrix(light.GetMatrixIndex() + i);
+		dot_size = 2 / (length(map[0].xyz) * light.shadowAtlasMulAdd.x * GetFrame().shadow_atlas_resolution.x);
+		at = mul((float3x4)map, float4(surface.P + light.GetDirection() * dot_size * (0.1 + 0.5 * steep), 1)).xyz;
 		const float edge = max(max(abs(at.x), abs(at.y)), abs(at.z * 2 - 1));
 		if (edge > 1 || i + 1 < count && (edge - 0.8) * 5 > early) continue;
 		cascade = i;
 		break;
 	}
+	const bool there = cascade < count;
 	Texture2D<half4> atlas = bindless_textures_half4[descriptor_index(GetFrame().texture_shadowatlas_index)], colours = bindless_textures_half4[descriptor_index(GetFrame().texture_shadowatlas_transparent_index)];
-	const float2 spread = GetFrame().shadow_atlas_resolution_rcp.xy * mad(light.GetRadius(), 8, 2), base = mad(clipspace_to_uv(at.xy) + float2(cascade, 0), light.shadowAtlasMulAdd.xy, light.shadowAtlasMulAdd.zw);
-	const float4 border = shadow_border_clamp(light, cascade);
-	float4 lit = float4(0, 0, 0, taps / ARA_STEP);
-	[branch] if (light.HasGlass(cascade))
+	const float2 base = mad(clipspace_to_uv(at.xy) + float2(min(cascade, count - 1), 0), light.shadowAtlasMulAdd.xy, light.shadowAtlasMulAdd.zw);
+	const float4 border = shadow_border_clamp(light, min(cascade, count - 1));
+	// All in metres across the light: how far a step goes in the map, and how much nearer to the sun a flat surface is there, so that a slope doesn't shade itself
+	const float zoom = length(map[0].xyz), deep = length(map[2].xyz), facing = dot(surface.facenormal, map[2].xyz) / deep;
+	const float2 across = float2(0.5, -0.5) * zoom * light.shadowAtlasMulAdd.xy;
+	const float2 slope = clamp(-float2(dot(surface.facenormal, map[0].xyz), dot(surface.facenormal, map[1].xyz)) / (zoom * (abs(facing) > 0.01 ? facing : 0.01)), -6, 6) * deep;
+	const float wide = light.GetRadius() * 0.093, search = max(wide * 40, dot_size * 1.3), turn = AraTurn(surface.pixel), own = blue_noise(surface.pixel).y * 2 * PI; // the real sun has 0.00465 metres in one, which are 0.05 of a light
+	uint k;
+	float4 found = 0; // how many are in the way, how far, how many were asked, and whether the place itself is in the shadow
+	for (k = 0; k < looks / ARA_STEP; ++k)
 	{
-		[unroll] for (uint k = 0; k < taps / ARA_STEP; ++k)
+		const float2 way = AraSpot(k * ARA_STEP + AraFirst(), looks, turn) * search;
+		const float over = atlas.SampleLevel(sampler_point_clamp, clamp(mad(way, across, base), border.xy, border.zw), 0).r - at.z - dot(slope, way);
+		found += over > 0.01 * deep ? float4(1, over, 1, 0) : float4(0, 0, 1, 0);
+	}
+	found = there ? found : 0;
+	found.w = there && atlas.SampleCmpLevelZero(sampler_cmp_depth, base, at.z).r < 1;
+	found = AraSum(found);
+	const bool sure = found.x + found.w == 0 || found.x == found.z && found.w * looks == found.z * ARA_STEP;
+	half3 shadow = found.x == 0;
+	const float spread = clamp(wide * found.y / (max(1, found.x) * deep), dot_size * 1.3, search);
+	const bool glass = light.HasGlass(cascade);
+	[branch] if (!AraAll(sure && !glass))
+	{
+		float4 lit = 0;
+		for (k = 0; k < taps; ++k)
 		{
-			const float2 uv = clamp(mad(vogel_points[k * ARA_STEP + AraFirst()], spread, base), border.xy, border.zw);
-			const half4 tint = colours.SampleLevel(sampler_linear_clamp, uv, 0);
-			lit.rgb += atlas.SampleCmpLevelZero(sampler_cmp_depth, uv, at.z).r * lerp(1, tint.rgb, step((half)at.z, tint.a));
+			const float2 way = AraSpot(k, taps, own) * spread, uv = clamp(mad(way, across, base), border.xy, border.zw);
+			const float want = at.z + dot(slope, way);
+			half3 tint = 1;
+			[branch] if (glass)
+			{
+				const half4 colour = colours.SampleLevel(sampler_linear_clamp, uv, 0);
+				tint = lerp(1, colour.rgb, step((half)want, colour.a));
+			}
+			lit += float4(atlas.SampleCmpLevelZero(sampler_cmp_depth, uv, want).r * tint, 1);
 		}
+		lit = AraSum(there ? lit : 0, float3(base / across, 0), spread);
+		if (!sure || glass) shadow = lit.rgb / max(1, lit.a);
 	}
-	else
-	{
-		[unroll] for (uint k = 0; k < taps / ARA_STEP; ++k)
-			lit.rgb += atlas.SampleCmpLevelZero(sampler_cmp_depth, clamp(mad(vogel_points[k * ARA_STEP + AraFirst()], spread, base), border.xy, border.zw), at.z).r;
-	}
-	if (cascade == count) lit.rgb = lit.a;
-	lit = AraSum(lit);
-	return half3(lit.rgb / lit.a);
+	return there ? shadow : 1;
 }
 
 inline half3 AraLampShadow(in ShaderEntity light, in Surface surface)
@@ -101,7 +129,7 @@ inline void AraLamps(inout Surface surface, inout Lighting lighting, uint lamps,
 					[branch] if (masks && own < 16) shadow *= bindless_textures2DArray_half4[descriptor_index(camera.texture_rtshadow_index)][uint3(surface.pixel, own)].r;
 					[branch] if (maps)
 					{
-						[branch] if (type == ENTITY_TYPE_DIRECTIONALLIGHT) shadow *= AraSunShadow(light, surface, dot(light.GetDirection(), surface.N));
+						[branch] if (type == ENTITY_TYPE_DIRECTIONALLIGHT) shadow *= AraSunShadow(light, surface);
 						else shadow *= AraLampShadow(light, surface);
 					}
 				}
