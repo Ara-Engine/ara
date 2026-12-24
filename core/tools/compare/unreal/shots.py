@@ -6,7 +6,7 @@ way, out = os.environ["WAY"], os.environ["OUT"]; only, more, name = (os.environ.
 queue = u.get_editor_subsystem(u.MoviePipelineQueueSubsystem).get_queue(); queue.delete_all_jobs()
 for light in ("day", "night"):
     for view in ("hall", "statue", "table", "court", "lion"):
-        if only and only != f"{light}_{view}": continue
+        if not f"{light}_{view}".startswith(only): continue
         path = f"/Game/Shots/{light}_{view}"; u.get_editor_subsystem(u.LevelEditorSubsystem).load_level(f"/Game/Maps/{light}_{view}")
         camera = next(a for a in u.get_editor_subsystem(u.EditorActorSubsystem).get_all_level_actors() if a.get_actor_label() == f"view_{view}")
         if u.EditorAssetLibrary.does_asset_exist(path): u.EditorAssetLibrary.delete_asset(path)

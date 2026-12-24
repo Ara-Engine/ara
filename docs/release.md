@@ -1,15 +1,17 @@
 Better light, liquids and smoke that move, scans with millions of triangles as they are, and tools that show why a picture looks as it does. The code, the guide and the pictures are on the [front page](https://github.com/Ara-Engine/ara).
 
-## 0.2.1
+## 0.2.2
 
-The Hub of 0.2.0 fetches new versions by itself, but closes once when it changes to one. **If you have 0.1 or 0.2.0 and the Hub is gone after an update, start it again:** it is the new one by then, and from this version on it comes back by itself.
+- **The same light on cards without ray tracing.** There the rays now run in compute shaders, through the real triangles of the scene, moving things and characters included. Bounced light, reflections and the shade in corners look as they do on a card with ray hardware: in a room compared with a path tracer both come equally close, day and night. On a small Radeon 760M it takes about as long as its own ray hardware does.
+- **Calmer pictures.** Leaves and other fine edges flicker a third less. Bright window frames no longer leave glowing dots on the wall beside them, and the wall behind a turning fan or a passing figure stays clean instead of starting from grain.
+- **Trees in the evening.** Far trees near the camera turned black at dusk on cards with ray hardware. Near, middle and far ones now match, on every quality.
 
-Games also close at once and start sooner: at every end they wrote the driver's finished shaders into a file again, which could take seconds.
+If you still have 0.1 or 0.2.0 and the Hub is gone after an update, start it again: it is the new one by then. Since 0.2.1 it comes back by itself.
 
 ## What is new since 0.1
 
-- **Light.** Bounced light is worked out for every pixel, with rays where the card has them and without where it has not. In a room compared with a path tracer Ara on High comes nearer to it than Unreal 5.7 on Epic with hardware rays in four of five views, in about 7 ms instead of 10 on an RTX 4070 SUPER. The [figures and how to repeat them](https://github.com/Ara-Engine/ara/tree/main/core/tools/compare).
-- **A calm picture while things move.** Grain, spots and pixelated reflections are gone from moving chrome, corners and ceilings, and so are the dark patches in which car bodies mirrored their own inside. The edges of shadows lie closer to what casts them. Puddles on rough ground mirror the sky, and snow is smooth. On cards without ray tracing daylight no longer shines through roofs and walls, and a new level no longer starts in the light of the one before. **`ara shot --noise`** measures it for any moment of your game.
+- **Light.** Bounced light is worked out for every pixel, with rays through the real triangles of the scene. In a room compared with a path tracer Ara on High comes nearer to it than Unreal 5.7 on Epic with hardware rays in four of five views, in about 7 ms instead of 10 on an RTX 4070 SUPER. The [figures and how to repeat them](https://github.com/Ara-Engine/ara/tree/main/core/tools/compare).
+- **A calm picture while things move.** Grain, spots and pixelated reflections are gone from moving chrome, corners and ceilings, and so are the dark patches in which car bodies mirrored their own inside. The edges of shadows lie closer to what casts them. Puddles on rough ground mirror the sky, and snow is smooth. A new level no longer starts in the light of the one before. **`ara shot --noise`** measures it for any moment of your game.
 - **Reflections** show what is off the screen and behind you, on every quality.
 - **Dense models.** Scans with millions of triangles go in as they are.
 - **Liquids, smoke, fire and steam** move by themselves, push things and are pushed.
@@ -24,9 +26,9 @@ Games also close at once and start sooner: at every end they wrote the driver's 
 
 | | |
 |---|---|
-| **Windows** | `ara-setup-0.2.1.exe` installs the Hub, the engine and the command `ara` for your account. It is not signed, so Windows may ask: choose *More info*, then *Run anyway* |
-| **Linux** | Unpack `ara-hub-0.2.1-linux.zip` and start `AraHub`. It gets the engine for you |
-| **Only the engine** | `ara-engine-0.2.1-windows.zip` or `-linux.zip`: unpack it and call `ara help` |
+| **Windows** | `ara-setup-0.2.2.exe` installs the Hub, the engine and the command `ara` for your account. It is not signed, so Windows may ask: choose *More info*, then *Run anyway* |
+| **Linux** | Unpack `ara-hub-0.2.2-linux.zip` and start `AraHub`. It gets the engine for you |
+| **Only the engine** | `ara-engine-0.2.2-windows.zip` or `-linux.zip`: unpack it and call `ara help` |
 
 You need a 64-bit PC with a graphics card that speaks Vulkan 1.3, and the .NET 10 SDK, which `ara setup` or the Hub gets when it is missing. Games you pack need nothing installed.
 

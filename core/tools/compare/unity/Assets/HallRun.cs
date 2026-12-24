@@ -1,12 +1,11 @@
 // The hall of ../../hall.py in Unity's HDRP. The player goes through both lights, both ways of lighting and all five views by itself:
 // for each a linear picture (1 = 1000 cd/m2, as in the truth) and the time the graphics card takes at the measured size.
-//   Hall.exe -out FOLDER -width 2560 -height 1440 [-only day-rt]
+//   Hall.exe -out FOLDER -width 2560 -height 1440 [-only pv,ss]
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -33,39 +32,34 @@ public sealed class HallRun : MonoBehaviour
     IEnumerator Start()
     {
         DontDestroyOnLoad(gameObject);
-        var file = JsonUtility.FromJson<HallFile>(numbers.text); string folder = Arg("-out", "."), only = Arg("-only", ""); Directory.CreateDirectory(folder);
+        var file = JsonUtility.FromJson<HallFile>(numbers.text); string folder = Arg("-out", "."), ways = Arg("-ways", "pv,ss,rt"); bool measure = Arg("-measure", "1") == "1"; Directory.CreateDirectory(folder);
         int width = int.Parse(Arg("-width", "2560")), height = int.Parse(Arg("-height", "1440"));
         QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1; Application.runInBackground = true; Screen.SetResolution(640, 360, FullScreenMode.Windowed);
         var views = new (string name, HallView view)[] { ("hall", file.views.hall), ("statue", file.views.statue), ("table", file.views.table), ("court", file.views.court), ("lion", file.views.lion) };
-        var rows = new List<string> { "light,way,view,width,height,gpu_ms,gpu_ms_95,cpu_ms,frames,pace_ms" };
+        var rows = new List<string> { "light,way,view,width,height,ms" };
         var picture = new RenderTexture(1280, 720, 0, GraphicsFormat.R16G16B16A16_SFloat); var measured = new RenderTexture(width, height, 0, GraphicsFormat.R16G16B16A16_SFloat); picture.Create(); measured.Create();
-        File.WriteAllText(Path.Combine(folder, "device.txt"), $"{SystemInfo.graphicsDeviceName}\n{SystemInfo.graphicsDeviceType}\nUnity {Application.unityVersion}\nray tracing {SystemInfo.supportsRayTracing}\nframe timing {FrameTimingManager.IsFeatureEnabled()}\n");
+        File.WriteAllText(Path.Combine(folder, "device.txt"), $"{SystemInfo.graphicsDeviceName}\n{SystemInfo.graphicsDeviceType}\nUnity {Application.unityVersion}\nray tracing {SystemInfo.supportsRayTracing}\n");
         foreach (var light in new[] { "day", "night" })
         {
             yield return SceneManager.LoadSceneAsync(light);
             ProbeReferenceVolume.instance.SetActiveScene(SceneManager.GetSceneByName(light)); for (int i = 0; i < 60; i++) yield return null;
+            foreach (var probe in FindObjectsByType<HDAdditionalReflectionData>()) for (int n = 0; n < 2; n++) { probe.RequestRenderNextUpdate(); for (int i = 0; i < 30; i++) yield return null; }
             File.AppendAllText(Path.Combine(folder, "device.txt"), $"{light}: {Probes()}\n");
             var camera = Lens(light == "day"); var volume = new GameObject("way").AddComponent<Volume>(); volume.isGlobal = true; volume.priority = 50;
-            foreach (var way in new[] { "ss", "rt", "pv" })
+            foreach (var way in ways.Split(","))
             {
-                if (only != "" && only != light + "-" + way) continue;
-                volume.profile = Way(way == "rt", way != "pv", light == "day");
+                volume.profile = Way(way, light == "day");
                 foreach (var (name, view) in views)
                 {
                     camera.transform.position = V(view.eye); camera.transform.LookAt(V(view.target)); camera.fieldOfView = view.fov;
                     camera.targetTexture = picture; for (int i = 0; i < 260; i++) yield return null;
                     Write(picture, Path.Combine(folder, $"{light}-{name}-hdrp-{way}.npy"), light == "day" ? 1 : 1 / 512f);
+                    if (!measure) continue;
                     camera.targetTexture = measured; for (int i = 0; i < 120; i++) yield return null;
-                    var one = new FrameTiming[1]; var gpu = new List<double>(); var cpu = new List<double>(); ulong last = 0; float until = Time.realtimeSinceStartup + 4;
-                    while (Time.realtimeSinceStartup < until)
-                    {
-                        FrameTimingManager.CaptureFrameTimings(); yield return null;
-                        if (FrameTimingManager.GetLatestTimings(1, one) > 0 && one[0].frameStartTimestamp != last && one[0].gpuFrameTime > 0) { last = one[0].frameStartTimestamp; gpu.Add(one[0].gpuFrameTime); cpu.Add(one[0].cpuMainThreadFrameTime); }
-                    }
-                    // The pace of many pictures in a row, from an empty queue to an empty queue: the time of the graphics card as long as it has more to do than the processor
-                    Empty(measured); var watch = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 300; i++) yield return null; Empty(measured); double pace = watch.Elapsed.TotalMilliseconds / 300;
-                    gpu.Sort(); cpu.Sort(); string N(double x) => x.ToString("0.000", CultureInfo.InvariantCulture);
-                    rows.Add(string.Join(",", light, way, name, width, height, gpu.Count > 0 ? N(gpu[gpu.Count / 2]) : "", gpu.Count > 0 ? N(gpu[gpu.Count * 95 / 100]) : "", cpu.Count > 0 ? N(cpu[cpu.Count / 2]) : "", gpu.Count, N(pace)));
+                    // The pace of many pictures in a row, from an empty queue to an empty queue: the time of the graphics card as long as it has more to do than the processor. The quickest of ten
+                    // rows counts, since other programs on the desktop take their share of the card now and then
+                    double pace = 1e9; for (int row = 0; row < 10; row++) { Empty(measured); var watch = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 40; i++) yield return null; Empty(measured); pace = Math.Min(pace, watch.Elapsed.TotalMilliseconds / 40); }
+                    rows.Add(string.Join(",", light, way, name, width, height, pace.ToString("0.000", CultureInfo.InvariantCulture)));
                     File.WriteAllLines(Path.Combine(folder, "times.csv"), rows);
                 }
             }
@@ -95,16 +89,19 @@ public sealed class HallRun : MonoBehaviour
         return camera;
     }
 
-    /// Unity's ways to light a room in HDRP, each at quality "High" and with its baked probes: bounced light found in screen space (ss), with rays in the mode Unity calls "Performance", the one meant for games (rt),
-    /// or from the probes alone (pv).
-    static VolumeProfile Way(bool rays, bool gather, bool day)
+    /// Unity's ways to light a room in HDRP, each at quality "High" and with its baked probes: from the probes alone (pv), with bounced light found in screen space (ss), and with rays in the mode Unity calls
+    /// "Performance", the one meant for games (rt). What such a ray hits gets the plain sky instead of the probes, as if there were no walls: rt3 lets three tenths of it through. Other choices came out worse:
+    /// "Quality" gave no bounced light in the player, and occlusion is multiplied with traced light once more. The traced occlusion looks 20 m far at "High", so in a room it leaves nothing.
+    const float BestSky = .3f;
+    static VolumeProfile Way(string way, bool day)
     {
+        bool gather = way != "pv", rays = way.StartsWith("rt"); float sky = way.Length > 2 ? int.Parse(way.Substring(2)) / 10f : BestSky; const RayTracingMode mode = RayTracingMode.Performance;
         var p = ScriptableObject.CreateInstance<VolumeProfile>();
         void High(VolumeComponentWithQuality c) { c.quality.overrideState = true; c.quality.levelAndOverride = (2, false); }
         var exposure = p.Add<Exposure>(); exposure.mode.Override(ExposureMode.Fixed); exposure.fixedExposure.Override(day ? Day : Night); exposure.compensation.Override(0);
-        var gi = p.Add<GlobalIllumination>(); High(gi); gi.enable.Override(gather); gi.tracing.Override(rays ? RayCastingMode.RayTracing : RayCastingMode.RayMarching); gi.mode.Override(RayTracingMode.Performance);
-        var ssr = p.Add<ScreenSpaceReflection>(); High(ssr); ssr.enabled.Override(true); ssr.tracing.Override(rays ? RayCastingMode.RayTracing : RayCastingMode.RayMarching); ssr.mode.Override(RayTracingMode.Performance); ssr.usedAlgorithm.Override(ScreenSpaceReflectionAlgorithm.PBRAccumulation);
-        var ao = p.Add<ScreenSpaceAmbientOcclusion>(); High(ao); ao.intensity.Override(1); ao.rayTracing.Override(rays);
+        var gi = p.Add<GlobalIllumination>(); High(gi); gi.enable.Override(gather); gi.tracing.Override(rays ? RayCastingMode.RayTracing : RayCastingMode.RayMarching); gi.mode.Override(mode); gi.ambientProbeDimmer.Override(sky);
+        var ssr = p.Add<ScreenSpaceReflection>(); High(ssr); ssr.enabled.Override(true); ssr.tracing.Override(rays ? RayCastingMode.RayTracing : RayCastingMode.RayMarching); ssr.mode.Override(mode); ssr.usedAlgorithm.Override(ScreenSpaceReflectionAlgorithm.PBRAccumulation);
+        var ao = p.Add<ScreenSpaceAmbientOcclusion>(); High(ao); ao.intensity.Override(rays ? 0 : 1); ao.rayTracing.Override(false);
         var contact = p.Add<ContactShadows>(); High(contact); contact.enable.Override(true);
         var shadows = p.Add<HDShadowSettings>(); shadows.maxShadowDistance.Override(60);
         return p;
@@ -112,8 +109,9 @@ public sealed class HallRun : MonoBehaviour
 
     static void Write(RenderTexture t, string path, float scale)
     {
-        var r = AsyncGPUReadback.Request(t, 0, TextureFormat.RGBAFloat); r.WaitForCompletion(); var data = r.GetData<float>().ToArray(); if (scale != 1) for (int i = 0; i < data.Length; i++) data[i] *= scale;
-        string head = $"{{'descr': '<f4', 'fortran_order': False, 'shape': ({t.height}, {t.width}, 4), }}"; head = head.PadRight((10 + head.Length + 1 + 63) / 64 * 64 - 11) + "\n";
-        using var f = new BinaryWriter(File.Create(path)); f.Write(new byte[] { 0x93, 0x4E, 0x55, 0x4D, 0x50, 0x59, 1, 0 }); f.Write((ushort)head.Length); f.Write(Encoding.ASCII.GetBytes(head)); var bytes = new byte[data.Length * 4]; Buffer.BlockCopy(data, 0, bytes, 0, bytes.Length); f.Write(bytes);
+        var r = AsyncGPUReadback.Request(t, 0, TextureFormat.RGBAFloat); r.WaitForCompletion(); var data = r.GetData<float>().ToArray(); var bytes = new byte[t.width * t.height * 6];
+        for (int i = 0, k = 0; i < data.Length; i++) if ((i & 3) != 3) { ushort h = Mathf.FloatToHalf(data[i] * scale); bytes[k++] = (byte)h; bytes[k++] = (byte)(h >> 8); }
+        string head = $"{{'descr': '<f2', 'fortran_order': False, 'shape': ({t.height}, {t.width}, 3), }}"; head = head.PadRight((10 + head.Length + 1 + 63) / 64 * 64 - 11) + "\n";
+        using var f = new BinaryWriter(File.Create(path)); f.Write(new byte[] { 0x93, 0x4E, 0x55, 0x4D, 0x50, 0x59, 1, 0 }); f.Write((ushort)head.Length); f.Write(Encoding.ASCII.GetBytes(head)); f.Write(bytes);
     }
 }

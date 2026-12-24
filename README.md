@@ -77,7 +77,7 @@ Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with
 - **Places.** Lands with erosion, rivers, lakes, an ocean, planets, roads, forests and meadows up to the horizon, weather that wets and snows things in, day and night, and thirty materials that need no textures. Mountains look like rock from any distance and never like a repeated photo.
 - **Surfaces.** 870 scanned ones to search, and any photo becomes one without seams, with its relief.
 - **Buildings.** Houses from a floor plan in a few lines: rooms, doors that open for players and walkers, windows, lamps, signs, and light that comes in through the glass and stays out of closed rooms.
-- **Light.** Bounced light without baking, worked out for every pixel, that follows a switch within half a second. Reflections of what is off the screen too, shadows that soften with distance, volumetric fog and clouds, a look for each place. It uses ray tracing where the card has it and does without where it has not.
+- **Light.** Bounced light without baking, worked out for every pixel, that follows a switch within half a second. Reflections of what is off the screen too, shadows that soften with distance, volumetric fog and clouds, a look for each place. The rays run on ray tracing hardware where the card has it and in compute shaders where it has not, with the same picture.
 - **Detail.** Scans with millions of triangles go in as they are. Every part of them is drawn just as fine as can be seen, so a thousand such statues in one picture are no problem.
 - **Liquids, fire and steam.** They move by themselves on the graphics card: water that fills a tank and leaks through the hole you shot in it, molten iron that runs down a channel, cools and glows on what it touches, smoke that finds its way out through a door. Moving things push them and are carried by them, and code can ask how many litres are where.
 - **Digging.** Any land can be dug and filled, by a player or by a shell, down to caves with ore. Asteroids and small planets too, and worlds of blocks.
@@ -156,7 +156,7 @@ FLIP says how different a picture looks to the eye from the path traced one: 0 i
 | from the garden | 0.113 | **0.106** | **5.1 ms** | 8.5 ms |
 | the bronze lion | **0.150** | 0.168 | **7.0 ms** | 9.8 ms |
 
-One room is not every game. Unreal draws finer shade in the folds of the statue, and it ran from its editor's program instead of a packed game. Its High setting, with rays that need no hardware, takes 7.7 ms on average here, close to Ara's 7.0. On a card without ray tracing Ara's light is less exact: a FLIP of 0.22 instead of 0.13 on average. Everything needed to repeat this, what else was tried and what did not work out is in [core/tools/compare](core/tools/compare).
+One room is not every game. Unreal draws finer shade in the folds of the statue, and it ran from its editor's program instead of a packed game. Its High setting, with rays that need no hardware, takes 7.7 ms on average here, close to Ara's 7.0. On a card without ray tracing Ara follows the same rays in compute shaders and comes equally close: a FLIP of 0.13 on average with and without. Everything needed to repeat this, what else was tried and what did not work out is in [core/tools/compare](core/tools/compare).
 
 In your own game `ara shot . out.png --truth` puts a path traced picture of the same moment beside Ara's, and says how far apart the two are.
 

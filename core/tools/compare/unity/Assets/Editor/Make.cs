@@ -19,7 +19,7 @@ public static class Make
     public static void Pipeline()
     {
         Directory.CreateDirectory("Assets/Settings"); PlayerSettings.colorSpace = ColorSpace.Linear; PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false); PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, new[] { GraphicsDeviceType.Direct3D12 });
-        PlayerSettings.enableFrameTimingStats = true; PlayerSettings.runInBackground = true; PlayerSettings.productName = "Hall"; PlayerSettings.companyName = "Truth"; PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+        PlayerSettings.runInBackground = true; PlayerSettings.productName = "Hall"; PlayerSettings.companyName = "Truth"; PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
         var asset = ScriptableObject.CreateInstance<HDRenderPipelineAsset>(); AssetDatabase.CreateAsset(asset, "Assets/Settings/HDRP.asset"); var s = asset.currentPlatformRenderPipelineSettings;
         s.supportSSGI = s.supportSSR = s.supportSSAO = s.supportMotionVectors = s.supportRayTracing = true; s.supportedRayTracingMode = RenderPipelineSettings.SupportedRayTracingMode.Both; s.colorBufferFormat = RenderPipelineSettings.ColorBufferFormat.R16G16B16A16;
         s.supportedLitShaderMode = RenderPipelineSettings.SupportedLitShaderMode.DeferredOnly; s.lightProbeSystem = RenderPipelineSettings.LightProbeSystem.AdaptiveProbeVolumes;
@@ -65,9 +65,9 @@ public static class Make
             var fog = profile.Add<Fog>(); fog.enabled.Override(false); foreach (var c in profile.components) AssetDatabase.AddObjectToAsset(c, profile); EditorUtility.SetDirty(profile);
             var volume = new GameObject("sky").AddComponent<Volume>(); volume.isGlobal = true; volume.sharedProfile = profile;
             var still = new GameObject("still sky").AddComponent<StaticLightingSky>(); still.profile = profile; still.staticLightingSkyUniqueID = (int)SkyType.HDRI;
-            // One reflection probe the size of the room, baked with the light probes
+            // One reflection probe the size of the room. The player draws it once, when the baked light is there: the editor bakes it before that, and it showed a room as bright as the garden
             var place = new GameObject("reflections"); place.transform.position = new Vector3(-6, 2.3f, -4); place.AddComponent<ReflectionProbe>(); var probe = place.AddComponent<HDAdditionalReflectionData>();
-            probe.mode = ProbeSettings.Mode.Baked; probe.influenceVolume.shape = InfluenceShape.Box; probe.influenceVolume.boxSize = new Vector3(12, 4.6f, 8); probe.influenceVolume.boxBlendDistancePositive = probe.influenceVolume.boxBlendDistanceNegative = Vector3.one * .3f; probe.settingsRaw.proxySettings.useInfluenceVolumeAsProxyVolume = true;
+            probe.mode = ProbeSettings.Mode.Realtime; probe.realtimeMode = ProbeSettings.RealtimeMode.OnDemand; probe.influenceVolume.shape = InfluenceShape.Box; probe.influenceVolume.boxSize = new Vector3(12.7f, 5.3f, 8.7f); /* the walls lie inside of where it fades out */ probe.influenceVolume.boxBlendDistancePositive = probe.influenceVolume.boxBlendDistanceNegative = Vector3.one * .3f; probe.settingsRaw.proxySettings.useInfluenceVolumeAsProxyVolume = true;
             EditorSceneManager.SaveScene(scene, Scene(light));
         }
         var boot = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single); new GameObject("run").AddComponent<HallRun>().numbers = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/hall.json"); EditorSceneManager.SaveScene(boot, Scene("boot"));
@@ -86,7 +86,11 @@ public static class Make
             typeof(ProbeVolumeBakingSet).GetMethod("SetDefaults", hidden).Invoke(set, null); set.minDistanceBetweenProbes = .5f; AssetDatabase.CreateAsset(set, path); string id = AssetDatabase.AssetPathToGUID(scene.path);
             typeof(ProbeVolumeBakingSet).GetMethod("AddScene", hidden).Invoke(set, new object[] { id, null }); set.SetSceneBaking(id, true); ProbeReferenceVolume.instance.SetActiveBakingSet(set);
             Lightmapping.lightingSettings = new LightingSettings { bakedGI = true, realtimeGI = false, mixedBakeMode = MixedLightingMode.IndirectOnly, lightmapper = LightingSettings.Lightmapper.ProgressiveGPU, lightmapResolution = 4, indirectSampleCount = 256, environmentSampleCount = 256, maxBounces = 6, lightmapMaxSize = 512 };
-            EditorSceneManager.SaveScene(scene); AssetDatabase.SaveAssets(); bool ok = Lightmapping.Bake(); var mirror = UnityEngine.Object.FindAnyObjectByType<HDAdditionalReflectionData>(); Debug.Log($"MAKE reflections {light} {(mirror.bakedTexture == null ? "MISSING" : mirror.bakedTexture.width + " " + AssetDatabase.GetAssetPath(mirror.bakedTexture))}"); EditorSceneManager.SaveScene(scene); AssetDatabase.SaveAssets(); Debug.Log($"MAKE bake {light} {ok}");
+            EditorSceneManager.SaveScene(scene); AssetDatabase.SaveAssets();
+            // HDRP bakes with a black sky unless it has drawn a picture before, with the sky set to "static"
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>($"Assets/Settings/{light}.asset"); profile.TryGet(out VisualEnvironment around); around.skyAmbientMode.value = SkyAmbientMode.Static;
+            var eye = new GameObject("eye").AddComponent<Camera>(); eye.gameObject.AddComponent<HDAdditionalCameraData>(); eye.targetTexture = new RenderTexture(64, 64, 24); for (int i = 0; i < 4; i++) eye.Render();
+            bool ok = Lightmapping.Bake(); UnityEngine.Object.DestroyImmediate(eye.gameObject); around.skyAmbientMode.value = SkyAmbientMode.Dynamic; EditorSceneManager.SaveScene(scene); AssetDatabase.SaveAssets(); Debug.Log($"MAKE bake {light} {ok}");
         }
     }
 

@@ -7,7 +7,7 @@ for way in ways:
         for view in ("hall", "statue", "table", "court", "lion"):
             if any(r.startswith(f"{light},{way},{view},{w},") for r in rows): continue
             folder = f"{here}/Saved/Profiling/CSV"; shutil.rmtree(folder, ignore_errors=True)
-            words = ",".join([f"{k} {v}" for k, v in cvars(way).items()] + ["r.GPUStatsEnabled 1", "r.GPUCsvStatsEnabled 1", "csvprofile frames=2500"])
+            words = ",".join([f"{k} {v}" for k, v in cvars(way).items()] + ["r.GPUStatsEnabled 1", "r.GPUCsvStatsEnabled 1", "csvprofile frames=1500"])
             try: subprocess.run([ue, f"{here}/Hall.uproject", f"/Game/Maps/{light}_{view}", "-game", "-RenderOffscreen", "-windowed", f"-ResX={w}", f"-ResY={h}", "-ForceRes", "-unattended", "-NoSplash", "-NoSound", "-NoCrashDialog", "-csvCompression=0", "-ExitAfterCsvProfiling", f"-ExecCmds={words}", f"-abslog={out}/unreal-{way}-{light}-{view}.log"] + ([] if way.endswith("rt") else ["-noraytracing"]), timeout=240, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except subprocess.TimeoutExpired: print("TOO LONG", way, light, view, flush=True); continue
             files = glob.glob(f"{folder}/*.csv")

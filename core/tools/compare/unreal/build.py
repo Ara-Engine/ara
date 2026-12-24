@@ -4,6 +4,10 @@ import unreal as u, json, math, os, traceback
 here = os.path.dirname(os.path.abspath(__file__)); hall = json.load(open(f"{here}/../hall.json")); done = f"{here}/build.txt"
 def at(p): return u.Vector(p[0] * 100, p[2] * 100, p[1] * 100)   # glTF to Unreal: centimetres, y and z change places
 EV = math.log2(1000 / 1.2)   # 1 in the picture is 1000 cd/m2 by day, 9 stops less by night
+def one_sided(m):   # Blender writes every material as two-sided, and for those Lumen's distance fields leave the inside of a wall open: the light falls through it. Leaves stay as they are
+    if m is None or m.get_base_material().get_editor_property("blend_mode") != u.BlendMode.BLEND_OPAQUE: return
+    if isinstance(m, u.Material): m.set_editor_property("two_sided", False); u.MaterialEditingLibrary.recompile_material(m); return
+    o = m.get_editor_property("base_property_overrides"); o.set_editor_property("override_two_sided", True); o.set_editor_property("two_sided", False); m.set_editor_property("base_property_overrides", o); u.MaterialEditingLibrary.update_material_instance(m)
 def build():
     levels = u.get_editor_subsystem(u.LevelEditorSubsystem); actors = u.get_editor_subsystem(u.EditorActorSubsystem); tools = u.AssetToolsHelpers.get_asset_tools(); meshes = u.get_editor_subsystem(u.StaticMeshEditorSubsystem); make = u.MaterialEditingLibrary
     levels.new_level("/Game/Maps/work")
@@ -13,10 +17,11 @@ def build():
     for a in actors.get_all_level_actors():
         if not isinstance(a, u.StaticMeshActor): continue
         c = a.static_mesh_component; m = c.static_mesh
-        if "Chandelier" in m.get_name(): c.set_cast_shadow(False)  # a lamp hangs in the middle of it, and seen from there its stem is all around
+        if "Chandelier" in a.get_actor_label(): c.set_cast_shadow(False)  # a lamp hangs in the middle of it, and seen from there its stem is all around
         c.set_mobility(u.ComponentMobility.STATIC); triangles += m.get_num_triangles(0)
         if m.get_name() in seen: continue
         seen.add(m.get_name()); solid = all(c.get_material(i) is None or c.get_material(i).get_base_material().get_editor_property("blend_mode") in (u.BlendMode.BLEND_OPAQUE, u.BlendMode.BLEND_MASKED) for i in range(c.get_num_materials()))
+        for i in range(c.get_num_materials() if solid else 0): one_sided(c.get_material(i))
         n = m.get_editor_property("nanite_settings")
         if solid and not n.enabled: n.enabled = True; meshes.set_nanite_settings(m, n, True)
         nanite += solid
