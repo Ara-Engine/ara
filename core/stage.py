@@ -1510,7 +1510,7 @@ inline uint4 AraEnter(AraKnot knot, float3 origin, float3 rcpDirection, float be
 	const float4 ay = float4((knot.low.yyyy >> each) & 255) * per.y + first.y, by = float4((knot.high.yyyy >> each) & 255) * per.y + first.y;
 	const float4 az = float4((knot.low.zzzz >> each) & 255) * per.z + first.z, bz = float4((knot.high.zzzz >> each) & 255) * per.z + first.z;
 	const float4 near = max(max(min(ax, bx), min(ay, by)), max(min(az, bz), 0)), far = min(min(max(ax, bx), max(ay, by)), min(max(az, bz), best));
-	return select(and(near <= far, knot.child != ara_none), (asuint(near) & ~3u) | uint4(0, 1, 2, 3), (uint4)~0u);
+	return select(and(near <= far, knot.child != ARA_NONE), (asuint(near) & ~3u) | uint4(0, 1, 2, 3), (uint4)~0u);
 }
 inline uint4 AraSorted(uint4 k)
 {
@@ -1525,19 +1525,19 @@ inline uint4 AraSorted(uint4 k)
     text = replace(text[:start], "		hit.primitiveID = prim.primitiveID();\n", "", "raytracingHF")+"		bestHit = hit;\n"+text[end+len("		else\n		{\n			bestHit = hit;\n		}\n"):]
     start = text.index("		if (prim.flags & BVH_PRIMITIVE_FLAG_TRANSPARENT)\n"); end = text.index("		return true;\n", start)
     text = text[:start]+text[end:]
-    for name, found, limit in (("inline RayHit TraceRay_Closest(", "{\n				const float before = bestHit.distance;\n				IntersectTriangle(ray, bestHit, prim, rng);\n				if (bestHit.distance < before) met = at & ~ara_leaf;\n			}\n", "bestHit.distance"), ("inline bool TraceRay_Any(", "if (IntersectTriangleANY(ray, prim, rng)) return true;\n", "ray.TMax")):
+    for name, found, limit in (("inline RayHit TraceRay_Closest(", "{\n				const float before = bestHit.distance;\n				IntersectTriangle(ray, bestHit, prim, rng);\n				if (bestHit.distance < before) met = at & ~ARA_LEAF;\n			}\n", "bestHit.distance"), ("inline bool TraceRay_Any(", "if (IntersectTriangleANY(ray, prim, rng)) return true;\n", "ray.TMax")):
         start = text.index(name); start = text.index("	const float3 rcpDirection = rcp(ray.Direction);\n", start)
         text = text[:start]+"	const float3 rcpDirection = rcp(select(abs(ray.Direction) < 0.0000001, 0.0000001, ray.Direction));\n"+text[text.index("\n", start)+1:]
         a = text.index("	const uint primitiveCount = ", start); b = text.index("	} while (", a); b = text.index("\n", b)+1
         text = text[:a]+"""	// Two trees, of what stands still and of what moves, see tree.inl
 	const uint still = primitiveCounterBuffer[0], moves = primitiveCounterBuffer[1];
-	uint at = still ? ara_still : 0, met = ara_none;
+	uint at = still ? ARA_STILL : 0, met = ARA_NONE;
 	if (still && moves) stack[stackpos++][groupIndex] = 0;
 	[loop] while (still + moves > 0)
 	{
-		[branch] if (at & ara_leaf)
+		[branch] if (at & ARA_LEAF)
 		{
-			const BVHPrimitive prim = primitiveBuffer.Load<BVHPrimitive>((at & ~ara_leaf) * sizeof(BVHPrimitive));
+			const BVHPrimitive prim = primitiveBuffer.Load<BVHPrimitive>((at & ~ARA_LEAF) * sizeof(BVHPrimitive));
 			if (prim.flags & mask)
 				"""+found+"""		}
 		else
@@ -1556,7 +1556,7 @@ inline uint4 AraSorted(uint4 k)
 		if (stackpos == 0) break;
 		at = stack[--stackpos][groupIndex];
 	}
-"""+("	if (met != ara_none) bestHit.primitiveID = primitiveBuffer.Load<BVHPrimitive>(met * sizeof(BVHPrimitive)).primitiveID();\n" if "Closest" in name else "")+text[b:]
+"""+("	if (met != ARA_NONE) bestHit.primitiveID = primitiveBuffer.Load<BVHPrimitive>(met * sizeof(BVHPrimitive)).primitiveID();\n" if "Closest" in name else "")+text[b:]
     return text
 
 
@@ -1574,9 +1574,10 @@ struct AraKnot
 	uint3 high;
 	uint2 spare;
 };
-static const uint ara_none = ~0u;
-static const uint ara_leaf = 1u << 31;
-static const uint ara_still = 60000; // where the tree of what stands still begins: most_moving in tree.inl
+// Not "static const": every shader would carry them, also those that never use them, and NVIDIA's compiler then made the materials take almost twice as long
+#define ARA_NONE (~0u)
+#define ARA_LEAF (1u << 31)
+#define ARA_STILL 60000 // where the tree of what stands still begins: most_moving in tree.inl
 
 #endif // WI_SHADERINTEROP_BVH_H""", "ShaderInterop_BVH")
 

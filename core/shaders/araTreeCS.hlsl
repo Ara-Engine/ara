@@ -37,9 +37,9 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	const float3 per = rcp(asfloat(power << 23));
 	for (uint k = 0; k < 4; ++k)
 	{
-		knot.child[k] = ara_none;
+		knot.child[k] = ARA_NONE;
 		if (k >= many) continue;
-		knot.child[k] = child[k] < leaves ? push.base + child[k] : box[k].LeftChildIndex | ara_leaf;
+		knot.child[k] = child[k] < leaves ? push.base + child[k] : box[k].LeftChildIndex | ARA_LEAF;
 		const uint3 a = clamp(floor((box[k].min - low) * per - 0.01), 0, 255), b = clamp(ceil((box[k].max - low) * per + 0.01), 0, 255);
 		knot.low |= a << (k * 8); knot.high |= b << (k * 8);
 	}
