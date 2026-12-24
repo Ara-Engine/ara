@@ -2,7 +2,7 @@
 so the download stays untouched and an upgrade that moves something fails here with a clear message."""
 import re
 from pathlib import Path
-from stage import replace
+from stage import here, replace
 
 
 def light_rays(text):
@@ -646,14 +646,15 @@ def clear_some(text):
 	{
 		static VkCommandBuffer buffer(GraphicsDevice_Vulkan& device, CommandList cmd) { return device.GetCommandList(cmd).GetCommandBuffer(); }
 		static VkDevice device(GraphicsDevice_Vulkan& device) { return device.device; }
+		static VkImage image(const Texture& texture) { return to_internal(&texture)->resource; }
 		static uint32_t number(GraphicsDevice_Vulkan& device, CommandList cmd, bool* compute) { auto& list = device.GetCommandList(cmd); *compute = list.queue == QUEUE_COMPUTE; return list.id; }
 		static bool can_watch(GraphicsDevice_Vulkan& device) { return device.features_1_2.hostQueryReset && device.features2.features.pipelineStatisticsQuery; }
 	};
 }
 namespace ara
 {
-	// coloured: those parts, by number, whose colours are cleared too
-	void clear_parts(wi::graphics::CommandList cmd, const wi::graphics::Rect* parts, uint32_t count, uint32_t coloured)
+	// deep, coloured: those parts, by number, whose depth and whose colours are cleared
+	void clear_parts(wi::graphics::CommandList cmd, const wi::graphics::Rect* parts, uint32_t count, uint32_t deep, uint32_t coloured)
 	{
 		auto& device = *static_cast<wi::graphics::GraphicsDevice_Vulkan*>(wi::graphics::GetDevice());
 		VkClearAttachment what[2] = {};
@@ -664,11 +665,25 @@ namespace ara
 		uint32_t counts[2] = {};
 		for (uint32_t i = 0; i < std::min(count, 16u); ++i)
 			for (uint32_t k = 0; k < 2; ++k)
-				if (k == 0 || coloured >> i & 1)
+				if ((k == 0 ? deep : coloured) >> i & 1)
 					rects[k][counts[k]++] = { { { parts[i].left, parts[i].top }, { uint32_t(parts[i].right - parts[i].left), uint32_t(parts[i].bottom - parts[i].top) } }, 0, 1 };
 		for (uint32_t k = 0; k < 2; ++k)
 			if (counts[k] > 0)
 				vkCmdClearAttachments(wi::graphics::CommandQueue::buffer(device, cmd), 1, &what[k], counts[k], rects[k]);
+	}
+	// Copies parts of one depth texture to the same places in another
+	void copy_depth(wi::graphics::CommandList cmd, const wi::graphics::Texture& from, const wi::graphics::Texture& to, const wi::graphics::Rect* parts, uint32_t count)
+	{
+		auto& device = *static_cast<wi::graphics::GraphicsDevice_Vulkan*>(wi::graphics::GetDevice());
+		static thread_local std::vector<VkImageCopy> copies;
+		copies.clear();
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			const VkImageSubresourceLayers layers = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
+			const VkOffset3D at = { parts[i].left, parts[i].top, 0 };
+			copies.push_back({ layers, at, layers, at, { uint32_t(parts[i].right - parts[i].left), uint32_t(parts[i].bottom - parts[i].top), 1 } });
+		}
+		vkCmdCopyImage(wi::graphics::CommandQueue::buffer(device, cmd), wi::graphics::CommandQueue::image(from), VK_IMAGE_LAYOUT_GENERAL, wi::graphics::CommandQueue::image(to), VK_IMAGE_LAYOUT_GENERAL, count, copies.data()); // the layout of COPY_SRC and COPY_DST
 	}
 }
 
@@ -793,22 +808,32 @@ def watched(text):
 
 
 def lasting_maps(text):
-    """Shadow maps last. That of a lamp keeps its place in the atlas and is drawn again only when something moves in its light, now and then to be safe, and less often
-    far away. Of the sun's maps the wide ones, which reach beyond 40 m, take turns. Before, every map was cleared and drawn for every picture."""
+    """Shadow maps last: here they get places in the atlas that they keep, and the sun's maps stay where they are until the view has moved on. What is drawn into them, and how often,
+    is decided in shadowmaps.inl. Before, every map was cleared and drawn for every picture."""
     where = "wiRenderer.cpp"
     text = replace(text, "namespace wi::renderer\n{\n", """namespace ara
 {
 	extern int viewer;
-	void clear_parts(wi::graphics::CommandList cmd, const wi::graphics::Rect* parts, uint32_t count, uint32_t coloured); // wiGraphicsDevice_Vulkan.cpp
+	void clear_parts(wi::graphics::CommandList cmd, const wi::graphics::Rect* parts, uint32_t count, uint32_t deep, uint32_t coloured); // wiGraphicsDevice_Vulkan.cpp
+	void copy_depth(wi::graphics::CommandList cmd, const wi::graphics::Texture& from, const wi::graphics::Texture& to, const wi::graphics::Rect* parts, uint32_t count);
+	constexpr int TILES = 16; // maps are wiped in squares of a sixteenth of their width
+	struct MapLayer // what stands still in the light of one side of a lamp or in one map of the sun, see shadowmaps.inl
+	{
+		uint64_t visited = 0, drawn = 0, changed = 0; // the last pictures that looked after it, that drew it, and in which it was turned or something else stood there
+		uint64_t aim = 0, things = 0;
+		bool lasts = false, saved = false; // the map shows it, and there is a copy
+		uint16_t over[TILES] = {}; // the squares where something was drawn over it, by rows
+	};
 	struct ShadowMap
 	{
 		wi::rectpacker::Rect place = {}; // in the atlas, with all its sides or steps. Empty when it has none
 		int level = -1; // halved this many times
-		uint64_t wanted = 0, drawn = 0; // the last pictures that asked for it, and that drew it
-		uint64_t sight = 0; // what was in its light then
+		uint64_t wanted = 0; // the last picture that asked for it
+		uint64_t aim = 0, sight = 0; // when it was turned last, and what it lies in
 		float own[10] = {}; // where the lamp stood, how it was turned, its range, cone and size
-		uint32_t sides = 0; // those of a lamp that shines all around which have been drawn since
-		uint32_t glass = 0; // which steps of the sun's map hold something that colours light, see coloured_maps. Of a lamp: 1 it does, 2 it did
+		bool sun = false, drifts = false; // smoke or water was in its light
+		uint32_t glass = 0; // by side: something there colours light, see coloured_maps
+		MapLayer layers[6];
 	};
 	static wi::unordered_map<uint64_t, ShadowMap> shadow_maps; // by light and viewer
 	static wi::rectpacker::State shadow_atlas;
@@ -916,7 +941,7 @@ namespace wi::renderer
 					for (auto it = ara::shadow_maps.begin(); it != ara::shadow_maps.end();)
 					{
 						if (it->second.wanted + 300 < frame) { it = ara::shadow_maps.erase(it); continue; }
-						if (it->second.wanted != frame && it->second.place.w > 0)
+						if ((it->second.wanted != frame || int(it->first % 8) != ara::viewer) && it->second.place.w > 0) // the other half of a split screen wants its own in the same picture
 						{
 							if (all)
 							{
@@ -925,7 +950,11 @@ namespace wi::renderer
 								ara::shadow_atlas.add_rect(rect);
 								others.push_back(&it->second);
 							}
-							else it->second.place = {};
+							else // somebody else draws there now
+							{
+								it->second.place = {};
+								for (auto& layer : it->second.layers) layer.lasts = false;
+							}
 						}
 						++it;
 					}
@@ -953,6 +982,8 @@ namespace wi::renderer
 				desc.layout = ResourceState::SHADER_RESOURCE;
 				device->CreateTexture(&desc, nullptr, &shadowMapAtlas);
 				device->SetName(&shadowMapAtlas, "shadowMapAtlas");
+				device->CreateTexture(&desc, nullptr, &shadowMapAtlas_Still);
+				device->SetName(&shadowMapAtlas_Still, "shadowMapAtlas_Still");
 				desc.format = format_rendertarget_shadowmap;
 				desc.bind_flags = BindFlag::RENDER_TARGET | BindFlag::SHADER_RESOURCE;
 				desc.clear.color[0] = 1;
@@ -969,165 +1000,44 @@ namespace wi::renderer
 """ + text[b:]
     # The wide maps of the sun
     text = replace(text, "inline void CreateDirLightShadowCams(const LightComponent& light, CameraComponent camera, SHCAM* shcams, size_t shcam_count, const wi::rectpacker::Rect& shadow_rect, const Sphere* dedicated_shadows = nullptr, size_t dedicated_shadow_count = 0)\n{\n",
-"""struct WideMap { SHCAM look; XMFLOAT3 center; uint64_t seen = 0, drawn = 0, sight = 0; };
-static wi::unordered_map<uint64_t, WideMap> wide_maps;
-inline uint64_t wide_map_key(const LightComponent& light, int cascade) { return (uint64_t(&light) * 8 + ara::viewer) * 8 + cascade; }
-// Whether the step of the sun's shadow is to be drawn for this picture
-inline bool wide_map_due(const LightComponent& light, int cascade) { auto it = wide_maps.find(wide_map_key(light, cascade)); return it == wide_maps.end() || it->second.drawn == device->GetFrameCount(); }
+"""struct SunMap // one step of the shadow of the sun, for one viewer
+{
+	SHCAM look;
+	XMFLOAT3 center, to;
+	uint64_t seen = 0, looked = 0, sight = 0; // the last picture that asked for it, that turned it, and what it lies in
+};
+static Texture shadowMapAtlas_Still; // copies of still layers, at the same places as in shadowMapAtlas
+static wi::unordered_map<uint64_t, SunMap> sun_maps;
+inline uint64_t sun_map_key(const LightComponent& light, int step) { return (uint64_t(&light) * 8 + ara::viewer) * 8 + step; }
 inline void CreateDirLightShadowCams(const LightComponent& light, CameraComponent camera, SHCAM* shcams, size_t shcam_count, const wi::rectpacker::Rect& shadow_rect, const Sphere* dedicated_shadows = nullptr, size_t dedicated_shadow_count = 0)
 {
 """, where)
     text = replace(text, "			shcams[cascade].view_projection = XMMatrixMultiply(lightView, lightProjection);\n		}\n", "			shcams[cascade].view_projection = XMMatrixMultiply(lightView, lightProjection);\n		}\n@@", where)
     a = text.index("@@"); b = text.index("\n	}\n", a)
     text = text[:a] + text[a+2:b] + """
+		// It stays where it is until the view has left its middle or the sun has moved on by half a dot
 		const int step = cascade - int(dedicated_shadow_count);
-		if (step >= 2 && shcam_count > 1)
+		if (step >= 0 && shcam_count > 1)
 		{
-			const uint64_t frame = device->GetFrameCount(), pace = step == 2 ? 2 : 4;
-			WideMap& kept = wide_maps[wide_map_key(light, cascade)];
-			const uint64_t sight = ara::mix(ara::mix(ara::atlas_number, &shadow_rect.w, sizeof(shadow_rect.w) + sizeof(shadow_rect.h) + sizeof(shadow_rect.x) + sizeof(shadow_rect.y)), uint32_t(radius));
+			const uint64_t frame = device->GetFrameCount();
+			SunMap& kept = sun_maps[sun_map_key(light, step)];
+			const uint64_t sight = ara::mix(ara::mix(ara::atlas_number, &shadow_rect.w, sizeof(shadow_rect.w) + sizeof(shadow_rect.h) + sizeof(shadow_rect.x) + sizeof(shadow_rect.y)), uint32_t(radius * 4));
 			if (kept.seen != frame)
 			{
-				const bool lasts = kept.seen + 1 == frame && kept.sight == sight && frame % pace != uint64_t(step - 2) && kept.drawn + pace > frame
-					&& XMVectorGetX(XMVector3Length(XMVectorSubtract(center, XMLoadFloat3(&kept.center)))) < radius * 0.06f;
-				kept.seen = frame;
-				if (!lasts)
+				if (kept.seen + 1 != frame || kept.sight != sight || XMVectorGetX(XMVector3Length(XMVectorSubtract(center, XMLoadFloat3(&kept.center)))) > radius * (step < 2 ? 0.08f : 0.06f)
+					|| XMVectorGetX(XMVector3Length(XMVectorSubtract(to, XMLoadFloat3(&kept.to)))) > 0.001f + 0.0004f * step)
 				{
 					kept.look = shcams[cascade];
 					kept.sight = sight;
-					kept.drawn = frame;
+					kept.looked = frame;
 					XMStoreFloat3(&kept.center, center);
+					XMStoreFloat3(&kept.to, to);
 				}
+				kept.seen = frame;
 			}
 			shcams[cascade] = kept.look;
 		}""" + text[b:]
-    # Draw what is due
-    text = replace(text, """			&shadowMapAtlas,
-			RenderPassImage::LoadOp::CLEAR,""", """			&shadowMapAtlas,
-			ara::atlas_empty ? RenderPassImage::LoadOp::CLEAR : RenderPassImage::LoadOp::LOAD,""", where)
-    text = replace(text, """			&shadowMapAtlas_Transparent,
-			RenderPassImage::LoadOp::CLEAR,""", """			&shadowMapAtlas_Transparent,
-			ara::atlas_empty ? RenderPassImage::LoadOp::CLEAR : RenderPassImage::LoadOp::LOAD,""", where)
-    text = replace(text, """	// Light shadows will be heavily batched by view instancing into all available viewports:
-""", """	ara::atlas_empty = false;
-
-	// What is in the light of each lamp, and whether it moves
-	const uint64_t frame = device->GetFrameCount();
-	static wi::vector<uint64_t> known; // of each object: 0 not looked at yet, 1 throws no shadow, 2 moves, else a number that changes when it does
-	known.clear();
-	known.resize(vis.scene->aabb_objects.size());
-	static wi::unordered_map<wi::ecs::Entity, uint64_t> asked; // the parts of a figure share its bones
-	asked.clear();
-	if (ara::shapes.size() > 2 * vis.scene->objects.GetCount() + 64)
-		ara::shapes.clear();
-	auto figure = [&](wi::ecs::Entity id, const MeshComponent& mesh) -> uint64_t {
-		const wi::ecs::Entity key = mesh.IsSkinned() && !vis.scene->softbodies.Contains(id) ? mesh.armatureID : id;
-		auto it = asked.find(key);
-		return it != asked.end() ? it->second : (asked[key] = ara::shape(*vis.scene, id, mesh));
-	};
-	auto look = [&](size_t i) -> uint64_t {
-		const ObjectComponent& object = vis.scene->objects[i];
-		if (!(vis.scene->aabb_objects[i].layerMask & vis.layerMask) || !object.IsRenderable() || !object.IsCastingShadow() || object.mesh_index >= vis.scene->meshes.GetCount()
-			|| wi::math::DistanceSquared(EYE, object.center) > sqr(object.draw_distance + object.radius))
-			return 1;
-		const MeshComponent& mesh = vis.scene->meshes[object.mesh_index];
-		const XMFLOAT4X4& at = vis.scene->matrix_objects[i];
-		uint64_t sum = vis.scene->objects.GetEntity(i);
-		if (mesh.streamoutBuffer.IsValid())
-		{
-			const uint64_t bent = figure(object.meshID, mesh), place = bent ? ara::steady(sum, &at._11, 16) : 0;
-			if (place == 0)
-				return 2;
-			sum = ara::mix(ara::mix(sum, bent), place);
-		}
-		else if (std::memcmp(&at, &vis.scene->matrix_objects_prev[i], sizeof(at)) != 0)
-			return 2;
-		else
-			sum = ara::mix(sum, &at, sizeof(at));
-		for (const auto& subset : mesh.subsets)
-			if (subset.materialIndex < vis.scene->materials.GetCount() && vis.scene->materials[subset.materialIndex].IsUsingWind())
-				return 2;
-		sum = ara::mix(ara::mix(sum, object.mesh_index), (uint64_t)mesh.generalBuffer.internal_state.get());
-		return sum < 3 ? 3 : sum;
-	};
-	// Leaves those sides of a lamp that have to be drawn again
-	auto due = [&](uint32_t lightIndex, const LightComponent& light, uint32_t sides) -> uint32_t {
-		auto it = ara::shadow_maps.find(uint64_t(vis.scene->lights.GetEntity(lightIndex)) * 8 + ara::viewer);
-		if (it == ara::shadow_maps.end())
-			return sides;
-		ara::ShadowMap& map = it->second;
-		const Sphere reach = light.GetSphere();
-		const float away = wi::math::Distance(vis.camera->Eye, light.position);
-		const float own[] = { light.position.x, light.position.y, light.position.z, light.rotation.x, light.rotation.y, light.rotation.z, light.rotation.w, light.GetRange(), light.outerConeAngle, ara::lamp_body(light) };
-		uint64_t sight = ara::mix(ara::atlas_number, uint64_t(map.place.x) << 40 | uint64_t(map.place.y) << 20 | uint64_t(map.place.h) << 4 | uint64_t(light.GetType()));
-		bool moves = false;
-		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)
-		{
-			if (!reach.intersects(vis.scene->aabb_objects[i]))
-				continue;
-			if (known[i] == 0)
-				known[i] = look(i);
-			if (known[i] == 2)
-				moves = true;
-			else if (known[i] > 2)
-				sight += known[i];
-		}
-		if (away < 25)
-			for (uint32_t i : vis.visibleHairs)
-				moves |= reach.intersects(vis.scene->hairs[i].aabb);
-		for (uint32_t i : vis.visibleEmitters)
-		{
-			const MaterialComponent* material = vis.scene->materials.GetComponent(vis.scene->emitters.GetEntity(i));
-			AABB box;
-			moves |= material != nullptr && material->IsCastingShadow() && ara::plume_box(vis.scene->emitters.GetEntity(i), box) && reach.intersects(box);
-		}
-		moves |= vis.scene->ocean.IsValid() && light.position.y - light.GetRange() < vis.scene->weather.oceanParameters.waterHeight + 1;
-		const uint64_t pace = moves ? std::min(4, 1 + int(away / 18)) : 45 + lightIndex % 30;
-		// Less than a quarter of a dot does not show
-		bool same = map.drawn != 0 && map.sight == sight;
-		for (int i = 0; i < 10; ++i)
-			same &= std::abs(map.own[i] - own[i]) <= (i < 3 ? 0.002f : i < 7 ? std::min(light.outerConeAngle, 0.8f) * 0.25f / std::max(1, map.place.h) : 0);
-		if (!same || map.drawn + pace <= frame)
-		{
-			std::memcpy(map.own, own, sizeof(own));
-			map.sight = sight;
-			map.drawn = frame;
-			map.sides = sides;
-			map.glass = map.glass & 1 ? 2 : 0;
-			return sides;
-		}
-		const uint32_t missing = sides & ~map.sides;
-		map.sides |= sides;
-		return missing;
-	};
-
-	// Light shadows will be heavily batched by view instancing into all available viewports:
-""", where)
-    text = replace(text, "			CreateDirLightShadowCams(light, *vis.camera, &shcams[view_count], cascade_count,", "			SHCAM steps[max_camera_count];\n			CreateDirLightShadowCams(light, *vis.camera, steps, cascade_count,", where)
-    text = replace(text, "				SHCAM& shcam = shcams[output_index];\n				Viewport& vp = viewports[output_index];\n				wi::graphics::Rect& scissor = scissors[output_index];\n				cascade_indices", "				SHCAM& shcam = shcams[output_index];\n				shcam = steps[cascade];\n				Viewport& vp = viewports[output_index];\n				wi::graphics::Rect& scissor = scissors[output_index];\n				cascade_indices", where)
-    text = replace(text, """			for (uint32_t cascade = 0; cascade < cascade_count; ++cascade)
-			{
-				const uint32_t output_index = view_count++;
-				light_group.outputs""", """			for (uint32_t cascade = 0; cascade < cascade_count; ++cascade)
-			{
-				if (cascade >= 2 + vis.scene->character_dedicated_shadows.size() && !wide_map_due(light, int(cascade)))
-					continue;
-				const uint32_t output_index = view_count++;
-				light_group.outputs""", where)
-    text = replace(text, """			if (!cam_frustum.Intersects(shcamtest.boundingfrustum))
-				break;
-""", """			if (!cam_frustum.Intersects(shcamtest.boundingfrustum) || due(lightIndex, light, 1) == 0)
-				break;
-""", where)
-    text = replace(text, """				face_mask |= 1u << face;
-			}
-""", """				face_mask |= 1u << face;
-			}
-			if (face_mask != 0)
-				face_mask = due(lightIndex, light, face_mask);
-""", where)
-    return replace(text, "		renderQueue.init();\n		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)\n		{\n			const AABB& aabb = vis.scene->aabb_objects[i];\n			if (aabb.layerMask & vis.layerMask)\n			{\n				const ObjectComponent& object = vis.scene->objects[i];\n				if (object.IsRenderable() && shcam.frustum.CheckBoxFast(aabb) && ara::stands_still",
-                   "		{\n			const auto& place = vis.rain_blocker_shadow_rect;\n			const wi::graphics::Rect part = { place.x, place.y, place.x + place.w, place.y + place.h };\n			ara::clear_parts(cmd, &part, 1, 0);\n		}\n		renderQueue.init();\n		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)\n		{\n			const AABB& aabb = vis.scene->aabb_objects[i];\n			if (aabb.layerMask & vis.layerMask)\n			{\n				const ObjectComponent& object = vis.scene->objects[i];\n				if (object.IsRenderable() && shcam.frustum.CheckBoxFast(aabb) && ara::stands_still", where)
+    return text
 
 
 def coloured_maps(text):
@@ -1139,7 +1049,9 @@ def coloured_maps(text):
 	static uint32_t glass_flags(wi::ecs::Entity light)
 	{
 		auto it = shadow_maps.find(uint64_t(light) * 8 + viewer);
-		return it == shadow_maps.end() ? 0 : ((it->second.glass & 3) | (it->second.glass >> 2 ? 4 : 0)) << 5;
+		if (it == shadow_maps.end()) return 0;
+		const uint32_t glass = it->second.glass;
+		return (it->second.sun ? (glass & 3) | (glass >> 2 ? 4 : 0) : glass != 0) << 5;
 	}
 	static bool throws_colour(const wi::scene::Scene& scene, const wi::scene::MeshComponent& mesh)
 	{
@@ -1150,56 +1062,13 @@ def coloured_maps(text):
 	}
 """, where)
     text = replace(text, "				shaderentity.SetFlags(ENTITY_FLAG_LIGHT_CASTING_SHADOW);\n", "				shaderentity.SetFlags(ENTITY_FLAG_LIGHT_CASTING_SHADOW);\n				shaderentity.SetFlags(ara::glass_flags(entity));\n", where, 4)
-    text = replace(text, "		uint32_t output_count = 0;\n		bool directional = false;\n", "		uint32_t output_count = 0;\n		bool directional = false;\n		uint64_t key = 0; // in ara::shadow_maps\n", where)
-    text = replace(text, "			light_group = {};\n", "			light_group = {};\n			light_group.key = uint64_t(vis.scene->lights.GetEntity(lightIndex)) * 8 + ara::viewer;\n", where, 3)
-    text = replace(text, "					batch.Create(object.mesh_index, uint32_t(i), 0, object.sort_bits, camera_mask, shadow_lod);\n", "					batch.Create(object.mesh_index, uint32_t(i), 0, object.sort_bits, camera_mask, shadow_lod);\n@@", where)
-    a = text.index("@@")
-    text = text[:a] + replace(text[a+2:], """					if ((filterMask & FILTER_TRANSPARENT) || (filterMask & FILTER_WATER))
-					{
-						renderQueue_transparent.add(batch);
-""", """					if (filterMask & (FILTER_TRANSPARENT | FILTER_WATER) && ara::throws_colour(*vis.scene, vis.scene->meshes[object.mesh_index]))
-					{
-						coloured |= camera_mask;
-						renderQueue_transparent.add(batch);
-""", where)
-    text = replace(text, "		renderQueue.init();\n		renderQueue_transparent.init();\n\n		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)\n", "		renderQueue.init();\n		renderQueue_transparent.init();\n		uint32_t coloured = 0, wiped = 0; // the views with glass, water or smoke, and those whose colours are cleared\n\n		for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)\n", where)
-    text = replace(text, "		device->BindDynamicConstantBuffer(cb, CBSLOT_RENDERER_CAMERA, cmd);\n		device->BindViewports(view_count, viewports, cmd);\n		device->BindScissorRects(view_count, scissors, cmd);\n\n		if (!renderQueue.empty() || !renderQueue_transparent.empty())\n", """		for (uint32_t group = 0; group < light_group_count; ++group)
-		{
-			const LightGroup& lamp = light_groups[group];
-			ara::ShadowMap& map = ara::shadow_maps[lamp.key];
-			for (uint32_t out = 0; out < lamp.output_count; ++out)
-			{
-				const uint32_t view = lamp.outputs[out], bit = lamp.directional ? 1u << cascade_indices[view] : 1;
-				if (!lamp.directional || cascade_indices[view] < 2u + (uint32_t)vis.scene->character_dedicated_shadows.size())
-				{
-					bool smoke = false;
-					for (uint32_t i : vis.visibleEmitters)
-					{
-						const MaterialComponent* material = vis.scene->materials.GetComponent(vis.scene->emitters.GetEntity(i));
-						AABB box;
-						smoke |= material != nullptr && material->IsCastingShadow() && !vis.scene->emitters[i].IsInactive() && ara::plume_box(vis.scene->emitters.GetEntity(i), box) && shcams[view].frustum.CheckBoxFast(box);
-					}
-					if (smoke || (vis.scene->ocean.IsValid() && shcams[view].frustum.CheckBoxFast(vis.scene->ocean.GetAABB(cb.cameras[view].position))))
-						coloured |= 1u << view;
-				}
-				// The picture drawn now still looks up what the last one had
-				if (map.glass & (lamp.directional ? bit : 3) || coloured >> view & 1)
-					wiped |= 1u << view;
-				if (coloured >> view & 1)
-					map.glass |= bit;
-				else if (lamp.directional)
-					map.glass &= ~bit;
-			}
-		}
-		ara::clear_parts(cmd, scissors, view_count, wiped);
+    return text
 
-		device->BindDynamicConstantBuffer(cb, CBSLOT_RENDERER_CAMERA, cmd);
-		device->BindViewports(view_count, viewports, cmd);
-		device->BindScissorRects(view_count, scissors, cmd);
 
-		if (!renderQueue.empty() || !renderQueue_transparent.empty())
-""", where)
-    return replace(text, "					// Note: there is no CPU frustum culling for gpu particle system\n					camera_mask |= 1u << view;\n", "					AABB box;\n					if (ara::plume_box(entity, box) && shcams[view].frustum.CheckBoxFast(box))\n						camera_mask |= 1u << view;\n", where)
+def own_shadow_maps(text):
+    """The function that draws the shadow maps is ours, see shadowmaps.inl."""
+    a = text.index("void DrawShadowmaps(\n")
+    return text[:a] + (here/"shadowmaps.inl").read_text() + text[text.index("\n}\n", a)+3:]
 
 
 def wide_panels(text):
@@ -1926,21 +1795,6 @@ void RenderMeshes(\n	const Visibility& vis,""", where)
 		else device->BindUAV(&unbind, 8, cmd);
 		device->EventBegin("UNIFORM", cmd);
 		device->BindComputeShader(&shaders[binning ? CSTYPE_VISIBILITY_RESOLVE_UNIFORM_BINNING""", where)
-    text = replace(text, "			RenderMeshes(vis, renderQueue, RENDERPASS_SHADOW, FILTER_OPAQUE, cmd, 0, view_count);\n", """			ara::ClusterView views[arraysize(cb.cameras)];
-			for (uint32_t i = 0; i < view_count; ++i)
-			{
-				const ShaderCamera& camera = cb.cameras[i];
-				const XMFLOAT4X4& m = camera.view_projection;
-				views[i].eye = camera.position;
-				views[i].forward = camera.forward;
-				views[i].flat = m._14 == 0 && m._24 == 0 && m._34 == 0;
-				views[i].allowed = 2 * CLUSTER_LOD_ERROR_THRESHOLD / std::max(1e-6f, std::sqrt(m._12 * m._12 + m._22 * m._22 + m._32 * m._32) * 0.5f * camera.internal_resolution.y); // two texels: the edge of a shadow is softer than that
-				std::copy(std::begin(camera.frustum.planes), std::end(camera.frustum.planes), views[i].planes);
-			}
-			shadow_views = views;
-			RenderMeshes(vis, renderQueue, RENDERPASS_SHADOW, FILTER_OPAQUE, cmd, 0, view_count);
-			shadow_views = nullptr;
-""", where)
     # The pixel shaders of the depth pass, told that their inputs come from the triangle
     text = replace(text, "wi::jobsystem::context mesh_shader_ctx;\n", "wi::jobsystem::context mesh_shader_ctx;\nstatic Shader cluster_depth[3];\n", where)
     text = replace(text, "		wi::jobsystem::Execute(mesh_shader_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::MS, shaders[MSTYPE_OBJECT], \"objectMS.cso\"); });\n",
@@ -2031,7 +1885,7 @@ def rest_of_the_picture(text):
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
            "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue, watched),
            "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, solid_bounce, surroundings, kept_light, dense_views, each_pixel_once),
-           "wiRenderer.cpp": each(fine_colour, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, coloured_maps, thin_things, dense_models, rest_of_the_picture),
+           "wiRenderer.cpp": each(fine_colour, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, coloured_maps, thin_things, dense_models, rest_of_the_picture, own_shadow_maps),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, trees_in_turn, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
 
 

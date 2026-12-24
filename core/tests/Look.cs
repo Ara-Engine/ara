@@ -78,6 +78,22 @@ static class LookTests
             Check.That(off < a.Length / 200, $"For {seats} people {100f * off / a.Length:0.00} % of the picture differs");
         }
     }
+    [Test] static void ShadowsGoWhereThingsGo()
+    {
+        // What stands still stays in the shadow maps, see shadowmaps.inl. So nothing may stay behind in them, and each half of a split screen needs its own
+        uint[] Picture(bool moves, int seats, out int w, out int h)
+        {
+            World.Clear(); World.Picture = new() { AutoExposure = false }; World.Weather = new() { Clouds = 0, HighClouds = 0 }; World.Sun(150, 35); World.Ground(600, new Material("#606060", 1)); Seats.Count = seats;
+            World.Box(new(-3, 1, 2), new(1, 2, 1), null, BodyKind.Static); var box = World.Box(new(moves ? -1 : 2, 1.5f, 0), new(1, 3, 1), null, BodyKind.Static); World.Spawn("Lamp", new(0, 4, -2)).Add<Light>(l => { l.Power = 60; l.Range = 12; l.Shadows = true; });
+            for (int i = 0; i < seats; ++i) { var at = new Vector3(i * 45, 0, 0); var n = World.Spawn("Eye", at + new Vector3(0, 3, -7)); n.Seat = seats > 1 ? i + 1 : 0; n.LookAt(at + new Vector3(0, .5f, 0)); n.Add<Camera>(); }
+            App.Simulate(1.5f, true); if (moves) box.Position += new Vector3(3, 0, 0); App.Simulate(1.5f, true); var p = App.Pixels(out w, out h).ToArray(); Seats.Count = 1; World.Picture = new(); World.Weather = new(); return p;
+        }
+        static int Green(uint c) => (int)(c >> 8 & 255);
+        var now = Picture(true, 1, out int w, out int h); var there = Picture(false, 1, out _, out _); int off = now.Zip(there).Count(p => Math.Abs(Green(p.First) - Green(p.Second)) > 24);
+        Check.That(off < now.Length / 200, $"{100f * off / now.Length:0.00} % looks as if the box still stood where it was");
+        var both = Picture(true, 2, out w, out h); int Darkest(int from, int to) { int least = 255; for (int y = h / 2; y < h; ++y) for (int x = from; x < to; ++x) least = Math.Min(least, Green(both[y * w + x])); return least; }
+        int first = Darkest(0, w / 2 - 6), second = Darkest(w / 2 + 6, w); Check.That(first < second - 30, $"Only the first player sees shadows, {first}, the second bare ground, {second}");
+    }
     [Test] static void CloudsFillAsMuchOfTheSkyAsAsked()
     {
         World.Picture.AutoExposure = false; World.Sun(130, 45); World.Weather = new() { HighClouds = 0 }; var eye = World.Camera(new(0, 2, 0), new(0, 12, 4), 70).Node;

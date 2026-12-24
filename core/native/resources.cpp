@@ -501,6 +501,8 @@ static MeshComponent make_mesh(const AraMeshData& d) {
     mesh.SetDoubleSidedShadow(d.flags&2);
     mesh.SetQuantizedPositionsDisabled(d.flags&16);
     if (d.flags&4) build_lods(mesh,d.flags&32);
+    if (d.wind) for (auto& s:mesh.subsets)
+        for (uint32_t i=s.indexOffset;i<s.indexOffset+s.indexCount;++i) if (mesh.vertex_windweights[mesh.indices[i]]) {s.flags|=1u<<30;break;} // read by shadowmaps.inl
     mesh.CreateRenderData();
     return mesh;
 }
