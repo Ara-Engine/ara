@@ -24,11 +24,12 @@ public static class Flora
     };
 
     // ---- materials. Change their colours to change a whole landscape.
-    static Material Leafy(Texture map, Texture normal, Color tint, float glow) => new(tint, .62f) { Map = map, NormalMap = normal, Cutout = .42f, TwoSided = true, Surface = "Foliage", Scatter = new(.5f, .62f, .14f), ScatterAmount = glow, Reflectance = .0015f };
-    public static Material OakLeaves => field ??= Leaf("oak");
-    public static Material BirchLeaves => field ??= Leaf("birch");
-    public static Material BushLeaves => field ??= Leaf("bush");
-    public static Material PineNeedles => field ??= Leaf("pine", new(1.15f, 1.05f, .72f));
+    // The photos were taken in warm light. The tints bring them to what foliage has on a colour chart: two thirds as much red as green, and a third as much blue
+    static Material Leafy(Texture map, Texture normal, Color tint, float glow) => new(tint, .62f) { Map = map, NormalMap = normal, Cutout = .42f, TwoSided = true, Surface = "Foliage", Scatter = new(.47f, .62f, .2f), ScatterAmount = glow, Reflectance = .0015f };
+    public static Material OakLeaves => field ??= Leaf("oak", new(.93f, .98f, 1.12f));
+    public static Material BirchLeaves => field ??= Leaf("birch", new(.93f, .95f, 1.13f));
+    public static Material BushLeaves => field ??= Leaf("bush", new(.92f, .95f, 1.14f));
+    public static Material PineNeedles => field ??= Leaf("pine", new(1.05f, 1.03f, .85f));
     public static Material PalmLeaves => field ??= Palmate(new(.52f, .66f, .3f));
     public static Material FernLeaves => field ??= Leaf("fern");
     public static Material GrassBlades => field ??= Blades(new(.42f, .46f, .25f));

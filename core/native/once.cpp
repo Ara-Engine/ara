@@ -63,7 +63,7 @@ void Once::look(const wi::scene::Scene& around) {
     struct Use {uint32_t key,material;};
     static thread_local std::vector<Use> uses;
     uses.clear();
-    list_of.assign(std::max<size_t>(around.materials.GetCount(),1),0);
+    list_of.assign(around.materials.GetCount()+2,0);   // the pictures of far trees and the rain have their own after these, and no list
     coats=false;
     for (size_t i=0;i<around.materials.GetCount();++i) {
         auto& m=around.materials[i];

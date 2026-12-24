@@ -94,6 +94,18 @@ static class LookTests
         var both = Picture(true, 2, out w, out h); int Darkest(int from, int to) { int least = 255; for (int y = h / 2; y < h; ++y) for (int x = from; x < to; ++x) least = Math.Min(least, Green(both[y * w + x])); return least; }
         int first = Darkest(0, w / 2 - 6), second = Darkest(w / 2 + 6, w); Check.That(first < second - 30, $"Only the first player sees shadows, {first}, the second bare ground, {second}");
     }
+    [Test] static void FarTreesStaySharpWhenTheViewMoves()
+    {
+        World.Picture = new() { AutoExposure = false }; World.Sun(140, 40); World.Ground(400, new Material("#404040", 1)); var oak = Flora.Oak(3, 9).Impostor(20); for (int i = 0; i < 7; ++i) World.Spawn("Oak", new(i * 9 - 27, 0, 60)).Add<MeshView>(v => v.Mesh = oak);
+        var eye = World.Camera(new(0, 4, 0), new(0, 4.5f, 60), 40).Node;
+        static int Green(uint c) => (int)(c >> 8 & 255); static bool Leaf(uint c) => Green(c) > (int)(c >> 16 & 255) + 40;
+        float Detail(float speed) // how much neighbouring leaves differ
+        {
+            for (int i = 0; i < 40; ++i) { eye.Position = new((i - 39) * speed / 60, 4, 0); App.Simulate(1 / 60f, true); }
+            var p = App.Pixels(out _, out _); float sum = 0; int many = 0; for (int i = 1; i < p.Length; ++i) if (Leaf(p[i - 1]) && Leaf(p[i])) { sum += Math.Abs(Green(p[i]) - Green(p[i - 1])); ++many; } return sum / Math.Max(1, many);
+        }
+        Detail(0); float still = Detail(0), moving = Detail(16); World.Picture = new(); Check.That(moving > still * .75f, $"Of {still:0.0} between neighbouring leaves only {moving:0.0} is left");
+    }
     [Test] static void CloudsFillAsMuchOfTheSkyAsAsked()
     {
         World.Picture.AutoExposure = false; World.Sun(130, 45); World.Weather = new() { HighClouds = 0 }; var eye = World.Camera(new(0, 2, 0), new(0, 12, 4), 70).Node;

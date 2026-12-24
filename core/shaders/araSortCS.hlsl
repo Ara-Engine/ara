@@ -3,7 +3,7 @@
 #include "ShaderInterop_Renderer.h"
 #include "raytracingHF.hlsli"
 #include "araOnce.hlsli"
-// Which list each pixel belongs to and how long the lists will be, see araOnce.hlsli. While at it, keep the depth in five sizes, note the clusters that are seen, and say how the sky moves.
+// Which list each pixel belongs to and how long the lists will be, see araOnce.hlsli. While at it, keep the depth in five sizes, note the clusters that are seen, and say how the sky and far trees move.
 PUSHCONSTANT(push, AraOncePush);
 
 Texture2D<float> drawn : register(t0);
@@ -41,7 +41,7 @@ void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
 	{
 		const uint place = (id & 0x1FFFFFF) - 1, known = list_of[load_meshlet(place).materialIndex_shaderType & 0xFFFFFF];
 		list = known & 0xFF;
-		lit = known & ARA_LATER ? 0 : known & ARA_COATED ? 2 : 1;
+		lit = list == 0 || known & ARA_LATER ? 0 : known & ARA_COATED ? 2 : 1;
 		depth = drawn[pixel];
 		if (push.front > 0 && depth >= 1 - push.front) depth = (depth - 1 + push.front) / push.front;
 		const uint cluster = place - ARA_CLUSTERS;
@@ -51,14 +51,17 @@ void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
 			if (!(ara_clusters.Load(at) & bit)) ara_clusters.InterlockedOr(at, bit);
 		}
 	}
-	else if (inside)
+	[branch] if (inside && list == 0) // the sky, or the flat picture of a far tree, which moves with the view alone
 	{
 		const RayDesc ray = CreateCameraRay(pixel);
-		const float4 before = mul(camera.previous_view_projection, float4(ray.Origin + ray.Direction * camera.z_far, 1));
+		const float far = id != 0 ? compute_lineardepth(drawn[pixel]) / dot(ray.Direction, camera.forward) : camera.z_far;
+		const float4 before = mul(camera.previous_view_projection, float4(ray.Origin + ray.Direction * far, 1));
 		const float2 now = uv_to_clipspace((pixel + 0.5) * camera.internal_resolution_rcp);
 		velocity[pixel] = before.w > 0 ? clamp(((before.xy / before.w - camera.temporalaa_jitter_prev) - (now - camera.temporalaa_jitter)) * float2(0.5, -0.5), -1, 1) : 0;
 		light[pixel] = 0;
-		normal[pixel] = 0;
+		const float2 crown = encode_normal(normalize(float3(0, 0.5, 0) - ray.Direction));
+		const uint2 smooth = uint2(round(saturate(crown) * 255));
+		normal[pixel] = id != 0 ? float4(crown, 1, (smooth.x | smooth.y << 8) / 65535.0) : 0;
 	}
 	if (inside) chosen[pixel] = list;
 

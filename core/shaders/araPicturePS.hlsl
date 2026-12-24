@@ -35,6 +35,6 @@ Picture main(PixelInput input, uint which : SV_SampleIndex)
 	o.color = float4(saturate(color.rgb), 1);
 	o.normal = float4(N * 0.5 + 0.5, 1);
 	const float inside = dot(saturate(input.color.rgb), 1.0 / 3), leafy = saturate(material.GetSSS().g * 4); // leaves carry how deep in the crown they are as their shade
-	o.surface = float4(surface.r * lerp(1, inside * inside, leafy), surface.g, saturate(material.GetSSS().g), surface.a); // blue is how much light shines through
+	o.surface = float4(surface.r * lerp(1, inside * inside, leafy), surface.g, saturate(material.GetSSS().g), input.pos.z); // blue is how much light shines through, the last how near it is, 1 before the crown and 0 behind it
 	return o;
 }

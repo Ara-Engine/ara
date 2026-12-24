@@ -1125,19 +1125,29 @@ def picture_light(text):
 	float ara_s, ara_c; sincos(input.turn, ara_s, ara_c);
 	N = half3(N.x * ara_c + N.z * ara_s, N.y, -N.x * ara_s + N.z * ara_c);
 	half4 surfaceparams = impostorTex.SampleBias(sampler_linear_clamp, uv_sur, -1) * share;
-	half occlusion = surfaceparams.r, roughness = surfaceparams.g, metalness = 0, reflectance = surfaceparams.a;
+	half occlusion = surfaceparams.r, roughness = surfaceparams.g, metalness = 0, reflectance = lerp(0.04, 0.0015, saturate(surfaceparams.b * 4)); // bark and leaves
 
 """+text[b:]
     # The picture that casts the shadow faces the sun and cuts through this one. Ask for the shadow in front of both.
     text = replace(text, '#include "globals.hlsli"\n', '#define ARA_FAR_TREE\n#include "globals.hlsli"\n', "impostorPS")
     text = replace(text, "	surface.P = input.GetPos3D();\n", "	ara_far.sun = input.sun; ara_far.bounce = input.bounce; ara_far.sees = input.sees;\n	surface.P = input.GetPos3D() + GetSunDirection() * input.size * 1.2;\n", "impostorPS")
     text = replace(text, "ApplyAerialPerspective(ScreenCoord, surface.P, color);", "ApplyAerialPerspective(ScreenCoord, input.GetPos3D(), color);", "impostorPS")
-    # A crown shades itself: the side away from the sun is dark, and even the lit side is full of gaps.
-    text = replace(text, "	half4 color = 0;\n", """	float2 ara_at = float2(input.uv.x * 2 - 1, 1 - input.uv.y * 2);
-	float3 ara_front = normalize(float3(V.x, 0, V.z) + 1e-5), ara_side = float3(ara_front.z, 0, -ara_front.x);
-	float ara_lit = dot(normalize(ara_side * ara_at.x + float3(0, ara_at.y, 0) + ara_front * sqrt(saturate(1 - dot(ara_at, ara_at)) + 0.02)), GetSunDirection());
-	const float ara_own = dot(N, GetSunDirection()); // every mass of leaves shades itself and what lies behind it
-	lighting.direct.diffuse *= lerp(1, lerp(0.26, 0.7, smoothstep(-0.3, 0.8, ara_lit)) * lerp(0.12, 1.1, smoothstep(-0.3, 0.95, ara_own)), saturate(surfaceparams.b * 2));
+    # A crown shades itself: a few steps towards the sun through the picture, which knows how near every leaf is
+    text = replace(text, "	half4 color = 0;\n", """	const float3 ara_right = normalize(float3(-V.z, 0, V.x) + 1e-5), ara_up = cross(ara_right, V), ara_sun = float3(dot(GetSunDirection(), ara_right), dot(GetSunDirection(), ara_up), dot(GetSunDirection(), V));
+	const float ara_near = surfaceparams.a * 2 - 1;
+	float ara_through = 0; // so much of the crown lies between the leaf and the sun
+	static const float ara_steps[] = { 0.05, 0.12, 0.26, 0.5 }, ara_long[] = { 0.05, 0.1, 0.19, 0.25 };
+	for (uint ara_i = 0; ara_i < 4; ++ara_i)
+	{
+		const float ara_far_on = ara_steps[ara_i];
+		const float3 ara_there = float3(input.uv.xy + ara_sun.xy * float2(0.5, -0.5) * ara_far_on, uv_sur.z);
+		const float2 ara_leaf = float2(impostorTex.SampleLevel(sampler_linear_clamp, float3(ara_there.xy, uv_col.z), ara_i + 1).a, impostorTex.SampleLevel(sampler_linear_clamp, ara_there, ara_i + 1).a);
+		ara_through += ara_leaf.x * saturate((ara_leaf.y / max(0.02, ara_leaf.x) * 2 - 1 - ara_near - ara_sun.z * ara_far_on) * 8 - 0.1) * ara_long[ara_i];
+	}
+	const float2 ara_around = float2(impostorTex.SampleLevel(sampler_linear_clamp, uv_col, 3).a, impostorTex.SampleLevel(sampler_linear_clamp, uv_sur, 3).a), ara_wide = float2(impostorTex.SampleLevel(sampler_linear_clamp, uv_col, 5).a, impostorTex.SampleLevel(sampler_linear_clamp, uv_sur, 5).a);
+	const float ara_hole = saturate(ara_around.y / max(0.02, ara_around.x) * 2 - 1 - ara_near) + saturate(ara_wide.y / max(0.02, ara_wide.x) * 2 - 1 - ara_near); // how deep between its neighbours
+	lighting.direct.diffuse *= lerp(1, 0.7 * exp(-ara_through * 8 - ara_hole * 4) * lerp(0.12, 1.1, smoothstep(-0.3, 0.95, dot(N, GetSunDirection()))), saturate(surfaceparams.b * 2));
+	surface.occlusion *= lerp(1, 0.8 * exp(-ara_hole * 6), saturate(surfaceparams.b * 2));
 
 	half4 color = 0;
 """, "impostorPS")
