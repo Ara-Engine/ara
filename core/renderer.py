@@ -837,6 +837,111 @@ namespace ara
 """
 
 
+def software_rays(text):
+    """Light also bounces on cards that cannot trace rays themselves: compute shaders look through a tree of triangles for the probes. The renderer put every triangle of the
+    world into it, in every frame. This one holds light versions of what stands near, and is made again only when some of that has changed."""
+    where = "wiGPUBVH.cpp"
+    a, b = text.index("		// Pre-gather scene properties:\n"), text.index("		if (totalTriangles > 0 && !primitiveCounterBuffer.IsValid())")
+    text = text[:a]+"		const uint totalTriangles = ChooseParts(scene);\n"+text[b:]
+    text = replace(text, "	void GPUBVH::Update(const wi::scene::Scene& scene)\n", """	struct Part { uint32_t object, subset, triangles; };
+	static wi::vector<Part> parts;
+	static bool stale = true; // the tree shows something else
+	static uint32_t ChooseParts(const Scene& scene)
+	{
+		constexpr uint32_t most = 400000;
+		static XMFLOAT3 middle = {};
+		static float reach = 100;
+		static uint64_t things = 0, places = 0;
+		static int since = 0;
+		const XMFLOAT3 eye = scene.ddgi.grid_min;
+		const float gone = wi::math::DistanceSquared(eye, middle);
+		if (gone > 64)
+		{
+			middle = eye;
+			reach = std::min(100.f, reach * 1.2f);
+		}
+		uint32_t total;
+		uint64_t now_things, now_places;
+		auto mix = [](uint64_t& sum, uint64_t value) { sum = (sum ^ value) * 1099511628211ull; sum ^= sum >> 29; };
+		for (;; reach *= 0.75f)
+		{
+			parts.clear();
+			total = 0;
+			now_things = now_places = 14695981039346656037ull;
+			for (size_t i = 0; i < scene.objects.GetCount(); ++i)
+			{
+				const ObjectComponent& object = scene.objects[i];
+				if (object.meshID == INVALID_ENTITY || object.mesh_index >= scene.meshes.GetCount() || !object.IsRenderable() || !object.IsCastingShadow() /* grass */)
+					continue;
+				const float far = wi::math::Distance(object.center, middle) - object.radius;
+				if (far > reach || object.radius < 0.01f * far)
+					continue;
+				const MeshComponent& mesh = scene.meshes[object.mesh_index];
+				if (mesh.IsSkinned())
+					continue;
+				const uint32_t levels = mesh.GetLODCount();
+				uint32_t first = 0, last = 0;
+				mesh.GetLODSubsetRange(far > reach * 0.3f ? levels - 1 : std::min(levels > 6 ? 3u : 2u, levels - 1), first, last);
+				const size_t before = parts.size();
+				for (uint32_t s = first; s < last && s < 256; ++s)
+				{
+					const MeshComponent::MeshSubset& subset = mesh.subsets[s];
+					const MaterialComponent* material = scene.materials.GetComponent(subset.materialID);
+					if (subset.indexCount < 3 || material == nullptr || !material->IsCastingShadow() || (material->GetFilterMask() & wi::enums::FILTER_TRANSPARENT))
+						continue;
+					parts.push_back({ (uint32_t)i, s, subset.indexCount / 3 });
+					total += subset.indexCount / 3;
+				}
+				if (parts.size() == before)
+					continue;
+				mix(now_things, uint64_t(i) << 32 | uint64_t(object.meshID) << 4 | (parts.size() - before));
+				const XMFLOAT4X4& world = scene.matrix_objects[i];
+				for (int k = 0; k < 16; k += 2)
+				{
+					uint64_t two;
+					std::memcpy(&two, world.m[k / 4] + k % 4, sizeof(two));
+					mix(now_places, two);
+				}
+			}
+			if (total <= most || reach < 15)
+				break;
+		}
+		// What is there now must be right at once, for a tree with things that are gone leads the rays astray. What only moves may lag
+		++since;
+		if (now_things != things || (now_places != places && since > 20))
+		{
+			things = now_things;
+			places = now_places;
+			since = 0;
+			stale = true;
+		}
+		return total;
+	}
+
+	void GPUBVH::Update(const wi::scene::Scene& scene)
+""", where)
+    # A tree without triangles is still one: its rays all meet the sky
+    text = replace(text, "		if (totalTriangles > 0 && !primitiveCounterBuffer.IsValid())", "		if (!primitiveCounterBuffer.IsValid())", where)
+    text = replace(text, "		if (totalTriangles == 0)\n		{\n			primitiveCounterBuffer = {};\n		}\n\n", "", where)
+    text = replace(text, "		if (totalTriangles > primitiveCapacity)\n		{\n			primitiveCapacity = std::max(2u, totalTriangles);\n", "		if (totalTriangles > primitiveCapacity)\n		{\n			stale = true;\n			primitiveCapacity = std::max(1024u, totalTriangles + totalTriangles / 4);\n", where)
+    text = replace(text, "		GraphicsDevice* device = wi::graphics::GetDevice();\n\n		auto range = wi::profiler::BeginRangeGPU(\"BVH Rebuild\", cmd);\n", "		if (!stale)\n			return;\n		stale = false;\n		GraphicsDevice* device = wi::graphics::GetDevice();\n\n		auto range = wi::profiler::BeginRangeGPU(\"BVH Rebuild\", cmd);\n", where)
+    a, b = text.index("			for (size_t i = 0; i < scene.objects.GetCount(); ++i)\n", text.index("BVH - Primitive Builder")), text.index("		{\n			GPUBarrier barriers[] = {\n				GPUBarrier::Buffer(&primitiveBuffer, ResourceState::UNORDERED_ACCESS")
+    return text[:a]+"""			for (const Part& part : parts)
+			{
+				BVHPushConstants push;
+				push.instanceIndex = part.object;
+				push.subsetIndex = part.subset;
+				push.primitiveCount = part.triangles;
+				push.primitiveOffset = primitiveCount;
+				device->PushConstants(&push, sizeof(push), cmd);
+				primitiveCount += part.triangles;
+				device->Dispatch((part.triangles + BVH_BUILDER_GROUPSIZE - 1) / BVH_BUILDER_GROUPSIZE, 1, 1, cmd);
+			}
+		}
+
+"""+text[b:]
+
+
 def watched(text):
     """Tells the frame debugger what happens while it takes a picture apart, see watch.hpp and frame.cpp. Otherwise it costs a look at one flag."""
     where = "wiGraphicsDevice_Vulkan"
@@ -2033,7 +2138,7 @@ def rest_of_the_picture(text):
     return replace(text, "bool SurfaceKeeps(int id) {", "GPUBuffer& SeenClustersBuffer();\nbool SurfaceKeeps(int id) {", where).replace("void ChooseClusters(const Visibility& vis)\n{\n", "GPUBuffer& SeenClustersBuffer() { return seen.read; }\nvoid ChooseClusters(const Visibility& vis)\n{\n", 1)
 
 
-patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
+patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiGPUBVH.cpp": software_rays, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
            "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue, without_rays, watched),
            "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, gather_picture, solid_bounce, surroundings, kept_light, dense_views, each_pixel_once),
            "wiRenderer.cpp": each(fine_colour, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, gather, mirrors, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, coloured_maps, thin_things, dense_models, rest_of_the_picture, own_shadow_maps),

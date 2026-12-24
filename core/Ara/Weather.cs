@@ -235,7 +235,7 @@ public sealed class Picture
         float all = App.Width * App.Height / 1e6f * Scale * Scale, room = Most > 0 && all > Most ? MathF.Sqrt(Most / all) : 1;
         var p = new AraPicture
         {
-            scale = MathF.Max(.4f, Scale * room), upscale = (int)(room < 1 && Upscale == Upscale.Off ? Upscale.Temporal : Upscale), aa = (int)Smoothing, ao = (int)Occlusion, ao_strength = OcclusionStrength * (Bounce >= Bounce.Volume && Occlusion != Occlusion.Good ? .6f : 1), /* the probes darken wide corners themselves */ ao_range = 1, reflections = (int)Reflections, bounce = (int)(Quality == Quality.Low && !RayTracing ? Bounce.Sky : Bounce), shadows = (int)Shadows,
+            scale = MathF.Max(.4f, Scale * room), upscale = (int)(room < 1 && Upscale == Upscale.Off ? Upscale.Temporal : Upscale), aa = (int)Smoothing, ao = (int)Occlusion, ao_strength = OcclusionStrength * (Bounce >= Bounce.Volume && Occlusion != Occlusion.Good ? .6f : 1), /* the probes darken wide corners themselves */ ao_range = 1, reflections = (int)Reflections, bounce = (int)Bounce, shadows = (int)Shadows,
             shadow_size = ShadowSize, contact_shadows = ContactShadows ? 1 : 0, tonemap = (int)Tone, exposure = Exposure * World.DayExposure, brightness = Brightness, contrast = Contrast, saturation = Saturation, auto_exposure = AutoExposure ? 1 : 0,
             exposure_key = AutoKey, exposure_rate = AutoSpeed, bloom = Bloom, motion_blur = MotionBlur, sharpen = Sharpen, aberration = Aberration, light_shafts = LightShafts ? 1 : 0, shafts_strength = ShaftStrength,
             volumetric = Volumetric ? 1 : 0, lens_flare = LensFlare ? 1 : 0, dither = 1, lod = Detail, outline = Outline.Linear with { W = OutlineWidth }, gi_boost = BounceStrength, occlusion = 1

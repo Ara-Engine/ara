@@ -17,14 +17,14 @@ static void prepare() {
     tracer_state=1;
     tracer_job.priority=wi::jobsystem::Priority::Low;
     wi::jobsystem::Execute(tracer_job,[](wi::jobsystem::JobArgs) {
-        if (wi::renderer::LoadShader(ShaderStage::CS,tracer,"araRoomCS.cso",ShaderModel::SM_6_5)) tracer_state=2;
+        if (wi::renderer::LoadShader(ShaderStage::CS,tracer,GetDevice()->CheckCapability(GraphicsDeviceCapability::RAYTRACING)?"araRoomCS.cso":"araRoomTreeCS.cso",ShaderModel::SM_6_5)) tracer_state=2;
         else tracer_state=3;
     });
 }
 
 void Room::trace(const wi::scene::Scene& around,const XMFLOAT3& eye,CommandList cmd) {
     if (tracer_state==0) prepare();
-    if (tracer_state!=2 || !around.TLAS.IsValid()) return;
+    if (tracer_state!=2 || (!around.TLAS.IsValid() && !around.BVH.IsValid())) return;
     auto* gpu=GetDevice();
     if (!cube[0].IsValid()) for (auto& c:cube) {
         TextureDesc desc;

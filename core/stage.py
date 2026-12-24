@@ -1284,6 +1284,83 @@ for name in ("envMapPS", "visibility_surfaceCS", "visibility_velocityCS", "ddgi_
 
 
 
+def software_tree(text):
+    """See software_rays in renderer.py. Parts are counted from the first of the mesh, as the versions that an object shows change while the tree stays."""
+    text = replace(text, "load_geometry(inst.geometryOffset + prim.subsetIndex)", "load_geometry(inst.baseGeometryOffset + prim.subsetIndex)", "bvh_primitivesCS")
+    text = replace(text, "	if (material.IsTransparent() || material.GetAlphaTest() > 0)\n	{\n		bvhprim.flags |= BVH_PRIMITIVE_FLAG_TRANSPARENT;\n	}\n", "", "bvh_primitivesCS")
+    # Large triangles among small ones would make every branch as large as they are, so each of four sizes has a branch of its own
+    return replace(text, "const uint mortoncode = morton3D((centerAABB - GetScene().aabb_min) * GetScene().aabb_extents_rcp);", """const float ara_size = max3(maxAABB - minAABB);
+	const uint mortoncode = morton3D(saturate((centerAABB - GetScene().ddgi.grid_min) / 256 + 0.5)) >> 2 | (ara_size > 6 ? 3u : ara_size > 1.5 ? 2u : ara_size > 0.4 ? 1u : 0u) << 28; // the camera is in the middle""", "bvh_primitivesCS")
+
+
+def nearest_first(text):
+    """The way through that tree: of two boxes the nearer one first, and none twice. The renderer looked into all of them in the order of the tree."""
+    text = replace(text, "// Returns the closest hit primitive if any (useful for generic trace)", """// Where a ray enters a box, FLT_MAX if it misses it or something nearer is known
+inline float AraEnter(RayDesc ray, BVHNode box, float3 rcpDirection, float best)
+{
+	const float3 a = (box.min - ray.Origin) * rcpDirection, b = (box.max - ray.Origin) * rcpDirection, low = min(a, b), high = max(a, b);
+	const float near = max(max(low.x, low.y), max(low.z, 0)), far = min(min(high.x, high.y), min(high.z, best));
+	return near <= far ? near : FLT_MAX;
+}
+// Returns the closest hit primitive if any (useful for generic trace)""", "raytracingHF")
+    for name, found, limit in (("inline RayHit TraceRay_Closest(", "					IntersectTriangle(ray, bestHit, prim, rng);\n", "bestHit.distance"), ("inline bool TraceRay_Any(", "					if (IntersectTriangleANY(ray, prim, rng)) return true;\n", "ray.TMax")):
+        a = text.index("	// push root node\n", text.index(name)); b = text.index("	} while (", a); b = text.index("\n", b)+1
+        text = text[:a]+"""	uint nodeIndex = 0;
+	[loop] while (primitiveCount > 0)
+	{
+		const BVHNode node = bvhNodeBuffer.Load<BVHNode>(nodeIndex * sizeof(BVHNode));
+		[branch] if (nodeIndex >= leafNodeOffset)
+		{
+			const BVHPrimitive prim = primitiveBuffer.Load<BVHPrimitive>(node.LeftChildIndex * sizeof(BVHPrimitive));
+			if (prim.flags & mask)
+"""+found.replace("\t\t\t\t\t","\t\t\t\t")+"""		}
+		else
+		{
+			const float left = AraEnter(ray, bvhNodeBuffer.Load<BVHNode>(node.LeftChildIndex * sizeof(BVHNode)), rcpDirection, """+limit+"""), right = AraEnter(ray, bvhNodeBuffer.Load<BVHNode>(node.RightChildIndex * sizeof(BVHNode)), rcpDirection, """+limit+""");
+			[branch] if (min(left, right) < FLT_MAX)
+			{
+				if (max(left, right) < FLT_MAX && stackpos < RAYTRACE_STACKSIZE) stack[stackpos++][groupIndex] = left < right ? node.RightChildIndex : node.LeftChildIndex;
+				nodeIndex = left < right ? node.LeftChildIndex : node.RightChildIndex;
+				continue;
+			}
+		}
+		if (stackpos == 0) break;
+		nodeIndex = stack[--stackpos][groupIndex];
+	}
+"""+text[b:]
+    return text
+
+
+patches["bvh_primitivesCS.hlsl"] = software_tree
+patches["raytracingHF.hlsli"] = (lambda first: lambda text: nearest_first(first(text) if first else text))(patches.get("raytracingHF.hlsli"))
+patches["ShaderInterop_BVH.h"] = lambda text: replace(text, "		prim.unpack2(packed_prim);\n", "		prim.unpack2(packed_prim);\n		const ShaderMeshInstance inst = load_instance(prim.instanceIndex);\n		prim.subsetIndex += inst.baseGeometryOffset - inst.geometryOffset;\n", "ShaderInterop_BVH")
+
+
+def room_tree(text):
+    """The surroundings on a card that cannot trace rays: its rays go through the tree of software_rays."""
+    text = replace(text, "#define RTAPI\n", "", "araRoomTreeCS")
+    text = replace(text, '#include "stochasticSSRHF.hlsli"\n', """// As much of a RayQuery as is asked for below. What lets light through is not in the tree
+struct TreeQuery
+{
+	RayDesc ray; RayHit hit;
+	void TraceRayInline(uint tree, uint flags, uint mask, RayDesc way) { ray = way; RNG rng; rng.init(uint2(0, 0), 0); hit = TraceRay_Closest(way, mask, rng); }
+	bool Proceed() { return false; }
+	uint CandidatePrimitiveIndex() { return 0; } uint CandidateInstanceID() { return 0; } uint CandidateGeometryIndex() { return 0; }
+	float CandidateTriangleRayT() { return 0; } float2 CandidateTriangleBarycentrics() { return 0; } void CommitNonOpaqueTriangleHit() { }
+	uint CommittedStatus() { return hit.distance < FLT_MAX - 1 ? COMMITTED_TRIANGLE_HIT : COMMITTED_NOTHING; }
+	float CommittedRayT() { return hit.distance; } float2 CommittedTriangleBarycentrics() { return hit.bary; } bool CommittedTriangleFrontFace() { return !hit.is_backface; }
+	uint CommittedPrimitiveIndex() { return hit.primitiveID.primitiveIndex; } uint CommittedInstanceID() { return hit.primitiveID.instanceIndex; } uint CommittedGeometryIndex() { return hit.primitiveID.subsetIndex; }
+	float3 WorldRayOrigin() { return ray.Origin; } float3 WorldRayDirection() { return ray.Direction; }
+};
+#undef wiRayQuery
+#define wiRayQuery TreeQuery
+#undef scene_acceleration_structure
+#define scene_acceleration_structure 0
+#include "stochasticSSRHF.hlsli"
+""", "araRoomTreeCS")
+    return replace(text, "AraRayPart(q.CommittedInstanceID(), q.CommittedGeometryIndex())", "q.CommittedGeometryIndex()", "araRoomTreeCS")
+
+
 def kept_face(text):
     """The way each face looks goes into the last channel, as araMatterCS does it: the rays of araGather.hlsli start from it."""
     text = replace(text, "RWTexture2D<half3> output_normals_roughness", "[[vk::image_format(\"rgba16\")]] RWTexture2D<unorm float4> output_normals_roughness", "visibility_surfaceCS")
@@ -1513,7 +1590,8 @@ def run(sdk, engine):
             changed += publish(target/name, data)
     for p in (here/"shaders").glob("*.*"):
         changed += publish(target/p.name, p.read_bytes())
-    changed += publish(target/"araRoomCS.hlsl", room((target/"rtreflectionCS.hlsl").read_text()).encode())
+    surroundings = room((target/"rtreflectionCS.hlsl").read_text())
+    changed += publish(target/"araRoomCS.hlsl", surroundings.encode()) + publish(target/"araRoomTreeCS.hlsl", room_tree(surroundings).encode())
     names = sorted((p.stem for p in (here/"shaders/surfaces").glob("*.hlsl")), key=str.lower)
     for n in names:
         changed += publish(target/"surfaces"/f"{n}.hlsl", functions((here/f"shaders/surfaces/{n}.hlsl").read_text()).encode())

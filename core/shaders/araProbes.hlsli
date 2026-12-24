@@ -92,7 +92,7 @@ inline half ara_inside(float3 P)
 }
 
 // A probe has its turn in one frame out of this many. The number of rays tells the quality.
-inline uint ara_turns(uint rays, bool idle) { return (ara_shell == 0 ? 2 : 8) * (rays < 64 ? 2 : 1) * (idle ? 4 : 1); }
+inline uint ara_turns(uint rays, bool idle) { return (ara_shell == 0 ? 2 : 8) * (rays < 32 ? 4 : rays < 64 ? 2 : 1) * (idle ? 4 : 1); }
 // The light a probe has seen so far, with what its rays brought this time.
 // A long average keeps a still room still. It gets shorter while lamps change (hurry, see lamps_changed in view.cpp). Other changes, like a door that opens, show in
 // a short average beside it: where the two disagree by more than chance, the long one follows at once.

@@ -745,7 +745,7 @@ static uint32_t probe_turns(const XMFLOAT3& eye) {
     }
     if (anew || young-before>.6f) jumped=24; else if (jumped) --jumped; // a whole grid at once. Nobody notices a slow picture right after that, but everybody sees light that is not there yet
     before=young;
-    const float rays=young*(32*8*32)*44,most=(wi::renderer::GetDDGIRayCount()<64 ? 40000.f : 80000.f)*(jumped ? 4 : 1);
+    const float rays=young*(32*8*32)*44,most=(!ray_tracing() ? 40000.f : wi::renderer::GetDDGIRayCount()<64 ? 40000.f : 80000.f)*(jumped ? 4 : 1);
     return turns=uint32_t(std::clamp(std::ceil(rays/most),1.f,16.f));
 }
 // How much the lamps around the viewer changed since the last picture, 0..1. Bounced light follows at once then, and keeps still otherwise, see ara_settle in araProbes.hlsli.
@@ -816,7 +816,7 @@ Once& ara::once_of(const wi::RenderPath3D& path) {return static_cast<const View&
 Wet& ara::wet_of(const wi::RenderPath3D& path) {return static_cast<const View&>(path).wet;}
 void ara::trace_room(const wi::RenderPath3D& path,CommandList cmd) {
     auto& own=static_cast<const View&>(path); // there are no others
-    if (ray_tracing() && wi::renderer::GetDDGIEnabled()) own.room.trace(*own.scene,own.camera->Eye,cmd);
+    if (wi::renderer::GetDDGIEnabled()) own.room.trace(*own.scene,own.camera->Eye,cmd);
 }
 
 // Lit once per pixel, unless the picture shows its lines
@@ -1624,7 +1624,7 @@ static void set_picture(AraPicture v) {
     view->setRaytracedDiffuseRange(std::clamp(1.1f/std::max(frame_dt,.001f),20.f,96.f)); // pictures that go into the mean of the gathered light
     if (!rt) {
         if (v.reflections==2) v.reflections=1;
-        if (v.bounce==2 || v.bounce>=4) v.bounce=1;
+        if (v.bounce==2 || v.bounce>=4) v.bounce=v.bounce==5?7:5; // one step less: the rays are looked up by compute shaders then, see software_rays in renderer.py. 7 is known only here
         if (v.shadows==2) v.shadows=1;
         if (v.ao==2) v.ao=1;
     }
@@ -1676,7 +1676,7 @@ static void set_picture(AraPicture v) {
         view->setRaytracedDiffuseEnabled(gathers);
         wi::renderer::SetSurfelGIEnabled(v.bounce==3);
         wi::renderer::SetDDGIEnabled(gathers || v.bounce>=4);
-        wi::renderer::SetDDGIRayCount(v.bounce==5 ? 32 : 64); // at most, for a probe that has settled. With 32 they also have their turn half as often. New ones have twice as many, see probe_pace in stage.py
+        wi::renderer::SetDDGIRayCount(v.bounce==7 ? 16 : v.bounce==5 ? 32 : 64); // at most, for a probe that has settled. With 32 they also have their turn half as often. New ones have twice as many, see probe_pace in stage.py
     }
     wi::renderer::SetGIBoost(v.gi_boost>0?v.gi_boost:1);
     if (changed(&AraPicture::shadows) || changed(&AraPicture::shadow_size)) {
