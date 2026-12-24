@@ -10,6 +10,8 @@ inline half3 AraSunShadow(in ShaderEntity light, in Surface surface)
 	const uint count = light.GetShadowCascadeCount(), looks = 8, taps = 8;
 	const half early = dither(surface.pixel + GetTemporalAASampleRotation());
 	const float straight = abs(dot(surface.facenormal, light.GetDirection())), steep = min(sqrt(saturate(1 - straight * straight)) / max(straight, 0.01), 4);
+	// A dense mesh has the picture's own detail in the picture and the map's in the map. The two lie up to a pixel apart, which must not put it into its own shadow
+	const float pixel = GetCamera().IsOrtho() ? 0 : distance(surface.P, GetCamera().position) * 2 / (GetCamera().projection[1][1] * GetCamera().internal_resolution.y);
 	float4x4 map = 0;
 	uint cascade = count;
 	float3 at = 0;
@@ -18,7 +20,7 @@ inline half3 AraSunShadow(in ShaderEntity light, in Surface surface)
 	{
 		map = load_entitymatrix(light.GetMatrixIndex() + i);
 		dot_size = 2 / (length(map[0].xyz) * light.shadowAtlasMulAdd.x * GetFrame().shadow_atlas_resolution.x);
-		at = mul((float3x4)map, float4(surface.P + light.GetDirection() * dot_size * (0.1 + 0.5 * steep), 1)).xyz;
+		at = mul((float3x4)map, float4(surface.P + light.GetDirection() * (dot_size * (0.1 + 0.5 * steep) + pixel), 1)).xyz;
 		const float edge = max(max(abs(at.x), abs(at.y)), abs(at.z * 2 - 1));
 		if (edge > 1 || i + 1 < count && (edge - 0.8) * 5 > early) continue;
 		cascade = i;
@@ -32,7 +34,7 @@ inline half3 AraSunShadow(in ShaderEntity light, in Surface surface)
 	const float zoom = length(map[0].xyz), deep = length(map[2].xyz), facing = dot(surface.facenormal, map[2].xyz) / deep;
 	const float2 across = float2(0.5, -0.5) * zoom * light.shadowAtlasMulAdd.xy;
 	const float2 slope = clamp(-float2(dot(surface.facenormal, map[0].xyz), dot(surface.facenormal, map[1].xyz)) / (zoom * (abs(facing) > 0.01 ? facing : 0.01)), -6, 6) * deep;
-	const float wide = light.GetRadius() * 0.093, search = max(wide * 40, dot_size * 1.3), turn = AraTurn(surface.pixel), own = blue_noise(surface.pixel).y * 2 * PI; // the real sun has 0.00465 metres in one, which are 0.05 of a light
+	const float wide = light.GetRadius() * 0.093, search = max(wide * 40, dot_size * 2), turn = AraTurn(surface.pixel), own = blue_noise(surface.pixel).y * 2 * PI; // the real sun has 0.00465 metres in one, which are 0.05 of a light
 	uint k;
 	float4 found = 0; // how many are in the way, how far, how many were asked, and whether the place itself is in the shadow
 	for (k = 0; k < looks / ARA_STEP; ++k)
@@ -46,7 +48,7 @@ inline half3 AraSunShadow(in ShaderEntity light, in Surface surface)
 	found = AraSum(found);
 	const bool sure = found.x + found.w == 0 || found.x == found.z && found.w * looks == found.z * ARA_STEP;
 	half3 shadow = found.x == 0;
-	const float spread = clamp(wide * found.y / (max(1, found.x) * deep), dot_size * 1.3, search);
+	const float spread = clamp(wide * found.y / (max(1, found.x) * deep), dot_size * 2, search);
 	const bool glass = light.HasGlass(cascade);
 	[branch] if (!AraAll(sure && !glass))
 	{
@@ -125,6 +127,7 @@ inline void AraLamps(inout Surface surface, inout Lighting lighting, uint lamps,
 				{
 					if (type == ENTITY_TYPE_DIRECTIONALLIGHT && (GetFrame().options & OPTION_BIT_VOLUMETRICCLOUDS_CAST_SHADOW)) shadow *= shadow_2D_volumetricclouds(surface.P);
 					if (type == ENTITY_TYPE_DIRECTIONALLIGHT) shadow *= AraSmokeShadow(surface.P);
+					if (type == ENTITY_TYPE_DIRECTIONALLIGHT && !any(surface.sss.rgb)) shadow *= saturate(dot(surface.facenormal, light.GetDirection()) * 12); // what faces away has no bumps in the sun, also where no map says so
 					const uint own = index - all.first_item();
 					[branch] if (masks && own < 16) shadow *= bindless_textures2DArray_half4[descriptor_index(camera.texture_rtshadow_index)][uint3(surface.pixel, own)].r;
 					[branch] if (maps)

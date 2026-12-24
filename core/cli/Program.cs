@@ -54,6 +54,8 @@ static class Program
           --buffer colours|normals|roughness|metal|light   the same picture once more with only that, also ao, gi, shadow, reflections, velocity, depth, hdr
           --truth [PATHS]                   the same moment beside it as a path tracer lights it, which takes a minute: what light does in truth, how far the game's picture
                                             is from that, and where. For whoever judges light, materials or a change to the renderer
+          --noise                           plays the moment twice with other random numbers: how much grain and flicker the light leaves in the picture, and where. With --at
+                                            while something moves. --seed N alone takes other numbers, --settle N lets N more pictures pass before the moment is saved
           --saves                           pictures and tests start without saved progress and settings; this uses the player's own
           --fullscreen  --no-vsync  --no-audio  --validate
         An option nobody knows is an error. Words for the game itself have no dashes, or come after a lone --.

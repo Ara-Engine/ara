@@ -398,6 +398,7 @@ ARA void ara_frame_drop();                      // gives the memory back
 ARA int ara_truth(int mode); // light followed path by path. 1 before anything is loaded: get ready, 2 add one path per pixel with every frame, 3 show them without noise, 0 the usual picture. How many there are, -1 without ray tracing
 ARA void ara_look(int what); // 0 the picture, or of all surfaces only: 1 colours, 2 normals, 3 roughness, 4 metal, 5 light
 ARA void ara_wireframe(int on);
+ARA void ara_seed(int which); // other random numbers for every ray of light. Two pictures that differ only in this show how much noise there is
 ARA void ara_grade(const uint32_t* cube,int side); // what becomes of each colour at the end, 10 bits each, red moves fastest. Null for as it is
 ARA int ara_image(const char* path,uint8_t* rgba,int* width,int* height); // decode a file, or only ask for its size with null
 ARA int ara_image_small(const char* path,int side,uint8_t* rgba,int* width,int* height); // square preview of an image file, any thread

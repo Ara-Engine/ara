@@ -1,3 +1,6 @@
 <Project>
   <Import Project="../Game.props" />
+  <!-- What the Hub and the ara command share. An engine somebody downloaded comes without its source -->
+  <PropertyGroup Condition="Exists('../cli/Book.cs')"><DefineConstants>$(DefineConstants);BOOK</DefineConstants></PropertyGroup>
+  <ItemGroup Condition="Exists('../cli/Book.cs')"><Compile Include="../cli/Book.cs;../cli/Shell.cs;../cli/Dotnet.cs" /></ItemGroup>
 </Project>

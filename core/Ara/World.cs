@@ -61,7 +61,7 @@ public static partial class World
     {
         foreach (var n in roots.ToArray()) n.Destroy();
         timers.Clear(); foreach (var s in sequences.ToArray()) s.Stop(); sequences.Clear(); tweens.Clear(); movers.Clear(); touched.Clear(); Flecks.Clear(); Net.Cleared(); Nav.Clear();
-        Native.ara_physics_reset(); Mesh.Tidy();
+        Native.ara_physics_reset(); Mesh.Tidy(); Native.ara_settle(); // the light of this world says nothing about the next one
     }
     public static void ResetClock() { Time.Tick = 0; Time.Now = 0; Time.Scale = 1; }
     /// <summary>As it is before a program puts anything into it.</summary>

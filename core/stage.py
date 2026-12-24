@@ -212,8 +212,12 @@ def light_through_glass(text):
 
 def probe_rays(text):
     # Rays depend on the probe and frame alone, so the same run lights the same way. Each probe turns them its own way, or all of a room would err alike at once.
-    text = replace(text, "rng.init(DTid.xx, GetFrame().frame_count);", "rng.init(uint2(probeIndex, 0xA7A), push.frameIndex);\n	const float3x3 turned = ara_turned(rng.next_float(), rng.next_float(), rng.next_float());\n	rng.init(uint2(probeIndex, rayIndex), push.frameIndex);", "ddgi")
-    text = replace(text, "const float3x3 random_orientation = (float3x3)g_xTransform;", "const float3x3 random_orientation = turned;", "ddgi")
+    text = replace(text, "rng.init(DTid.xx, GetFrame().frame_count);", """rng.init(uint2(probeIndex, 0xA7A), 0);
+	const DDGIProbe ara_probe = bindless_structured_ddgi_probes[descriptor_index(GetScene().ddgi.probe_buffer)][probeIndex]; const uint ara_turn = (probeIndex + push.frameIndex) / ara_turns(push.rayCount, ara_probe, push.frameIndex == 0 ? 0 : ara_age(ara_probe, probeCoord), push.newTurns);
+	const float3 ara_way = ara_probe_way(ara_turn * rayCount + rayIndex, float2(rng.next_float(), rng.next_float()));
+	rng.init(uint2(probeIndex, rayIndex), push.frameIndex);""", "ddgi")
+    text = replace(text, "const float3x3 random_orientation = (float3x3)g_xTransform;", "", "ddgi")
+    text = replace(text, "normalize(mul(random_orientation, spherical_fibonacci(rayIndex, rayCount)))", "ara_way", "ddgi")
     text = lamp_chosen(light_through_glass(text))
     # The back of something solid is told from its front by a negative number.
     return replace(text, "				hit_depth *= 0.9; // push inwards to help avoid shadow leaks from inwards to outside\n", "				hit_depth = surface.material.IsDoubleSided() ? hit_depth * 0.9 : -2 - hit_depth;\n", "ddgi")
@@ -224,7 +228,7 @@ def probe_pace(text):
     text = replace(text, "	const float3 probePos = ddgi_probe_position(probeCoord);\n", """	const float3 probePos = ddgi_probe_position(probeCoord);
 	StructuredBuffer<DDGIProbe> probe_buffer = bindless_structured_ddgi_probes[descriptor_index(GetScene().ddgi.probe_buffer)];
 	const uint age = push.frameIndex == 0 ? 0 : ara_age(probe_buffer[probeIndex], probeCoord);
-	const uint turns = age >= (push.newTurns > 1 ? 16 : 32) ? ara_turns(push.rayCount, ara_idle(probe_buffer[probeIndex])) : age >= 2 ? push.newTurns << ara_shell : 1;
+	const uint turns = ara_turns(push.rayCount, probe_buffer[probeIndex], age, push.newTurns);
 	if ((probeIndex + push.frameIndex) % turns)
 	{
 		if (groupIndex == 0)
@@ -269,7 +273,12 @@ def probes_settle(text):
 """, "ddgi")
     text = replace(text, "				depth = maxDistance;\n			}\n\n			if (depth < probeOffsetDistance)\n			{\n				probeOffsetNew -= ray.direction * (probeOffsetDistance - depth);\n			}\n", "				depth = maxDistance;\n				far_front = 1000000; far_front_way = ray.direction;\n			}\n", "ddgi")
     # A plain average over the first updates, so the light is right soon after a level starts. Then the slow blending takes over.
-    text = replace(text, "	if (push.frameIndex > 0)\n	{\n		result = lerp(prev_result, result, 0.02);", "	if (age > 0)\n	{\n		result = lerp(prev_result, result, max(0.02, rcp(age + 1.0)));", "ddgi")
+    text = replace(text, "	if (push.frameIndex > 0)\n	{\n		result = lerp(prev_result, result, 0.02);", "	if (age > 0)\n	{\n		result = lerp(prev_result, result, saturate(130 * total_weight / all_rays * max(0.02, rcp(age + 1.0))));", "ddgi")
+    # Few of a turn's rays go near one direction, often none. How far it is there counts by how near they came, 1/130 of each on average, and not as nothing. Where the first turn has none the nearest has to do.
+    text = replace(text, "			weight = pow(weight, 64);\n#endif // DDGI_UPDATE_DEPTH\n\n			if (weight > WEIGHT_EPSILON)\n", "			const float near_way = pow((float)weight, 64) + 0.000001 * weight;\n			if (near_way > 0)\n#else\n			const float near_way = weight;\n			if (weight > WEIGHT_EPSILON)\n#endif // DDGI_UPDATE_DEPTH\n", "ddgi")
+    text = replace(text, "				result += half2(depth, sqr(depth)) * weight;\n", "				result += float2(depth, sqr((float)depth)) * near_way;\n", "ddgi")
+    text = replace(text, "				total_weight += weight;\n", "				total_weight += near_way;\n", "ddgi")
+    text = replace(text, "	if (total_weight > WEIGHT_EPSILON)\n	{\n		result /= total_weight;", "	if (total_weight > 0)\n	{\n		result /= total_weight;", "ddgi")
     a, b = text.index("		[branch]\n		if(GetScene().voxelgrid.IsValid())"), text.index("#else\n\n	if (GTid.x < DDGI_COLOR_RESOLUTION")
     text = text[:a]+"""		// A probe inside of something solid moves out through the nearest back of a surface, one close to a wall moves away from it, and one that has the room goes home.
 		// None leaves its own cell.
@@ -320,7 +329,7 @@ def probes_settle(text):
 		SH::L1_RGB radiance""", "ddgi")
     text = replace(text, "		SH::L1_RGB radiance = SH::L1_RGB::Zero();\n", "		SH::L1_RGB radiance = SH::L1_RGB::Zero();\n		float all_shares = 0;\n", "ddgi")
     text = replace(text, "		radiance = SH::Multiply(radiance, rcp(RESOLUTION * RESOLUTION * SPHERE_SAMPLING_PDF));\n", "		radiance = SH::Multiply(radiance, rcp(all_shares * SPHERE_SAMPLING_PDF));\n		for (uint way = 1; way < 4; ++way)\n			radiance.C[way] *= 1.5;\n", "ddgi")
-    return replace(text, "		MultiscaleMeanEstimator(result, varianceData, push.blendSpeed);\n", "		ara_settle(result, varianceData, age, push.blendSpeed, ara_turns(push.rayCount, ara_idle(before)));\n", "ddgi")
+    return replace(text, "		MultiscaleMeanEstimator(result, varianceData, push.blendSpeed);\n", "		ara_settle(result, 4 * total_weight / all_rays, varianceData, age, push.blendSpeed, ara_turns(push.rayCount, ara_idle(before)));\n", "ddgi")
 
 
 def probe_edge(text):
@@ -604,6 +613,7 @@ def sky_detail(text):
 
 
 def emit(text):
+    text = replace(text, "GetFrame().frame_count);", "GetFrame().frame_count - (uint(GetFrame().blue_noise_phase) << 20)); // the same sparks whatever ara_seed says", "emit")
     # Velocity is relative to where a burst faces, so one emitter can spray in any direction.
     text = replace(text, "float2((rng.next_float() - 0.5f) * xParticleRandomFactor * PI * 2,", "float2((rng.next_float() - 0.5f) * (EmitterGetMaterial().userdata.w >> 8) / 255.0 * PI * 2,", "emit")
     # Scaling the node scales the whole effect. For a box of emission the scale is the size of the box instead.
@@ -847,6 +857,13 @@ inline uint AraRayPart(uint instance, uint part)
 	uint per = max(1, inst.geometryCount), levels = max(1, inst.baseGeometryCount / per), level = GetFrame().options & (1u << 23) ? 0 : min(levels > 6 ? 3 : 2, levels - 1); // see ara_truth
 	return inst.baseGeometryOffset + level * per + part - inst.geometryOffset;
 }
+// Where the lighter version stands out a little in front of the surface that a ray starts on, a thing with two sides would shade and mirror its own inside. Meeting that does not count: the ray goes on behind it
+inline bool AraOwnBack(float met, uint instance, inout RayDesc ray)
+{
+	if (met > min(0.2, load_instance(instance).radius * 0.08)) return false;
+	ray.TMin = met + 0.0005;
+	return true;
+}
 inline bool AraLetsThrough(uint instance, uint part)
 {
 	ShaderMaterial material = load_material(load_geometry(load_instance(instance).geometryOffset + part).materialIndex);
@@ -854,6 +871,12 @@ inline bool AraLetsThrough(uint instance, uint part)
 }
 #endif
 """
+
+
+def past_own_back(text, start, end, where):
+    """See AraOwnBack. start is the first line of a trace and end the first one after its loop."""
+    text = replace(text, start, "	[loop] for (uint ara_back = 0; ara_back < 4; ++ara_back)\n	{\n"+start, where)
+    return replace(text, end, "	if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT || q.CommittedTriangleFrontFace() || !AraOwnBack(q.CommittedRayT(), q.CommittedInstanceID(), ray)) break;\n	}\n"+end, where)
 
 
 def ray_parts(text):
@@ -883,7 +906,7 @@ inline half3 AraAround(float3 P, uint2 pixel, half3 R, half roughness, half3 sky
 #ifndef ENVMAPRENDERING
 	[branch] if (covered && ara_traced.a > 0.99) return sky;
 	[branch] if (ara_rough > 0.99) return ara_dim.rgb;
-	const half4 near = AraRoom(P, R, roughness, pixel);
+	const half4 near = AraRoom(P, R, roughness, pixel, 0.014);
 	return lerp(near.a < 0 ? sky : lerp(lerp(sky, ara_dim.rgb, ara_dim.a), near.rgb, near.a), ara_dim.rgb, ara_rough);
 #else
 	return sky;
@@ -976,7 +999,7 @@ def room(text):
     where = "araRoomCS"
     text = replace(text, """RWTexture2D<float4> output_rayIndirectSpecular : register(u0);
 RWTexture2D<float4> output_rayDirectionPDF : register(u1);
-RWTexture2D<float> output_rayLengths : register(u2);
+RWTexture2D<float4> output_rayLengths : register(u2);
 """, "RWTexture2DArray<float4> output : register(u0);\n", where)
     a, b = text.index("[numthreads(8, 4, 1)]"), text.index("	RayPayload payload;\n")
     text = text[:a]+"""[numthreads(8, 8, 1)]
@@ -995,7 +1018,11 @@ void main(uint3 id : SV_DispatchThreadID)
 """+text[b:]
     a, b = text.index("	const float minraycone = 0.05;\n"), text.index("	float4 additive_dist = ")
     text = text[:a]+"	RayCone raycone = RayCone::from_spread_angle(2 * postprocess.resolution_rcp.y);\n\n"+text[b:]
-    a, b = text.index("	output_rayIndirectSpecular[DTid.xy] = "), text.rindex("}")
+    a, b = text.index("	output_rayIndirectSpecular[ara_field] = "), text.rindex("}")
+    # The glint on a ball belongs to whoever looks from here. In the cube map it would be a flash that every reflection nearby takes over, so it is spread out
+    text = replace(text, "			Lighting lighting;\n			lighting.create(0, 0, surface.gi, 0);\n", "			Lighting lighting;\n			lighting.create(0, 0, surface.gi, 0);\n			const half ara_rough = surface.roughness; surface.roughness = max(ara_rough, 0.45);\n#ifdef CLEARCOAT\n			surface.clearcoat.roughness = max(surface.clearcoat.roughness, 0.45);\n#endif\n", where)
+    text = replace(text, "			half3 ara_bounce = 0;\n", "			surface.roughness = ara_rough;\n			half3 ara_bounce = 0;\n", where)
+    a, b = text.index("	output_rayIndirectSpecular[ara_field] = "), text.rindex("}")
     return text[:a]+"	output[uint3(DTid, id.z)] = float4(min(payload.data.xyz, 60000), payload.data.w < ray.TMax ? 1 / max(0.05, payload.data.w) : 0);\n"+text[b:]
 
 
@@ -1094,13 +1121,15 @@ void main(uint3 DTid : SV_DispatchThreadID)
 """+text[b:]
     text = replace(text, "			//RAY_FLAG_CULL_BACK_FACING_TRIANGLES |\n", "			RAY_FLAG_CULL_BACK_FACING_TRIANGLES | // see occlusion_rays\n", "gather")
     text = replace(text, "				const bool ara_from_probes = !surface.IsBackface();\n				float3 ddgi = ddgi_sample_irradiance(surface.P, surface.facenormal, surface.dominant_lightdir, surface.dominant_lightcolor);\n", "				float3 ddgi = 0;\n				const bool ara_from_probes = !surface.IsBackface() && !AraShown(surface.P, surface.facenormal, 0.01 + 0.004 * length(surface.P - GetCamera().position), ddgi);\n				[branch] if (surface.IsBackface() || ara_from_probes) ddgi = ddgi_sample_irradiance(surface.P, surface.facenormal, surface.dominant_lightdir, surface.dominant_lightcolor);\n", "gather")
+    text = past_own_back(text, "		q.TraceRayInline(\n			scene_acceleration_structure,	// RaytracingAccelerationStructure AccelerationStructure\n			RAY_FLAG_CULL_BACK_FACING_TRIANGLES", "		if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)\n#else\n", "gather")
     return replace(text, "rayBuffer[probeIndex * DDGI_MAX_RAYCOUNT + rayIndex].store(rayData);", "output[DTid.xy] = float4(rayData.radiance, rayData.depth);\n			return;", "gather", 2)
 
 
 def noise_in_time(text):
     """Upstream adds the same number to all four channels of the noise from one picture to the next. Two of them together, which make the way of a ray, then walk along a
     slanted line and never see the rest of the square: a mean over many pictures stayed spotted for good. With steps of their own they fill it evenly (R2 sequence)."""
-    text = replace(text, "	return frac(texture_bluenoise[pixel % 128].rgba + GetFrame().blue_noise_phase);\n", "	return frac(texture_bluenoise[pixel % 128].rgba + float(GetFrame().frame_count & 1023) * float4(0.7548776662, 0.5698402910, 0.6180339887, 0.4142135624));\n", "globals")
+    text = replace(text, "	return frac(texture_bluenoise[pixel % 128].rgba + GetFrame().blue_noise_phase);\n", "	return frac(texture_bluenoise[(pixel + uint(GetFrame().blue_noise_phase) * uint2(37, 71)) % 128].rgba + float(GetFrame().frame_count & 1023) * float4(0.7548776662, 0.5698402910, 0.6180339887, 0.4142135624));\n", "globals")
+    text = replace(text, "		uint s1 = frameIndex;\n", "		uint s1 = frameIndex + (uint(GetFrame().blue_noise_phase) << 20); // see ara_seed\n", "globals")
     return replace(text, "	return frac(texture_bluenoise[pixel % 128].rgba + GetFrame().blue_noise_phase + depth);\n", "	return frac(blue_noise(pixel) + depth);\n", "globals")
 
 
@@ -1108,8 +1137,7 @@ def mirror_rays(text):
     """One ray for every four pixels, each of the four in turn. Upstream took the place from one pixel and its slant from another two further on, so balls had pale rims."""
     where = "rtreflectionCS"
     a, b = text.index("	const float2 uv = ((float2)DTid.xy + 0.5) * postprocess.resolution_rcp;\n"), text.index("	const half3 normal_roughness = texture_normal_roughness[jitterPixel].rgb;\n")
-    text = text[:a]+"""	const uint2 jitterPixel = DTid.xy * uint(rtreflection_downscalefactor) + AraTurn(uint(rtreflection_frame), int(rtreflection_downscalefactor));
-	const float depth = texture_depth[jitterPixel];
+    text = text[:a]+"""	const float depth = texture_depth[jitterPixel];
 
 """+text[b:]
     text = replace(text, "	const float3 P = reconstruct_position(jitterUV, depth);\n	const float3 V = normalize(GetCamera().frustum_corners.screen_to_nearplane(uv) - P); // ortho support\n", "	const float3 P = AraPlace(jitterPixel, depth), V = normalize(GetCamera().position - P);\n", where)
@@ -1126,21 +1154,43 @@ def mirror_rays(text):
     # places, but takes what is behind a ball for what the ball hides: it stood on a shiny table without its own reflection.
     # A dull surface gathers dozens of pictures anyway, so there every other ray does, like the black fields of a chessboard. Those run side by side in the left half and the rest in the
     # right one: threads that wait for others in the same group would save nothing.
+    # A mirror that moves by itself, like a rolling ball, and one that the last picture did not show have no pictures before to take the other three pixels from: their windows
+    # had saw teeth. All four send a ray there. The three more lie beside, below and across from the first one's field, in the other quarters of a texture twice as large.
     text = replace(text, "void main(uint2 DTid : SV_DispatchThreadID)\n{\n", """void main(uint2 ara_thread : SV_DispatchThreadID)
 {
-	const bool ara_fast = rtreflection_roughness_cutoff < 0; const uint ara_half = (uint(postprocess.resolution.x) + 1) / 2, ara_round = uint(rtreflection_frame);
-	const bool ara_rest = ara_fast && ara_thread.x >= ara_half;
-	const uint2 DTid = ara_fast ? uint2((ara_rest ? ara_thread.x - ara_half : ara_thread.x) * 2 + ((ara_thread.y + ara_round + (ara_round >> 2) + ara_rest) & 1), ara_thread.y) : ara_thread;
+	const bool ara_fast = rtreflection_roughness_cutoff < 0; const uint ara_half = (uint(postprocess.resolution.x) + 1) / 2, ara_round = uint(rtreflection_frame), ara_every = uint(rtreflection_downscalefactor);
+	const bool ara_more = postprocess.params1.y > 0, ara_rest = ara_fast && !ara_more && ara_thread.x >= ara_half; // in a pass of their own, as a loop around it all took longer than the rays
+	const uint ara_which = ara_more ? ara_thread.x / uint(postprocess.resolution.x) + 1 : 0; const uint2 ara_apart = uint2(ara_which & 1, ara_which >> 1), ara_turn = AraTurn(ara_round, ara_every);
+	const uint2 ara_cell = ara_more ? uint2(ara_thread.x % uint(postprocess.resolution.x), ara_thread.y) : ara_fast ? uint2((ara_rest ? ara_thread.x - ara_half : ara_thread.x) * 2 + ((ara_thread.y + ara_round + (ara_round >> 2) + ara_rest) & 1), ara_thread.y) : ara_thread;
+	const bool ara_alone = ara_every == 2 && AraAlone(ara_cell * ara_every + ara_turn);
+	if (ara_more && !ara_alone) return;
+	const uint2 jitterPixel = ara_cell * ara_every + (ara_turn ^ ara_apart), ara_field = ara_cell + ara_apart * uint2(postprocess.resolution.xy), DTid = ara_alone ? jitterPixel : ara_cell;
+	const float ara_sure = ara_alone && !ara_more ? 2 : 1;
 """, where)
     text = replace(text, "	if (!NeedReflection(roughness, depth, rtreflection_roughness_cutoff))\n", "	if (!NeedReflection(roughness, depth, abs(rtreflection_roughness_cutoff)) || (ara_rest && roughness > 0.2))\n", where)
+    text = replace(text, "		output_rayIndirectSpecular[DTid.xy] = 0;\n		output_rayDirectionPDF[DTid.xy] = 0;\n		output_rayLengths[DTid.xy] = FLT_MAX;\n", "		output_rayIndirectSpecular[ara_field] = float4(0, 0, 0, ara_sure > 1 ? 2 : 0);\n		output_rayDirectionPDF[ara_field] = 0;\n		output_rayLengths[ara_field] = FLT_MAX;\n", where)
+    text = replace(text, "	output_rayIndirectSpecular[DTid.xy] = float4(payload.data.xyz, 1);\n	output_rayDirectionPDF[DTid.xy] = float4(R, PDF);\n", "	output_rayIndirectSpecular[ara_field] = float4(payload.data.xyz, ara_sure);\n	output_rayDirectionPDF[ara_field] = float4(R, PDF);\n", where)
     text = replace(text, "		// closest hit:\n		PrimitiveID prim;\n", """		// closest hit:
-		const float3 ara_met = q.WorldRayOrigin() + q.WorldRayDirection() * q.CommittedRayT(); half3 ara_light = 0;
-		[branch] if (ara_fast && !AraMetal(q) && AraPictured(ara_met, ara_light)) payload.data.xyz += ara_light;
+		const float3 ara_met = q.WorldRayOrigin() + q.WorldRayDirection() * q.CommittedRayT(); half3 ara_light = 0; ara_moved = AraMoved(q, ara_met);
+		[branch] if (ara_fast && !AraMetal(q) && AraPictured(ara_met - ara_moved, ara_light)) payload.data.xyz += ara_light;
 		else {
 		PrimitiveID prim;
 """, where)
     text = replace(text, "		if (!ara_again) payload.data.w = q.CommittedRayT();\n", "		}\n		if (!ara_again) payload.data.w = q.CommittedRayT();\n", where)
+    text = replace(text, "RWTexture2D<float> output_rayLengths", "RWTexture2D<float4> output_rayLengths", where)
+    text = replace(text, "	output_rayLengths[DTid.xy] = payload.data.w;\n", "	output_rayLengths[ara_field] = float4(payload.data.w, ara_moved);\n", where)
     return replace(text, "[numthreads(8, 4, 1)]\n", """#include "araGatherWay.hlsli"
+// Whether a smooth surface has no use for the pictures before: it moves by itself, or they did not show it
+bool AraAlone(uint2 pixel)
+{
+	const ShaderCamera camera = GetCamera(); const float depth = texture_depth[pixel];
+	if (depth <= 0 || texture_normal_roughness[pixel].b > 0.2) return false;
+	const float3 P = AraPlace(pixel, depth); const float2 size = camera.internal_resolution;
+	const float4 clip = mul(camera.previous_view_projection, float4(P, 1)); const float2 still = clipspace_to_uv(clip.xy / clip.w) * size;
+	if (clip.w <= 0 || any(still < 0) || any(still >= size) || distance(texture_velocity[pixel] * size + pixel + 0.5, still) > 1) return true;
+	const float4 place = mul(camera.previous_inverse_view_projection, float4(uv_to_clipspace((floor(still) + 0.5) / size), texture_depth_history[uint2(still)], 1));
+	return distance(place.xyz / place.w, P) > 0.03 * distance(P, camera.position) + 0.03;
+}
 // The bounced light at a place that a ray met, if the last picture shows it
 bool AraShown(float3 P, float3 N, float slack, inout half3 light)
 {
@@ -1176,7 +1226,7 @@ def mirrored_mirrors(text):
 				lighting.indirect.specular += max(0, EnvironmentReflection_Global(surface));
 """, where)
     text = replace(text, "		payload.data.w = q.CommittedRayT();\n	}\n", "		if (!ara_again) payload.data.w = q.CommittedRayT();\n	}\n", where)
-    text = replace(text, "	float4 additive_dist = float4(0, 0, 0, FLT_MAX);\n", "	float4 additive_dist = float4(0, 0, 0, FLT_MAX); bool ara_again = false;\n", where)
+    text = replace(text, "	float4 additive_dist = float4(0, 0, 0, FLT_MAX);\n", "	float4 additive_dist = float4(0, 0, 0, FLT_MAX); bool ara_again = false; float3 ara_moved = 0;\n", where)
     return replace(text, "PUSHCONSTANT(postprocess, PostProcess);\n", """PUSHCONSTANT(postprocess, PostProcess);
 // The light that came from a place in the last picture, if that shows it
 bool AraPictured(float3 P, inout half3 light)
@@ -1191,7 +1241,13 @@ bool AraPictured(float3 P, inout half3 light)
 	light = bindless_textures_half4[descriptor_index(camera.texture_refraction_index)].SampleLevel(sampler_linear_clamp, uv, 0).rgb; // it has smaller versions only when glass asks for them
 	return true;
 }
-ShaderMaterial AraMaterial(wiRayQuery q) { return load_material(load_geometry(load_instance(q.CommittedInstanceID()).geometryOffset + AraRayPart(q.CommittedInstanceID(), q.CommittedGeometryIndex())).materialIndex); }
+ShaderMaterial AraMaterial(wiRayQuery q) { return load_material(load_geometry(load_instance(q.CommittedInstanceID()).geometryOffset + q.CommittedGeometryIndex()).materialIndex); }
+// How far something at this place has moved since the last picture. Its reflection moves with it
+float3 AraMoved(wiRayQuery q, float3 P)
+{
+	const ShaderMeshInstance thing = load_instance(q.CommittedInstanceID());
+	return P - mul(mul(thing.transformPrev.GetMatrix(), inverse(thing.transform.GetMatrix())), float4(P, 1)).xyz;
+}
 // Metal looks different from every side, so what the picture shows of it does not count
 bool AraMetal(wiRayQuery q)
 {
@@ -1228,8 +1284,31 @@ def picture_rays(text):
     text = replace(text, "	float3 P = reconstruct_position(jitterUV, depth);\n	float3 V = normalize(GetCamera().frustum_corners.screen_to_nearplane(uv) - P);\n", "	const float3 P = AraPlace(jitterPixel, depth), V = normalize(GetCamera().position - P);\n", where)
     # A ray that comes from behind meets the side of a wall that the picture does not show: from the garden, gold in a dark room shone with the sun on the wall outside
     text = replace(text, "	float confidence = validHit ? ValidateHit(hit, hitDepth, prevHitUV) : 0;\n", "	float confidence = validHit ? ValidateHit(hit, hitDepth, prevHitUV) * saturate(1.5 - 5 * dot(AraFace(hit.xy * GetCamera().internal_resolution), L)) : 0;\n", where)
-    text = replace(text, "		const float3 Phit = reconstruct_position(jitterUV, hit.z);\n", "		const float3 Phit = reconstruct_position(hit.xy, hitDepth);\n", where)
-    return replace(text, "[numthreads(POSTPROCESS_BLOCKSIZE * POSTPROCESS_BLOCKSIZE, 1, 1)]\n", '#include "araGatherWay.hlsli"\n[numthreads(POSTPROCESS_BLOCKSIZE * POSTPROCESS_BLOCKSIZE, 1, 1)]\n', where)
+    # What the picture does not show comes from the cube map around the camera. The surfaces would look it up themselves, but there nothing takes the grain out: dots beside every foot
+    text = replace(text, "	output_rayIndirectSpecular[pixel] = indirectSpecular;\n", """	[branch] if (confidence < 0.99)
+	{
+		const half4 near = AraRoom(P, reflect(-V, N), roughness, jitterPixel, 0.004); // blurred as far as the surface is rough, so all rays agree
+		const float rest = (1 - confidence) * max(0, near.a);
+		indirectSpecular = float4((indirectSpecular.rgb * confidence + near.rgb * rest) / max(0.001, confidence + rest), confidence + rest);
+	}
+	output_rayIndirectSpecular[pixel] = indirectSpecular;
+""", where)
+    text = replace(text, "	else\n	{\n		output_rayLengths[pixel] = 0;\n", "	else\n	{\n		output_rayLengths[pixel] = float4(ara_room_far, 0, 0, 0);\n", where)
+    text = replace(text, "		const float3 Phit = reconstruct_position(jitterUV, hit.z);\n", "", where)
+    text = replace(text, "	float4 indirectSpecular;\n", """	// The last picture may have shown something else there: the glint on a ball that has rolled on since, not the floor behind it
+	const float3 Phit = reconstruct_position(hit.xy, hitDepth);
+	const float4 ara_then = mul(GetCamera().previous_inverse_view_projection, float4(uv_to_clipspace(prevHitUV), texture_depth_history.SampleLevel(sampler_point_clamp, prevHitUV, 0), 1)), ara_still = mul(GetCamera().previous_view_projection, float4(Phit, 1));
+	float3 ara_moved = Phit - ara_then.xyz / ara_then.w; const float ara_far = distance(Phit, GetCamera().position);
+	const float ara_own = distance(clipspace_to_uv(ara_still.xy / ara_still.w), prevHitUV) * ara_far * 2; // about how many metres it moved by itself
+	if (!(length(ara_moved) < 0.02 + 0.02 * ara_far + 3 * ara_own)) { confidence = 0; ara_moved = 0; }
+
+	float4 indirectSpecular;
+""", where)
+    # A ray that far behind a thing has passed it. What the thing shows the camera is not what the ray would have met
+    text = replace(text, "	float confidence = 1.0 - smoothstep(0.0, traceThickness, distance);\n", "	float confidence = 1.0 - smoothstep(0.05 + 0.01 * surfaceViewPosition.z, 0.2 + 0.04 * surfaceViewPosition.z, distance);\n", where)
+    text = replace(text, "RWTexture2D<float> output_rayLengths", "RWTexture2D<float4> output_rayLengths", where)
+    text = replace(text, "		output_rayLengths[pixel] = distance(P, Phit);\n", "		output_rayLengths[pixel] = float4(distance(P, Phit), ara_moved);\n", where)
+    return replace(text, "[numthreads(POSTPROCESS_BLOCKSIZE * POSTPROCESS_BLOCKSIZE, 1, 1)]\n", '#include "araGatherWay.hlsli"\n#include "araRoom.hlsli"\n[numthreads(POSTPROCESS_BLOCKSIZE * POSTPROCESS_BLOCKSIZE, 1, 1)]\n', where)
 
 
 def shine(text):
@@ -1256,6 +1335,8 @@ def open_bounce(text):
     text = replace(text, "		half3 irradiance = "+ask+";\n", "		half3 irradiance = ara_bounce * lerp(0.6, 1, ara_open);\n", "shadingHF")
     # Where no sky is to be seen metal would have nothing to mirror. It shows the light that the walls throw back.
     text = replace(text, "		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "		lighting.indirect.specular += irradiance * GetGIBoost() * (1 - ara_open) * surface.F;\n		SurfaceToLight surface_to_light;\n		surface_to_light.create(surface, surface.dominant_lightdir);\n", "shadingHF")
+    # One light that stands for all the bounced light gives rough things some shape. On a polished floor it left white spots that wandered.
+    text = replace(text, "max(0, BRDF_GetSpecular(surface, surface_to_light) * (float3)surface.dominant_lightcolor)", "max(0, BRDF_GetSpecular(surface, surface_to_light) * (float3)surface.dominant_lightcolor) * saturate((surface.roughness - 0.3) * 5)", "shadingHF")
     text = replace(text, "	[branch]\n	if (GetScene().ddgi.probe_buffer >= 0)\n	{\n		// Note: even if GI", "	[branch]\n	if (!ara_gathered && GetScene().ddgi.probe_buffer >= 0)\n	{\n		// Note: even if GI", "shadingHF")
     # Beyond the probes there is the light of the sky. Where the map tells how much of it a place sees it gets at least that.
     return replace(text, "			lighting.indirect.diffuse = irradiance;\n", "			irradiance += lighting.indirect.diffuse * ara_beyond;\n			lighting.indirect.diffuse = ara_mapped ? max(irradiance, lighting.indirect.diffuse) : irradiance;\n", "shadingHF")
@@ -1419,7 +1500,18 @@ inline float AraEnter(RayDesc ray, BVHNode box, float3 rcpDirection, float best)
     return text
 
 
+def whole_tree(text):
+    """Boxes go up the tree from its leaves, and of two children the later one makes the box of both. It took the other's before that had arrived, so in some runs a wall
+    was missing for the light, and the day came in."""
+    where = "bvh_propagateaabbCS"
+    text = replace(text, "RWByteAddressBuffer bvhNodeBuffer : register(u0);\nRWStructuredBuffer<uint> bvhFlagBuffer", "globallycoherent RWByteAddressBuffer bvhNodeBuffer : register(u0);\ngloballycoherent RWStructuredBuffer<uint> bvhFlagBuffer", where)
+    text = replace(text, "			uint flag_bucket_prev;\n", "			uint flag_bucket_prev;\n			DeviceMemoryBarrier();\n", where)
+    return replace(text, "			// Arrived at parent node, load up", "			DeviceMemoryBarrier();\n			// Arrived at parent node, load up", where)
+
+
 patches["bvh_primitivesCS.hlsl"] = software_tree
+patches["bvh_propagateaabbCS.hlsl"] = whole_tree
+patches["bvh_hierarchyCS.hlsl"] = lambda text: replace(text, "		bvhFlagBuffer[idx] = 0;\n", "		if (idx < (primitiveCount + 31) / 32) bvhFlagBuffer[idx] = 0; // one bit for each\n", "bvh_hierarchyCS")
 patches["raytracingHF.hlsli"] = (lambda first: lambda text: nearest_first(first(text) if first else text))(patches.get("raytracingHF.hlsli"))
 patches["ShaderInterop_BVH.h"] = lambda text: replace(text, "		prim.unpack2(packed_prim);\n", "		prim.unpack2(packed_prim);\n		const ShaderMeshInstance inst = load_instance(prim.instanceIndex);\n		prim.subsetIndex += inst.baseGeometryOffset - inst.geometryOffset;\n", "ShaderInterop_BVH")
 
@@ -1463,6 +1555,7 @@ patches["visibility_surfaceCS.hlsl"] = (lambda first: lambda text: kept_face(fir
 patches["surfel_raytraceCS.hlsl"] = (lambda first: lambda text: lamp_chosen(light_through_glass(first(text))))(patches["surfel_raytraceCS.hlsl"])
 for name in ("ddgi_raytraceCS", "raytraceCS", "rtaoCS", "rtreflectionCS", "screenspaceshadowCS", "surfel_raytraceCS", "renderlightmapPS"):
     patches[name+".hlsl"] = (lambda first: lambda text: ray_parts(first(text) if first else text))(patches.get(name+".hlsl"))
+patches["rtaoCS.hlsl"] = (lambda first: lambda text: past_own_back(first(text), "	q.TraceRayInline(\n", "	shadow = q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0 : 1;\n", "rtaoCS"))(patches["rtaoCS.hlsl"])
 
 
 def picture_corner(text):
@@ -1596,6 +1689,17 @@ def upscaler_input(text):
 
 
 patches["ffx-fsr2/ffx_fsr2_callbacks_hlsl.h"] = upscaler_input
+
+
+def upscaler_locks(text):
+    """It keeps bright dots where nothing changes. A shadow that slides over them changes little from one picture to the next, so compare with how bright the place was for a while,
+    or dots of the sunlit floor stay behind in the shadow. What did change is new from there on: compared with how it was for a while longer it threw away every picture since, and after
+    a cut the edges of trees were full of black dots for a second."""
+    text = replace(text, "FfxFloat32(fShadingChangeLuma), FfxFloat32(0.5f));", "FfxFloat32(fShadingChangeLuma), FfxFloat32(0.08f));", "ffx_fsr2_postprocess_lock_status")
+    return replace(text, "        KillLock(fLockStatus);\n    }\n\n    if (!state.NewLock", "        KillLock(fLockStatus); fLockStatus[LOCK_TEMPORAL_LUMA] = fShadingChangeLuma;\n    }\n\n    if (!state.NewLock", "ffx_fsr2_postprocess_lock_status")
+
+
+patches["ffx-fsr2/ffx_fsr2_postprocess_lock_status.h"] = upscaler_locks
 for name, step in (("temporal", "MIX"), ("spatial", "BLUR"), ("upsample", "WIDEN")):
     patches[f"rtdiffuse_{name}CS.hlsl"] = lambda text, step=step: f'#define ARA_{step}\n#include "araGather.hlsli"\n'
 patches["temporalaaCS.hlsl"] = lambda text: (here/"shaders/araTemporalCS.hlsl").read_text()
@@ -1612,6 +1716,7 @@ for name, line in {"objectHF.hlsli": "	half3 ambient = GetAmbient(surface.N);\n"
                    "hairparticlePS.hlsl": "	lighting.create(0, 0, GetAmbient(surface.N), 0);\n", "impostorPS.hlsl": "	lighting.create(0, 0, GetAmbient(surface.N), 0);\n",
                    "rtreflectionCS.hlsl": "				float3 ambient = GetAmbient(surface.N);\n"}.items():
     patches[name] = (lambda first, at: lambda text: at(first(text) if first else text))(patches.get(name), open_place(name, line))
+patches["rtreflectionCS.hlsl"] = (lambda first: lambda text: past_own_back(first(text), "	q.TraceRayInline(\n", "	if (additive_dist.w <= q.CommittedRayT())\n", "rtreflectionCS"))(patches["rtreflectionCS.hlsl"])
 patches["impostorPS.hlsl"] = (lambda first: lambda text: replace(first(text), "ara_open = AraOpen(surface.P, surface.N, true);", "ara_open = ara_far.sun.a;", "impostorPS"))(patches["impostorPS.hlsl"])
 patches["emittedparticlePS_soft.hlsl"] = (lambda first: lambda text: open_place("emittedparticlePS_soft", "		lighting.create(0, 0, GetAmbient(N), 0);\n", "pos3D, 0")(first(text)))(patches["emittedparticlePS_soft.hlsl"])
 

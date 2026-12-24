@@ -64,7 +64,7 @@ static class Program
         if (!quiet && Dialog.Show($"Install Ara {version}", $"The Hub, the engine and its example games go into\n{Folder}\n\nNo administrator rights are needed, and nothing outside this folder changes except for the shortcuts.", ["Install"], ref path, "Let every terminal know the command \"ara\"") != 0) return 2;
         void Work(CancellationToken stop)
         {
-            Book.PutHub(hub, Path.Combine(Folder, "hub"), stop);
+            Book.Prepare(hub, Path.Combine(Folder, "hub"), stop); Book.Swap(Path.Combine(Folder, "hub"));
             var made = Book.Unpack(engine, stop);
             Directory.CreateDirectory(Commands); File.Copy(made.Tool, Path.Combine(Commands, "ara.exe"), true);
             Rest(path);

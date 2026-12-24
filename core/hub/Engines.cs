@@ -8,13 +8,13 @@ sealed partial class Hub
         if (Look.Right(ref strip, "Look again", "refresh-cw")) { Offers = null; Refresh(true); }
         var more = (Offers ?? []).Where(o => !Engines.Any(e => e.Ours && e.Version == o.Version)).ToList(); var getting = Job.Of("engine"); var updating = Job.Of("hub");
         float notes = more.Sum(o => 88 + (o == more[0] ? Notes(o.Notes, r.W - 40) + 4 : 0) + 10);
-        using (Rolling(r, "engines", 40 + Engines.Count * 90 + 60 + MathF.Max(60, notes) + (newHub != null ? 130 : 0) + 190, out var c))
+        using (Rolling(r, "engines", 40 + Engines.Count * 90 + 60 + MathF.Max(60, notes) + (newHub != null ? 130 : 0) + 190 + 118, out var c))
         {
              void Heading(string text) => Look.Heading(text, c.X, c.CutTop(38).Y + 4);
             if (newHub is { } hub)
             {
-                Heading("The Hub"); var row = Row(ref c, "sparkles", Look.Blue, $"Version {hub.Version} is out", updating == null ? $"This is {version}. The Hub starts again by itself when it is there." : updating.Last);
-                if (updating != null) Look.Spinner(new(row.Right - 14, row.Center.Y), 12, Look.Text, updating.Share); else if (Look.Press(row.CutRight(112).Middle(112, 38), "Update", "", true)) Update(hub);
+                Heading("The Hub"); bool waits = ready == hub.Version; var row = Row(ref c, "sparkles", Look.Blue, waits ? $"Version {hub.Version} is ready" : $"Version {hub.Version} is out", updating != null ? updating.Last : waits ? $"This is {version}. The new one takes over the next time the Hub starts." : $"This is {version}.");
+                if (updating != null) Look.Spinner(new(row.Right - 14, row.Center.Y), 12, Look.Text, updating.Share); else if (Look.Press(row.CutRight(124).Middle(124, 38), waits ? "Restart now" : "Update", "", true)) { if (waits) Again(); else Fetch(hub, false); }
                 c.CutTop(20);
             }
             Heading("On this computer");
@@ -39,6 +39,8 @@ sealed partial class Hub
                 if (Look.Press(row.CutRight(122).Middle(122, 38), "Download", "", true, getting == null)) Install(o, null);
                 if (text > 0) Ui.Paragraph(Plain(o.Notes), new(whole.X + 24, whole.Y + 76, whole.W - 50, text), 13, Look.Dim);
             }
+            c.CutTop(20); Heading("Updates"); var self = Row(ref c, "refresh-cw", Look.Dim, "Keep Ara up to date by itself", "New versions of the Hub and the engine are fetched while you work. Your games stay on theirs until you move them.");
+            bool automatic = Automatic; if (Ui.Toggle(self.CutRight(60).Middle(60, 38), "##automatic", ref automatic)) { Automatic = automatic; StayNew(); }
             c.CutTop(20); Heading("What it needs");
             bool here = Dotnet.Here; var sdk = Row(ref c, here ? "circle-check" : "circle-alert", here ? Look.Green : Look.Warm, "The .NET 10 SDK from Microsoft", here ? "It compiles your games   " + Look.Fit(Look.Short(Dotnet.Home), r.W - 480, 13) : "It compiles your games. About 300 MB, kept in Ara's own folder.");
             if (!here && Job.Of("dotnet") is { } job) { Ui.Text(job.Last, new Rect(sdk.X, sdk.Y, sdk.W - 40, sdk.H), 13, Look.Dim, Align.Right); Look.Spinner(new(sdk.Right - 14, sdk.Center.Y), 11, Look.Text, job.Share); } else if (!here && Look.Press(sdk.CutRight(100).Middle(100, 38), "Get it", "", true)) GetDotnet(null);
@@ -68,14 +70,4 @@ sealed partial class Hub
     }
     static void GetDotnet(Action? then) => Job.Start("dotnet", "The .NET SDK", Dotnet.Fetch, j => { if (j.Code != 0) Trouble("The .NET SDK could not be downloaded", j.Text); else { Skin.Say("The .NET SDK is ready"); then?.Invoke(); } });
     static void NeedDotnet(Action then) => Skin.Ask("One more thing: the .NET SDK", "Microsoft's compiler turns the code of your games into programs. It is free, about 300 MB, and goes into Ara's own folder. Nothing else on the computer changes.", "Download", () => { Go(Page.Engines); GetDotnet(then); });
-    /// <summary>Bring the new Hub into the place of this one and start it.</summary>
-    static void Update(Book.Offer o) => Job.Start("hub", $"The Hub {o.Version}", () =>
-    {
-        var file = Path.Combine(Book.Folder, $"hub-{o.Version}.zip"); Shell.Fetch(o.Url, file, o.Digest, "Downloading");
-        using (var s = File.OpenRead(file)) Book.PutHub(s, AppContext.BaseDirectory); File.Delete(file);
-    }, j =>
-    {
-        if (j.Code != 0) { Trouble("The Hub could not be updated", j.Text); return; }
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { WorkingDirectory = AppContext.BaseDirectory }); App.Quit();
-    });
 }

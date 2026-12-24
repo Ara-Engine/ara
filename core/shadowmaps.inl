@@ -22,7 +22,8 @@ struct MapTask // a map of the sun or a side of a lamp that is drawn now
 	ara::ShadowMap* map = nullptr;
 };
 static wi::vector<MapTask> map_tasks;
-static wi::vector<uint8_t> sun_holds; // of each object: which maps of the first suns it is in, four bits each
+static constexpr uint32_t SUN_MAPS = 5; // for each sun, see ara_light_set
+static wi::vector<uint16_t> sun_holds; // of each object: which maps of the first two suns it is in, SUN_MAPS bits each
 
 // Marks the squares that a box covers in a map
 static void cover(const SHCAM& look, const AABB& box, int size, uint16_t* rows)
@@ -171,7 +172,7 @@ void DrawShadowmaps(const Visibility& vis, CommandList cmd)
 		it = it->second.seen + 300 < frame ? sun_maps.erase(it) : std::next(it);
 	sun_holds.assign(count, 0);
 	uint32_t suns = 0;
-	XMMATRIX sun_views[2][4];
+	XMMATRIX sun_views[2][SUN_MAPS];
 	for (uint32_t lightIndex : vis.visibleLights)
 	{
 		const LightComponent& light = scene.lights[lightIndex];
@@ -185,7 +186,7 @@ void DrawShadowmaps(const Visibility& vis, CommandList cmd)
 		uint32_t sides = 0;
 		if (sun)
 		{
-			const uint32_t steps = std::min(uint32_t(light.cascade_distances.size()), 4u);
+			const uint32_t steps = std::min(uint32_t(light.cascade_distances.size()), SUN_MAPS);
 			if (steps == 0 || suns == 2)
 				continue;
 			CreateDirLightShadowCams(light, *vis.camera, looks, steps, place);
@@ -228,7 +229,7 @@ void DrawShadowmaps(const Visibility& vis, CommandList cmd)
 		MapTask fresh;
 		fresh.light = lightIndex;
 		fresh.sun = sun;
-		fresh.shift = sun ? (suns - 1) * 4 : 0;
+		fresh.shift = sun ? (suns - 1) * SUN_MAPS : 0;
 		fresh.map = &map;
 		MapTask tasks[6];
 		uint64_t things[6] = {};
@@ -250,7 +251,7 @@ void DrawShadowmaps(const Visibility& vis, CommandList cmd)
 			if (in == 0)
 				continue;
 			if (sun)
-				sun_holds[i] |= uint8_t(in << (suns - 1) * 4);
+				sun_holds[i] |= uint16_t(in << (suns - 1) * SUN_MAPS);
 			const uint8_t what = kind(i);
 			if (what == MOVES && too_far(i))
 				continue;
@@ -265,7 +266,7 @@ void DrawShadowmaps(const Visibility& vis, CommandList cmd)
 		}
 		if (away < 25)
 			for (uint32_t i : vis.visibleHairs)
-				for (uint32_t left = sun ? sides & 3 : sides; left != 0; left &= left - 1)
+				for (uint32_t left = sun ? sides & 7 : sides; left != 0; left &= left - 1)
 					if (looks[firstbitlow(left)].frustum.CheckBoxFast(scene.hairs[i].aabb))
 						windy |= left & -int(left);
 		bool drifts = sun || (scene.ocean.IsValid() && light.position.y - light.GetRange() < scene.weather.oceanParameters.waterHeight + 1);
@@ -282,7 +283,7 @@ void DrawShadowmaps(const Visibility& vis, CommandList cmd)
 			if (sun)
 			{
 				// Maps with leaves and grass take turns. In two pictures these move less than a dot of the nearest map
-				static constexpr uint64_t paces[] = { 2, 2, 4, 8 }, turns[] = { 0, 1, 0, 2 }, least[] = { 1, 1, 2, 4 };
+				static constexpr uint64_t paces[SUN_MAPS] = { 2, 2, 4, 4, 8 }, turns[SUN_MAPS] = { 0, 1, 0, 2, 1 }, least[SUN_MAPS] = { 1, 1, 2, 2, 4 };
 				decide(task, sun_maps[sun_map_key(light, side)].looked, things[side], swaying ? frame % paces[side] == turns[side] : frame - map.layers[side].drawn >= 120 + side * 11, least[side]);
 			}
 			else
@@ -365,8 +366,8 @@ void DrawShadowmaps(const Visibility& vis, CommandList cmd)
 					for (uint32_t views = solid | tint, view; views != 0; views &= views - 1)
 					{
 						view = firstbitlow(views);
-						const uint32_t held = cb.cameras[view].IsOrtho() ? sun_holds[i] >> view_shifts[view] & 15 : 0;
-						shadow_lod = std::min(shadow_lod, (uint8_t)scene.ComputeObjectLODForView(object, aabb, mesh, held != 0 ? sun_views[view_shifts[view] / 4][firstbitlow(held)] : shcams[view].view_projection));
+						const uint32_t held = cb.cameras[view].IsOrtho() ? sun_holds[i] >> view_shifts[view] & ((1u << SUN_MAPS) - 1) : 0;
+						shadow_lod = std::min(shadow_lod, (uint8_t)scene.ComputeObjectLODForView(object, aabb, mesh, held != 0 ? sun_views[view_shifts[view] / SUN_MAPS][firstbitlow(held)] : shcams[view].view_projection));
 					}
 				shadow_lod = shadow_lod == 0xFF ? (uint8_t)object.lod : std::max(shadow_lod, (uint8_t)object.lod);
 			}

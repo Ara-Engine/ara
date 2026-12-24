@@ -92,6 +92,9 @@ public static class Make
 
     public static void Player()
     {
+        // The baked light goes into the player itself, not into files beside it, which it did not find
+        var probes = typeof(ProbeReferenceVolume).Assembly.GetType("UnityEngine.Rendering.ProbeVolumeGlobalSettings", true); var get = typeof(GraphicsSettings).GetMethods().First(m => m.Name == "GetRenderPipelineSettings" && m.GetParameters().Length == 0);
+        probes.GetProperty("probeVolumeDisableStreamingAssets").SetValue(get.MakeGenericMethod(probes).Invoke(null, null), true); AssetDatabase.SaveAssets();
         var r = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { Scene("boot"), Scene("day"), Scene("night") }, locationPathName = "Player/Hall.exe", target = BuildTarget.StandaloneWindows64 });
         Debug.Log($"MAKE player {r.summary.result} {r.summary.totalTime}"); if (r.summary.result != BuildResult.Succeeded) EditorApplication.Exit(3);
     }

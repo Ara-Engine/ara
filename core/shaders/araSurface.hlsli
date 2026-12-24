@@ -559,6 +559,7 @@ inline void AraWeather(inout AraSurface s, float4x4 m, float amount)
 		s.roughness = lerp(s.roughness, 0.035, pool);
 		s.reflectance = lerp(s.reflectance, 0.02, pool);
 		s.metalness *= 1 - pool;
+		s.occlusion = lerp(s.occlusion, 1, pool); // the gaps between stones are below the water. They would hide what it mirrors
 		float3 n = s.up;
 		[branch] if (!s.secondary)
 		{
@@ -578,7 +579,7 @@ inline void AraWeather(inout AraSurface s, float4x4 m, float amount)
 		float cover = smoothstep(1 - snow, 1.12 - snow * 0.75, lies) * open;
 		s.color = lerp(s.color, float3(0.82, 0.86, 0.92), cover);
 		s.roughness = lerp(s.roughness, 0.62, cover);
-		s.metalness *= 1 - cover;
+		s.metalness *= 1 - cover; s.occlusion = lerp(s.occlusion, 1, cover);
 		s.normal = normalize(lerp(s.normal, NoiseNormal(s.up, s.position, 9, 0.12), cover));
 	}
 }

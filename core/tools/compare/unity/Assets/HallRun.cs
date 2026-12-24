@@ -43,11 +43,13 @@ public sealed class HallRun : MonoBehaviour
         foreach (var light in new[] { "day", "night" })
         {
             yield return SceneManager.LoadSceneAsync(light);
+            ProbeReferenceVolume.instance.SetActiveScene(SceneManager.GetSceneByName(light)); for (int i = 0; i < 60; i++) yield return null;
+            File.AppendAllText(Path.Combine(folder, "device.txt"), $"{light}: {Probes()}\n");
             var camera = Lens(light == "day"); var volume = new GameObject("way").AddComponent<Volume>(); volume.isGlobal = true; volume.priority = 50;
-            foreach (var way in new[] { "ss", "rt" })
+            foreach (var way in new[] { "ss", "rt", "pv" })
             {
                 if (only != "" && only != light + "-" + way) continue;
-                volume.profile = Way(way == "rt", light == "day");
+                volume.profile = Way(way == "rt", way != "pv", light == "day");
                 foreach (var (name, view) in views)
                 {
                     camera.transform.position = V(view.eye); camera.transform.LookAt(V(view.target)); camera.fieldOfView = view.fov;
@@ -71,6 +73,14 @@ public sealed class HallRun : MonoBehaviour
         File.WriteAllText(Path.Combine(folder, "done.txt"), "done"); Application.Quit();
     }
 
+    /// Whether the baked light probes have arrived: without them HDRP lights the room with the plain sky and says nothing
+    static string Probes()
+    {
+        const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public; var v = ProbeReferenceVolume.instance;
+        object Of(string name) => v.GetType().GetProperty(name, all)?.GetValue(v) ?? v.GetType().GetField(name, all)?.GetValue(v); int Many(string name) => (Of(name) as ICollection)?.Count ?? -1;
+        return $"probes ready {v.isInitialized}, set {(Of("currentBakingSet") as UnityEngine.Object)?.name ?? "NONE"}, scenes with probes {Many("perSceneDataList")}, cells {Many("cells")}, from files {Of("m_UseStreamingAssets")}";
+    }
+
     static void Empty(RenderTexture t) => AsyncGPUReadback.Request(t, 0, 0, 1, 0, 1, 0, 1).WaitForCompletion();
 
     static Camera Lens(bool day)
@@ -85,13 +95,14 @@ public sealed class HallRun : MonoBehaviour
         return camera;
     }
 
-    /// Unity's two ways to light a room in HDRP, each at quality "High": in screen space, or with rays in the mode Unity calls "Performance", the one meant for games.
-    static VolumeProfile Way(bool rays, bool day)
+    /// Unity's ways to light a room in HDRP, each at quality "High" and with its baked probes: bounced light found in screen space (ss), with rays in the mode Unity calls "Performance", the one meant for games (rt),
+    /// or from the probes alone (pv).
+    static VolumeProfile Way(bool rays, bool gather, bool day)
     {
         var p = ScriptableObject.CreateInstance<VolumeProfile>();
         void High(VolumeComponentWithQuality c) { c.quality.overrideState = true; c.quality.levelAndOverride = (2, false); }
         var exposure = p.Add<Exposure>(); exposure.mode.Override(ExposureMode.Fixed); exposure.fixedExposure.Override(day ? Day : Night); exposure.compensation.Override(0);
-        var gi = p.Add<GlobalIllumination>(); High(gi); gi.enable.Override(true); gi.tracing.Override(rays ? RayCastingMode.RayTracing : RayCastingMode.RayMarching); gi.mode.Override(RayTracingMode.Performance);
+        var gi = p.Add<GlobalIllumination>(); High(gi); gi.enable.Override(gather); gi.tracing.Override(rays ? RayCastingMode.RayTracing : RayCastingMode.RayMarching); gi.mode.Override(RayTracingMode.Performance);
         var ssr = p.Add<ScreenSpaceReflection>(); High(ssr); ssr.enabled.Override(true); ssr.tracing.Override(rays ? RayCastingMode.RayTracing : RayCastingMode.RayMarching); ssr.mode.Override(RayTracingMode.Performance); ssr.usedAlgorithm.Override(ScreenSpaceReflectionAlgorithm.PBRAccumulation);
         var ao = p.Add<ScreenSpaceAmbientOcclusion>(); High(ao); ao.intensity.Override(1); ao.rayTracing.Override(rays);
         var contact = p.Add<ContactShadows>(); High(contact); contact.enable.Override(true);

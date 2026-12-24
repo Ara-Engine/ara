@@ -125,17 +125,42 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	float near = 0;
 	for (uint k = 0; k < 4; ++k) near += ways[clamp(at + int2(k & 1 ? 2 : -2, k & 2 ? 1 : -1), 0, size - 1)].a * 0.25;
 	const float wide = clamp(0.35 * metre / max(0.1, near), 2 * ara_every, 80) / sqrt(own.a);
-	float s1, c1; sincos(blue_noise(at).z * 2 * PI, s1, c1);
-	float3 sum = own.rgb; float4 way = ways[at]; float total = 1;
+	// Along the edge between two walls light changes slowly, and only across it fast. How close things are tells which way the edge runs: there the blur reaches farther
+	const float4 mine = ways[at]; float2 slope = 0;
+	for (uint j = 0; j < 2; ++j)
+	{
+		const int2 side = j ? int2(0, 3) : int2(3, 0), a = clamp(at - side, 0, size - 1), b = clamp(at + side, 0, size - 1);
+		const float2 same = float2(Same(s, Look(a * 2)), Same(s, Look(b * 2)));
+		slope[j] = (same.x * (mine.a - ways[a].a) + same.y * (ways[b].a - mine.a)) / max(1, same.x + same.y);
+	}
+	const float steep = length(slope); const float2 across = steep > 0.0001 ? slope / steep : float2(1, 0);
+	const float edge = saturate(steep / max(0.1, mine.a) * 3 - 0.1), along = min(wide * lerp(1, 6, edge), max(wide, 12));
+	const float4 chance = blue_noise(at);
+	float s1, c1; sincos(chance.z * 2 * PI, s1, c1);
+	float3 sum = own.rgb; float4 way = mine; float total = 1;
+	const float2 run = float2(-across.y, across.x); const bool level = abs(run.x) >= abs(run.y); const float lean = level ? run.y / run.x : run.x / run.y;
+	const uint on_run = uint(edge * 9 + 0.5);
 	for (uint i = 0; i < 9; ++i)
 	{
-		const float2 off = float2(disc[i].x * c1 - disc[i].y * s1, disc[i].x * s1 + disc[i].y * c1) * wide;
-		const int2 there = at + int2(round(off));
+		// A step of a third of a pixel is a whole one every third time
+		int2 there = at + int2(floor(float2(disc[i].x * c1 - disc[i].y * s1, disc[i].x * s1 + disc[i].y * c1) * wide + frac(chance.yw + i * float2(0.7549, 0.5698)))); float reach = dot(disc[i], disc[i]);
+		const bool on_line = i < on_run;
+		if (on_line)
+		{
+			// Of three whole pixels in a row the one that lies closest to the line. Half a pixel off is a step towards the light, and after many pictures no shade would be left in the corner
+			const float t = (i + chance.x) / on_run * 2 - 1; const int middle = int(round(t * along)), side = chance.y > 0.5 ? 1 : -1; float least = 1; reach = t * t;
+			for (int k = 0; k < 3; ++k)
+			{
+				const int far = middle + (k == 0 ? 0 : k == 1 ? side : -side); const float beside = far * lean, off = abs(beside - round(beside));
+				if (off < least - 0.02 && far != 0) { least = off; there = at + (level ? int2(far, round(beside)) : int2(round(beside), far)); }
+			}
+		}
 		if (any(there < 0) || any(there >= size) || all(there == at)) continue;
 		const float4 other = light[there];
 		if (other.a <= 0) continue;
 		const Spot o = Look(there * 2);
-		const float w = Same(s, o) * exp(-dot(disc[i], disc[i]) * 1.2) * min(1, (other.a + 1) / (own.a + 1));
+		const float off_line = on_line ? dot(there - at, across) : 0;
+		const float w = Same(s, o) * exp(-reach * 1.2 - sqr(off_line / 0.15)) * min(1, (other.a + 1) / (own.a + 1));
 		const float4 from = ways[there];
 		const float turned = Turned(other.rgb, from.xyz, o.N, s.N);
 		sum += other.rgb * turned * w; way += from * float4(turned.xxx, 1) * w; total += w;

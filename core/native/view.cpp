@@ -19,6 +19,7 @@
 #ifndef _WIN32
 #include <malloc.h>
 #endif
+namespace wi::renderer {extern int ara_look,ara_seed; extern uint64_t ara_pictures;}
 using namespace wi::graphics;
 using namespace wi::scene;
 using namespace wi::enums;
@@ -743,7 +744,7 @@ static uint32_t probe_turns(const XMFLOAT3& eye) {
         }
         young+=(1-settled)/(1<<s);
     }
-    if (anew || young-before>.6f) jumped=24; else if (jumped) --jumped; // a whole grid at once. Nobody notices a slow picture right after that, but everybody sees light that is not there yet
+    if (anew || young-before>.6f) jumped=ray_tracing() ? 60 : 120; else if (jumped) --jumped; // a whole grid at once. Nobody notices a slow picture right after that, but everybody sees light that is not there yet
     before=young;
     const float rays=young*(32*8*32)*44,most=(!ray_tracing() ? 40000.f : wi::renderer::GetDDGIRayCount()<64 ? 40000.f : 80000.f)*(jumped ? 4 : 1);
     return turns=uint32_t(std::clamp(std::ceil(rays/most),1.f,16.f));
@@ -896,6 +897,7 @@ ARA void ara_render(float dt) {
     bool flat=flat_on();
     if (!flat) {
         for (auto& r:ribbons_drawn) wi::renderer::DrawTrail(r.get());
+        ++wi::renderer::ara_pictures;
         wi::renderer::SetDDGIBlendSpeed(lamps_changed(dt));
         wi::scene::new_turns=probe_turns(camera.Eye);
         scene->ddgi.grid_min=camera.Eye; // the probes of the bounced light lie around it, see araProbes.hlsli
@@ -1079,10 +1081,10 @@ ARA void ara_highlight(const uint64_t* objects,int count) {
     for (auto id:before) mark(id);
     for (auto id:highlighted) mark(id);
 }
-namespace wi::renderer {extern int ara_look;}
 namespace wi {extern bool ara_keep_light;extern gpu::Texture ara_light;}
 ARA void ara_keep_light(int on) {wi::ara_keep_light=on!=0;}
 ARA void ara_look(int what) {wi::renderer::ara_look=std::clamp(what,0,5);}
+ARA void ara_seed(int which) {wi::renderer::ara_seed=which&1023;}
 ARA void ara_wireframe(int on) {wi::renderer::SetWireframeMode(on?wi::renderer::WIREFRAME_OVERLAY:wi::renderer::WIREFRAME_DISABLED);}
 
 // The renderer writes JPEG at quality 100, which is five times as much for an agent to receive as what the eye can tell apart.
@@ -1321,7 +1323,7 @@ ARA void ara_light_set(uint64_t id,const AraLight* v) {
     l->radius=v->radius;l->length=v->width;l->height=v->height;
     l->volumetric_boost=v->volumetric;
     l->SetCastShadow(v->flags&1);l->SetVolumetricsEnabled(v->flags&2);l->SetVisualizerEnabled(v->flags&4);l->SetVolumetricCloudsEnabled(v->flags&8);
-    if (l->type==LightComponent::DIRECTIONAL) { l->cascade_distances={10,40,150,700};veil(*l,suns[id]={v->intensity,l->color}); }
+    if (l->type==LightComponent::DIRECTIONAL) { l->cascade_distances={4,11,33,130,700};veil(*l,suns[id]={v->intensity,l->color}); }
     else suns.erase(id);
     auto* m=scene->materials.GetComponent(id);
     if (v->mask) {
@@ -1664,7 +1666,7 @@ static void set_picture(AraPicture v) {
         static constexpr wi::RenderPath3D::AO modes[]={wi::RenderPath3D::AO_DISABLED,wi::RenderPath3D::AO_HBAO,wi::RenderPath3D::AO_RTAO};
         view->setAO(modes[gathers ? 0 : std::clamp(v.ao,0,2)]); // rays for each pixel know what is near
     }
-    view->setAOPower(v.ao_strength);
+    view->setAOPower(v.ao==2 && v.bounce>=4 ? v.ao_strength*.6f : v.ao_strength); // rays see farther, and the probes darken wide corners themselves
     view->setAORange(v.ao_range);
     if (changed(&AraPicture::reflections)) {
         view->setRaytracedReflectionsEnabled(v.reflections>=2);

@@ -1,4 +1,4 @@
-// What smooth surfaces mirror, for each pixel, from the rays of rtreflectionCS (or those of ssr_raytraceCS within the picture), one for every four pixels. In place of the
+// What smooth surfaces mirror, for each pixel, from the rays of rtreflectionCS (or those of ssr_raytraceCS within the picture), one for every four pixels, or four where mirrors move. In place of the
 // renderer's own filter, which worked at half the size, squeezed bright light away and took a ball for a flat wall. Two steps:
 // ARA_MIX takes the rays around a pixel for what they are worth to it: how likely its own surface would have sent light that way. Then it adds them to those of the pictures before.
 // ARA_BLUR takes in the neighbours that mirror about the same way, as far as the roughness blurs anyway.
@@ -27,7 +27,7 @@ inline float Wide(float rough) { return sqr(max(rough, 0.045)); }
 #if defined(ARA_MIX)
 Texture2D<float4> rays : register(t0);		// the light, and how sure it is
 Texture2D<float4> ways : register(t1);		// the way of the ray, and the chance it had
-Texture2D<float> lengths : register(t2);
+Texture2D<float4> lengths : register(t2);	// how far it went, and how what it met has moved since the last picture, in metres
 Texture2D<float4> before : register(t3);	// the light times how sure it is, and how many rays it comes from
 Texture2D<float2> before_reach : register(t4);	// how far it came, and how sure it is
 RWTexture2D<float4> output : register(u0);
@@ -64,13 +64,17 @@ void main(uint3 DTid : SV_DispatchThreadID)
 
 	const float a = Wide(s.rough), aa = a * a, NV = max(0.0001, abs(dot(s.N, s.V)));
 	const float3 R = reflect(-s.V, s.N);
-	const int2 turn = AraTurn(ara_number, ara_every); int2 cells; rays.GetDimensions(cells.x, cells.y);
+	const int2 turn = AraTurn(ara_number, ara_every), cells = int2(GetCamera().internal_resolution) / ara_every;
+	const bool dense = rays[min(pixel / ara_every, cells - 1)].a > 1.5; // every pixel here has a ray, see mirror_rays in stage.py
 	const float near = lerp(1.5, 0.12, saturate(s.rough * 4)); // a mirror takes hardly more than the ray of its own pixel
 	float4 now = 0; float reach = 0, sum = 0; float3 least = 1e9, most = 0; float4 top = 0; float second = 0; // the two brightest rays
+	float4 moved = 0; float3 spread = 0; // of how bright the rays around are: sums of it, of its square, and how many there are
 	for (int y = -1; y <= 1; ++y)
 		for (int x = -1; x <= 1; ++x)
 		{
-			const int2 cell = clamp(pixel / ara_every + int2(x, y), 0, cells - 1), there = cell * ara_every + turn;
+			const int2 beside = clamp(dense ? pixel + int2(x, y) : (pixel / ara_every + int2(x, y)) * ara_every + turn, 0, cells * ara_every - 1), field = beside / ara_every;
+			const int2 there = dense ? beside : field * ara_every + turn, apart_from = (there - field * ara_every) ^ turn, cell = field + apart_from * cells;
+			if (any(apart_from != 0) && rays[field].a < 1.5) continue;
 			const float4 way = ways[cell];
 			if (way.a <= 0) continue; // no ray
 			const float3 L = way.xyz, H = normalize(L + s.V);
@@ -78,12 +82,14 @@ void main(uint3 DTid : SV_DispatchThreadID)
 			const float D = aa / (PI * sqr(NH * NH * (aa - 1) + 1)), seen = 0.5 / max(0.0001, NL * sqrt(NV * NV * (1 - aa) + aa) + NV * sqrt(NL * NL * (1 - aa) + aa));
 			const float worth = s.rough <= 0.05 ? exp(-dot(L - R, L - R) * 10000) : min(2, 4 * D * seen * NL * VH / way.a);
 			const float2 apart = there - pixel;
-			const float w = (worth + 0.0001) * exp(-dot(apart, apart) * near) * Flat(s, AraPlace(there, texture_depth[there]));
-			const float4 ray = rays[cell]; const float3 light = ray.rgb * ray.a;
+			const float flat = Flat(s, AraPlace(there, texture_depth[there])), w = (worth + 0.0001) * exp(-dot(apart, apart) * near) * flat, about = min(1, worth) * flat;
+			float4 ray = rays[cell]; ray.a = min(1, ray.a); const float3 light = ray.rgb * ray.a; const float length = lengths[cell].x; const float3 move = lengths[cell].yzw;
 			if (any(isnan(light))) continue;
-			now += float4(light, ray.a) * w; reach += min(lengths[cell], 1000) * w * (ray.a + 0.001); sum += w; // one that left the picture has no length
+			now += float4(light, ray.a) * w; reach += min(length, 1000) * w * (ray.a + 0.001); sum += w; // one that left the picture has no length
+			if (w > moved.w && dot(move, move) > 1e-7) moved = float4(move, w);
 			if (w > 0.001) { least = min(least, light); most = max(most, light); }
 			const float bright = dot(light, ara_bright), first = dot(top.rgb, ara_bright);
+			spread += float3(bright, bright * bright, 1) * about; 
 			if (bright > first) { second = first; top = float4(light, w); } else second = max(second, bright);
 		}
 	if (sum > 0) { reach /= now.a + 0.001 * sum; now /= sum; }
@@ -93,12 +99,27 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	const float2 size = GetCamera().internal_resolution, velocity = texture_velocity[pixel], from = pixel + velocity * size;
 	float4 old; float2 old_reach; const bool moves = any(abs(velocity * size) > 0.5);
 	float known = Was(from, s, moves, old, old_reach);
-	const float4 c0 = mul(GetCamera().previous_view_projection, float4(s.P, 1)), c1 = mul(GetCamera().previous_view_projection, float4(s.P - s.V * min(reach, 200), 1));
+	// In a ball the mirrored things stand close behind its face, however far they are: the more it curves, the closer
+	const Glass l = See(pixel - int2(2, 0)), r = See(pixel + int2(2, 0)), u = See(pixel - int2(0, 2)), d = See(pixel + int2(0, 2));
+	const float3 px = r.P - l.P, py = d.P - u.P;
+	const float bent = max(0, 0.5 * ((l.any && r.any ? dot(r.N - l.N, px) / max(1e-8, dot(px, px)) : 0) + (u.any && d.any ? dot(d.N - u.N, py) / max(1e-8, dot(py, py)) : 0)));
+	const float behind = min(reach, 200) / (1 + 2 * bent * min(reach, 200) / max(0.1, NV));
+	const float4 c0 = mul(GetCamera().previous_view_projection, float4(s.P, 1)), c1 = mul(GetCamera().previous_view_projection, float4(s.P - s.V * behind, 1));
+	// How many pixels the mirror itself moved, beside what the camera did. What a rolling ball shows does not roll with it, so little of what was there before counts
+	const float own = saturate(distance(velocity * size, clipspace_to_uv(c0.xy / c0.w) * size - 0.5 - pixel) - 0.5) * saturate(1.5 - s.rough * 4);
+	// Where the picture before had the mirrored thing if that moved: its image moves like it, but the other way round along the normal
+	const float4 c2 = mul(GetCamera().previous_view_projection, float4(s.P - s.V * behind - (moved.xyz - s.N * 2 * dot(moved.xyz, s.N)) * (behind / max(0.01, min(reach, 200))), 1));
+	const float2 third = (clipspace_to_uv(c2.xy / c2.w) - clipspace_to_uv(c0.xy / c0.w)) * size; const float mean = spread.z > 1.5 ? spread.x / spread.z : dot(now.rgb, ara_bright);
 	const float2 other = (clipspace_to_uv(c1.xy / c1.w) - clipspace_to_uv(c0.xy / c0.w)) * size;
 	[branch] if (s.rough < 0.35 && c1.w > 0 && dot(other, other) > 0.1)
 	{
 		float4 old2; float2 old_reach2; const float known2 = Was(from + other, s, false, old2, old_reach2);
-		if (known2 > 0.05 && (known <= 0.05 || abs(dot(old2.rgb - now.rgb, ara_bright)) < abs(dot(old.rgb - now.rgb, ara_bright)))) { old = old2; old_reach = old_reach2; known = known2; }
+		if (known2 > 0.05 && (known <= 0.05 || abs(dot(old2.rgb, ara_bright) - mean) < abs(dot(old.rgb, ara_bright) - mean))) { old = old2; old_reach = old_reach2; known = known2; }
+	}
+	[branch] if (s.rough < 0.5 && moved.w > 0 && c2.w > 0)
+	{
+		float4 old2; float2 old_reach2; const float known2 = Was(from + third, s, false, old2, old_reach2);
+		if (known2 > 0.05 && (known <= 0.05 || abs(dot(old2.rgb, ara_bright) - mean) < abs(dot(old.rgb, ara_bright) - mean))) { old = old2; old_reach = old_reach2; known = known2; }
 	}
 	float many = 0;
 	// A lamp as small as a lens is met by one ray in hundreds, each a flash that no blur hides. One that is alone counts at most some times what those around it and those before it saw
@@ -107,9 +128,13 @@ void main(uint3 DTid : SV_DispatchThreadID)
 	if (known > 0.05)
 	{
 		many = min(old.a, lerp(lerp(8, 40, saturate(s.rough * 3)), 4, ara_hurry));
+		many = lerp(many, min(many, 6), own);
+		// Rays that agree with each other but not with the pictures before mean that something moved in there, as somebody who walks over a polished floor
+		const float count = spread.z, unsure = sqrt(max(0, spread.y / max(1e-8, count) - mean * mean) / max(1, count - 1)), was = dot(old.rgb, ara_bright);
+		many = lerp(many, min(many, 3), saturate((abs(was - mean) - 2 * unsure) / (0.3 * max(mean, was) + 0.0001) - 0.1) * saturate(count - 2));
 		// In a sharp mirror the rays around tell what can be there now. On a rough surface they are a few of many, and would cut the light off
 		const float3 room = (most - least) * 0.25 + 0.05 * most;
-		if (fresh > 0.2) old.rgb = lerp(old.rgb, clamp(old.rgb, least - room, most + room), 0.4 * saturate(1 - s.rough * 5));
+		if (fresh > 0.2) old.rgb = lerp(old.rgb, clamp(old.rgb, least - room, most + room), max(own, 0.4 * saturate(1 - s.rough * 5)));
 	}
 	const float all = many + fresh, share = many > 0 ? fresh / max(0.0001, all) : 1;
 	output[pixel] = float4(lerp(old.rgb, now.rgb, share), max(0.01, all));

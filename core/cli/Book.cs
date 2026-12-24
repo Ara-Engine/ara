@@ -110,7 +110,7 @@ static class Book
         var place = Path.Combine(Engines, engine.Version);
         if (Directory.Exists(place)) Remove(engine with { Root = place });
         Patient(() => Directory.Move(root, place)); if (Directory.Exists(part)) Directory.Delete(part, true);
-        return engine with { Root = place };
+        engine = engine with { Root = place }; Renew(engine); return engine;
     }
     /// <summary>Unpack into a new folder. Returns the folder inside where everything is.</summary>
     static string Unzip(Stream archive, string part, string title, CancellationToken stop)
@@ -137,16 +137,40 @@ static class Book
     static void Patient(Action move) { for (int tries = 0; ; ++tries) try { move(); return; } catch (Exception e) when (e is IOException or UnauthorizedAccessException && tries < 20) { Thread.Sleep(250); } }
 
     // ---- the Hub
-    /// <summary>Put the Hub from its archive into a folder. That works while the old one runs from there: files in use can be moved away, only not deleted.</summary>
-    public static void PutHub(Stream archive, string place, CancellationToken stop = default)
+    /// <summary>New Hubs and engines come by themselves. On until somebody switches it off in the Hub.</summary>
+    public static bool Automatic { get => (bool?)Read()["automatic"] ?? true; set => Change(all => all["automatic"] = value); }
+    static string Next(string place) => Path.TrimEndingDirectorySeparator(place) + ".next";
+    /// <summary>Unpack a Hub beside the folder of the present one. Nothing there changes before Swap.</summary>
+    public static void Prepare(Stream archive, string place, CancellationToken stop = default)
     {
-        place = Path.TrimEndingDirectorySeparator(place); string part = place + ".part", old = place + ".old"; Sweep(place);
-        var root = Unzip(archive, part, "The Hub", stop); List<(string from, string to)> moved = [];
-        void Move(string from, string to) { foreach (var f in Directory.Exists(from) ? Directory.GetFiles(from, "*", SearchOption.AllDirectories) : []) { var t = Path.Combine(to, Path.GetRelativePath(from, f)); Directory.CreateDirectory(Path.GetDirectoryName(t)!); File.Move(f, t); moved.Add((f, t)); } }
-        try { Move(place, old); Move(root, place); }
+        string part = Path.TrimEndingDirectorySeparator(place) + ".part", next = Next(place); var root = Unzip(archive, part, "The Hub", stop);
+        if (Directory.Exists(next)) Directory.Delete(next, true);
+        Patient(() => Directory.Move(root, next)); if (Directory.Exists(part)) Directory.Delete(part, true);
+    }
+    /// <summary>Put the prepared Hub in the place of the present one. False when none waits. It works while the old one runs from there: files in use can be moved away, only not deleted.
+    /// Only what a Hub brings is replaced: somebody may have unpacked it between other files.</summary>
+    public static bool Swap(string place)
+    {
+        place = Path.TrimEndingDirectorySeparator(place); string next = Next(place), old = place + ".old"; if (!Directory.Exists(next)) return false;
+        Sweep(place); List<(string from, string to)> moved = [];
+        void Move(string from, string to)
+        {
+            foreach (var f in Directory.Exists(from) ? Directory.GetFiles(from, "*", SearchOption.AllDirectories) : File.Exists(from) ? [from] : [])
+            {
+                var t = f == from ? to : Path.Combine(to, Path.GetRelativePath(from, f)); Directory.CreateDirectory(Path.GetDirectoryName(t)!); File.Move(f, t); moved.Add((f, t));
+            }
+        }
+        try { foreach (var e in Directory.GetFileSystemEntries(next).Select(e => Path.GetFileName(e)!)) Move(Path.Combine(place, e), Path.Combine(old, e)); Move(next, place); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { foreach (var (from, to) in Enumerable.Reverse(moved)) File.Move(to, from); throw new Stop($"{e.Message}\nClose the Hub and try again."); }
-        Directory.Delete(part, true); Sweep(place);
+        Directory.Delete(next, true); Sweep(place); return true;
     }
     /// <summary>Delete what an update left behind, as far as nothing runs from it any more.</summary>
     public static void Sweep(string place) { try { Directory.Delete(Path.TrimEndingDirectorySeparator(place) + ".old", true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+
+    /// <summary>The "ara" of terminals is a copy of an engine's: the installer makes it, and a newer engine renews it.</summary>
+    static void Renew(Installed engine)
+    {
+        var here = Path.Combine(Folder, "bin", "ara.exe"); if (!File.Exists(here) || Installs.FirstOrDefault(e => e.Ours)?.Version != engine.Version) return;
+        try { File.Copy(engine.Tool, here + ".new", true); File.Move(here, here + ".old", true); File.Move(here + ".new", here); File.Delete(here + ".old"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // one that runs right now is deleted the next time
+    }
 }

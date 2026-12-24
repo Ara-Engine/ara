@@ -105,6 +105,52 @@ static class LookTests
         var both = Picture(true, 2, out w, out h); int Darkest(int from, int to) { int least = 255; for (int y = h / 2; y < h; ++y) for (int x = from; x < to; ++x) least = Math.Min(least, Green(both[y * w + x])); return least; }
         int first = Darkest(0, w / 2 - 6), second = Darkest(w / 2 + 6, w); Check.That(first < second - 30, $"Only the first player sees shadows, {first}, the second bare ground, {second}");
     }
+    /// <summary>What --noise measures: a sunlit room in which things move, twice with other random numbers. Whatever differs is grain, spots and flicker.</summary>
+    [Test] static void ShadowsReachFarAway()
+    {
+        World.Fresh(); World.Picture = new() { AutoExposure = false }; World.Sun(90, 30); World.Ground(3000, new Material("#808080", .9f)); World.Camera(new(0, 40, 0), new(0, 0, 400), 30);
+        float Middle() { App.Simulate(1, true); var p = App.Pixels(out int w, out int h); return p[h / 2 * w + w / 2] >> 8 & 255; }
+        float open = Middle(); World.Box(new(45, 30, 400), new(20, 60, 60), new Material("#808080", .9f)); float behind = Middle(); World.Picture = new(); World.Fresh();
+        Check.That(behind < open * .8f, $"The ground is {open:0} bright and {behind:0} in the shadow of a tower 400 metres away");
+    }
+    [Test] static void LightStaysCleanWhileThingsMove()
+    {
+        List<uint[]> Play(Quality quality, int seed, out int w, out int h)
+        {
+            World.Fresh(); Native.ara_seed(seed); World.Picture = Picture.For(quality); World.Weather = Weather.Clear; World.Sun(200, 35); World.Ground(60, new Material("#808080", .9f)); World.Camera(new(1.5f, 1.6f, -4.5f), new(-1, 1.2f, 2));
+            Material Plain(string color) => new(color, .9f); World.Box(new(0, 3.1f, 1), new(6.2f, .2f, 6), Plain("#c0c0c0")); World.Box(new(-3, 1.5f, 1), new(.2f, 3, 6), Plain("#c0c0c0")); World.Box(new(3, 1.5f, 1), new(.2f, 3, 6), Plain("#c0c0c0")); World.Box(new(0, 1.5f, 4), new(6, 3, .2f), Plain("#c0c0c0")); World.Box(new(0, .02f, 1), new(6, .04f, 6), new Material("#303038", .15f));
+            var red = World.Box(default, new(.8f, 1.6f, .1f), Plain("#c03020")); var ball = World.Ball(default, .4f, new Material("#e0e0e0", .1f, 1)); var shots = new List<uint[]>(); w = h = 0;
+            for (int i = 0; i < 150 + Grain.Frames; ++i) { float t = i / 60f; red.Position = new(MathF.Sin(t * 2) * 1.5f, .9f, 2.5f); ball.Position = new(MathF.Cos(t * 3) * 1.5f, .5f, .5f); App.Simulate(1 / 60f, true); if (i >= 150) shots.Add(App.Pixels(out w, out h).ToArray()); }
+            return shots;
+        }
+        foreach (var (quality, still, crawl) in new[] { (Quality.High, Native.ara_ray_tracing() != 0 ? 2f : 3.4f, 1.2f), (Quality.Medium, 3.4f, 1f) })
+        {
+            var a = Play(quality, 0, out _, out _); var score = Grain.Rate(a, Play(quality, 5, out int w, out int h), w, h); Native.ara_seed(0); World.Picture = new(); World.Weather = new(); World.Fresh();
+            Check.That(score.Still < still && score.Crawl < crawl, $"{quality}: {score}");
+        }
+    }
+    [Test] static void ACutIsCleanAtOnce()
+    {
+        // The smaller qualities put the picture together from several, and must not take the ones before the cut for a measure
+        World.Fresh(); World.Picture = Picture.For(Quality.Medium); World.Picture.AutoExposure = false; World.Weather = Weather.Clear; World.Sun(200, 35); World.Ground(60, new Material("#a0b080", .9f)); World.Box(new(0, 1, -20), new(9, 6, .2f), new Material("#080808", 1));
+        for (int i = 0; i < 120; ++i) World.Box(new(-3 + i * .05f, 1.4f, 3 + i % 7 * .3f), new(.012f, 2.2f, .012f), new Material(i % 2 == 0 ? "#e0e0e0" : "#304020", .9f)).Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.Sin(i * 1.7f) * .4f);
+        World.Camera(new(0, 1.5f, -17), new(0, 1.4f, -20)); App.Simulate(2, true); World.Camera(new(0, 1.5f, -2), new(0, 1.4f, 3)); App.Simulate(.4f, true); var soon = App.Pixels(out _, out _).ToArray(); App.Simulate(2.5f, true); var later = App.Pixels(out _, out _);
+        int off = 0; for (int i = 0; i < soon.Length; ++i) if (Math.Abs((int)(soon[i] >> 8 & 255) - (int)(later[i] >> 8 & 255)) > 40) ++off;
+        World.Picture = new(); World.Weather = new(); World.Fresh(); Check.That(off < soon.Length / 500, $"{off} of {soon.Length} pixels were still wrong .4 s after the cut");
+    }
+    [Test] static void AThingWithTwoSidesDoesNotMirrorItsInside()
+    {
+        // Rays meet a version with fewer triangles, whose flat faces stand out where a surface curves inwards
+        uint[] Vase(bool two)
+        {
+            World.Fresh(); World.Picture = new() { AutoExposure = false }; World.Sun(150, 40); World.Ground(60, new Material("#a0a0a0", .9f)); World.Camera(new(0, 1.2f, -5), new(0, 1, 0), 9);
+            var chrome = new Material("#e8e8e8", .1f, 1) { TwoSided = two }; Vector2[] Curve(int steps) => [new(0, 3), .. Enumerable.Range(0, steps + 1).Select(i => new Vector2(1.3f - .9f * MathF.Sin(i * MathF.PI / steps), 3 - i * 3f / steps)), default]; // closed, so it is dark inside
+            var vase = new MeshBuilder().Part(chrome).Lathe(default, Curve(200), 256).Lighter().Part(chrome).Lathe(default, Curve(8), 96).Create();
+            World.Spawn("Vase", default).Add<MeshView>(v => v.Mesh = vase); App.Simulate(1, true); return App.Pixels(out _, out _).ToArray();
+        }
+        var a = Vase(false); var b = Vase(true); World.Picture = new(); World.Fresh(); int off = 0; for (int i = 0; i < a.Length; ++i) if (Math.Abs((int)(a[i] >> 8 & 255) - (int)(b[i] >> 8 & 255)) > 30) ++off;
+        Check.That(off < a.Length / 100, $"{off} of {a.Length} pixels differ");
+    }
     [Test] static void FarTreesStaySharpWhenTheViewMoves()
     {
         World.Picture = new() { AutoExposure = false }; World.Sun(140, 40); World.Ground(400, new Material("#404040", 1)); var oak = Flora.Oak(3, 9).Impostor(20); for (int i = 0; i < 7; ++i) World.Spawn("Oak", new(i * 9 - 27, 0, 60)).Add<MeshView>(v => v.Mesh = oak);

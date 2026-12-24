@@ -35,7 +35,7 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 
 ## Start
 
-**With the Hub**, a program that gets the engine, makes games from the examples or from an idea, opens them and hands them to your coding agent: download it from [Releases](../../releases) (tags that start with `v`; the others belong to the earlier Ara), or run `dotnet run --project core/hub` here.
+**With the Hub**, a program that gets the engine, makes games from the examples or from an idea, opens them and hands them to your coding agent: download it from [Releases](../../releases) (tags that start with `v`; the others belong to the earlier Ara), or run `dotnet run --project core/hub` here. From then on it fetches new versions of itself and of the engine by itself. A game stays with the engine it was made with until you move it.
 
 ![The Hub](docs/pictures/hub.jpg)
 

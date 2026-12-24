@@ -3,12 +3,14 @@ Better light, liquids and smoke that move, scans with millions of triangles as t
 ## What is new since 0.1
 
 - **Light.** Bounced light is worked out for every pixel, with rays where the card has them and without where it has not. In a room compared with a path tracer Ara on High comes nearer to it than Unreal 5.7 on Epic with hardware rays in four of five views, in about 7 ms instead of 10 on an RTX 4070 SUPER. The [figures and how to repeat them](https://github.com/Ara-Engine/ara/tree/main/core/tools/compare).
+- **A calm picture while things move.** Grain, spots and pixelated reflections are gone from moving chrome, corners and ceilings, and so are the dark patches in which car bodies mirrored their own inside. The edges of shadows lie closer to what casts them. Puddles on rough ground mirror the sky, and snow is smooth. On cards without ray tracing daylight no longer shines through roofs and walls, and a new level no longer starts in the light of the one before. **`ara shot --noise`** measures it for any moment of your game.
 - **Reflections** show what is off the screen and behind you, on every quality.
 - **Dense models.** Scans with millions of triangles go in as they are.
 - **Liquids, smoke, fire and steam** move by themselves, push things and are pushed.
 - **A surface without seams from one photo** (`ara surface`), and 870 scanned ones to search.
 - **`ara shot --truth`** puts a path traced picture beside yours and says how far apart they are. **`ara frame`** and a panel in the editor take a picture apart, pass by pass or pixel by pixel.
 - **Better land:** trees with real crowns, mountains that look like rock from any distance, clouds of its own.
+- **Ara keeps itself up to date.** The Hub gets new versions of itself and of the engine by itself and is new the next time it starts. A game stays with the engine it was made with until you move it. There is a switch for it under Engines. Whoever has 0.1 presses *Update* once.
 - **Foundry**, a new example about molten iron.
 - **Faster:** shadows cost a third less, light shafts half, and games that build many meshes no longer keep them in memory from level to level.
 

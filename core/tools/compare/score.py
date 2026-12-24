@@ -3,7 +3,7 @@ import sys, os, numpy as np
 sys.path.insert(0, "."); from compare import load, curve, small; import flip_evaluator as flip
 O = "out/"; views = ("hall", "statue", "table", "court", "lion"); rows = ["light,view,way,flip,dark,middle,bright"]
 ways = {**{f"ara-{q}": (lambda q: lambda l, v: f"{O}ara/{q}-{l}-0{views.index(v)+1}-hdr.dds")(q) for q in ("ultra", "high", "norays", "medium", "low")},
-        "hdrp-ss": lambda l, v: f"{O}unity/{l}-{v}-hdrp-ss.npy", "hdrp-rt": lambda l, v: f"{O}unity/{l}-{v}-hdrp-rt.npy", **{f"unreal-{w}": (lambda w: lambda l, v: f"{O}unreal/{l}-{v}-unreal-{w}.exr")(w) for w in ("high", "epic", "epicrt")}}
+        **{f"hdrp-{w}": (lambda w: lambda l, v: f"{O}unity/{l}-{v}-hdrp-{w}.npy")(w) for w in ("pv", "ss", "rt")}, **{f"unreal-{w}": (lambda w: lambda l, v: f"{O}unreal/{l}-{v}-unreal-{w}.exr")(w) for w in ("high", "highrt", "epic", "epicrt")}}
 only = sys.argv[1:] or list(ways)
 for l in ("day", "night"):
     for v in views:

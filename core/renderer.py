@@ -627,6 +627,9 @@ def mirrors(text):
         i = own.index("	desc.format = Format::R16G16B16A16_FLOAT;\n	device->CreateTexture(&desc, nullptr, &res.texture_resolve);")
         own = own[:i]+"	desc.width = resolution.x;\n	desc.height = resolution.y;\n"+own[i:]
         own = replace(own, "	desc.format = Format::R16_FLOAT;\n	device->CreateTexture(&desc, nullptr, &res.texture_resolve_variance);", "	desc.format = Format::R16G16_FLOAT;\n	device->CreateTexture(&desc, nullptr, &res.texture_resolve_variance);", kind)
+        if kind == "RTReflection": # room for four rays where mirrors move, see mirror_rays in stage.py
+            own = replace(own, "	desc.width = resolution.x / downscale;\n	desc.height = resolution.y / downscale;\n", "	desc.width = resolution.x / downscale * std::min(downscale, 2u);\n	desc.height = resolution.y / downscale * std::min(downscale, 2u);\n", kind)
+        own = replace(own, "	desc.format = Format::R16_FLOAT;\n	device->CreateTexture(&desc, nullptr, &res.texture_rayLengths);\n", "	device->CreateTexture(&desc, nullptr, &res.texture_rayLengths);\n", kind) # beside the length how the thing it met moved
         own = replace(own, f"	device->CreateTexture(&desc, nullptr, &res.texture_resolve_reprojectionDepth);\n	device->SetName(&res.texture_resolve_reprojectionDepth, \"{name}.texture_resolve_reprojectionDepth\");\n", "", kind)
         text = text[:a]+own+text[b:]
         a = text.index(f"void Postprocess_{kind}("); b = text.index("\n}\n", a)
@@ -634,6 +637,23 @@ def mirrors(text):
         for state in ("res.texture_resolve_reprojectionDepth.desc.layout, ResourceState::UNORDERED_ACCESS),\n",):
             own = own.replace("			GPUBarrier::Image(&res.texture_resolve_reprojectionDepth, "+state, "")
         own = own.replace("		device->ClearUAV(&res.texture_resolve_reprojectionDepth, 0, cmd);\n", "")
+        if kind == "RTReflection":
+            for side in ("width", "height"):
+                own = replace(own, f"res.texture_rayIndirectSpecular.desc.{side};", f"res.texture_rayIndirectSpecular.desc.{side} / std::min(quality_downscalefactor(res.quality), 2u);", kind)
+            own = replace(own, "(res.texture_rayIndirectSpecular.GetDesc().width + 7) / 8", "(postprocess.resolution.x + 7) / 8", kind)
+            own = replace(own, "(res.texture_rayIndirectSpecular.GetDesc().height + 3) / 4", "(postprocess.resolution.y + 3) / 4", kind)
+            own = replace(own, "			1,\n			cmd\n		);\n\n#endif // RTREFLECTION_WITH_RAYTRACING_PIPELINE\n", """			1,
+			cmd
+		);
+		if (quality_downscalefactor(res.quality) == 2)
+		{
+			postprocess.params1.y = 1;
+			device->PushConstants(&postprocess, sizeof(postprocess), cmd);
+			device->Dispatch((postprocess.resolution.x * 3 + 7) / 8, (postprocess.resolution.y + 3) / 4, 1, cmd);
+		}
+
+#endif // RTREFLECTION_WITH_RAYTRACING_PIPELINE
+""", kind)
         i, j = own.index("	// Resolve pass:\n"), own.index("	res.frame++;")
         own = own[:i]+"	MirrorPictures(res, output, cmd, std::abs(roughnessCutoff));\n\n"+own[j:]
         text = text[:a]+own+text[b:]
@@ -1219,7 +1239,7 @@ namespace wi::renderer
 						}
 						++it;
 					}
-					packed = ara::shadow_atlas.pack(8192);
+					packed = ara::shadow_atlas.pack(16384); // as wide as any card that can do the rest goes
 					if (!packed) { ara::shadow_atlas.width = ara::shadow_atlas.height = 0; continue; }
 					for (const auto& rect : ara::shadow_atlas.rects)
 						(rect.id < (int)wants.size() ? ara::shadow_maps[wants[rect.id].key] : *others[rect.id - wants.size()]).place = rect;
@@ -1350,7 +1370,16 @@ def lamp_bodies(text):
 def shown(text):
     """The shaders can show one property of all surfaces instead of the picture, see shown in stage.py."""
     text = replace(text, "bool forceUnlit = false;\n", "bool forceUnlit = false;\nint ara_look = 0;\n", "wiRenderer.cpp")
+    text = replace(text, "bool forceUnlit = false;\n", "bool forceUnlit = false;\nint ara_seed = 0;\nuint64_t ara_pictures = 0;\n", "wiRenderer.cpp") # the shaders have no other use for the field
+    text = replace(text, "frameCB.frame_count = (uint)device->GetFrameCount();", "frameCB.frame_count = (uint)ara_pictures;", "wiRenderer.cpp") # see picture_count
+    text = replace(text, "frameCB.blue_noise_phase = (frameCB.frame_count & 0xFF) * 1.6180339887f;", "frameCB.blue_noise_phase = float(ara_seed);", "wiRenderer.cpp")
     return replace(text, "	if (IsForceUnlit())\n", "	frameCB.options |= uint32_t(ara_look) << 24 | (wi::scene::ara_rays_finest ? 1u << 23 : 0u);\n	if (IsForceUnlit())\n", "wiRenderer.cpp")
+
+
+def picture_count(text):
+    """The device also counts on when a picture is saved, and the next one got other random numbers and other smooth edges than without that. This only counts what is drawn."""
+    text = replace(text, "wi::math::GetHaltonSequence(wi::graphics::GetDevice()->GetFrameCount() % 256)", "wi::math::GetHaltonSequence(int(wi::renderer::ara_pictures % 256))", "wiRenderPath3D.cpp")
+    return text.replace("namespace wi\n{\n", "namespace wi::renderer { extern uint64_t ara_pictures; }\nnamespace wi\n{\n", 1)
 
 
 def far_lights(text):
@@ -2151,7 +2180,7 @@ def rest_of_the_picture(text):
 
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiGPUBVH.cpp": software_rays, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
            "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue, without_rays, watched),
-           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, gather_picture, solid_bounce, surroundings, kept_light, steady_paths, dense_views, each_pixel_once),
+           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, gather_picture, solid_bounce, surroundings, kept_light, steady_paths, dense_views, each_pixel_once, picture_count),
            "wiRenderer.cpp": each(fine_colour, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, gather, mirrors, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, coloured_maps, thin_things, dense_models, rest_of_the_picture, own_shadow_maps),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, trees_in_turn, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
 

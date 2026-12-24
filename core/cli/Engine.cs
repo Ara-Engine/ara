@@ -27,12 +27,16 @@ static class Engine
             foreach (var e in Book.Installs) Console.WriteLine($"  {e.Version,-12}{(Book.Same(e.Root, Root) ? "this one    " : "            ")}{e.Root}");
             return;
         }
-        if (args is ["get"]) args.Add("newest");
+        if (args is ["get"])
+        {
+            args.Add("newest"); var newest = Book.Offers().FirstOrDefault();
+            if (newest != null && Book.Installs.Find(e => e.Ours && e.Version == newest.Version) is { } here) { Console.WriteLine($"Ara {here.Version} is the newest there is, and it is here: {here.Root}"); return; }
+        }
         if (args is ["get", var what])
         {
             using var file = File.Exists(what) ? File.OpenRead(what) : null;
             var engine = file != null ? Book.Unpack(file) : Book.Get(Book.Offers().Find(o => o.Version == what || what == "newest") ?? throw new Stop($"There is no Ara {what} for {Here}. There is: {string.Join(", ", Book.Offers().Select(o => o.Version))}"));
-            Console.WriteLine($"Ara {engine.Version} is ready in {engine.Root}");
+            Console.WriteLine($"Ara {engine.Version} is ready in {engine.Root}\nA game stays with the version it was made with. ara upgrade   in its folder moves it to this one");
         }
         else if (args is ["remove", var which]) { Book.Remove(Book.Installs.Find(e => e.Version == which && e.Ours) ?? throw new Stop($"No downloaded engine {which}")); Console.WriteLine($"Ara {which} is gone"); }
         else throw new Stop("ara engine            list them\nara engine get        download the newest one, or name a version or an archive\nara engine remove 0.1.0");

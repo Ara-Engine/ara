@@ -87,7 +87,7 @@ public static unsafe class App
         public int Width, Height; public bool Test, Edit, Fullscreen, Validate, NoAudio, Stats, NoVsync, Rays; public Quality? Quality; public string? Filter, Input;
         public readonly List<float> Shots = [];
         /// <summary>Look from here instead of through the game's camera: x, y, z, pitch, yaw and perhaps the field of view.</summary>
-        public string? Eye, Look; public bool Sheet; public int Truth;
+        public string? Eye, Look; public bool Sheet, Every, Noise; public int Truth, Seed, Settle;
         public readonly List<string> Overrides = [], Do = [];
     }
 
@@ -133,6 +133,8 @@ public static unsafe class App
     /// <summary>End the program after this frame. In the editor it only ends play.</summary>
     public static void Quit() { if (Editing && World.Playing) Editor.Studio.Stop(); else quit = true; }
     internal static void Exit() => quit = true;
+    /// <summary>Which random numbers light uses, see --seed.</summary>
+    internal static int Seed => options.Seed;
     internal static bool Ending => quit;
     /// <summary>Begin again after this frame: everything is removed and the start of the program runs once more. Values in your own static fields stay.</summary>
     public static void Restart() => again = true;
@@ -157,7 +159,7 @@ public static unsafe class App
     internal static readonly string[] Alone = ["picture", "colours", "normals", "roughness", "metal", "light"];
 
     /// <summary>What the command line takes besides words for the game. Those have no dashes in front, or come after a lone "--".</summary>
-    const string Known = "--shot --film --hear --frame --pass --pixel --check --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --truth --sketch --flaws --bare --saves --mod --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
+    const string Known = "--shot --film --hear --frame --pass --pixel --check --test --at --sheet --eye --look --buffer --seconds --fps --size --input --scene --do --command --model --set --quality --language --stats --truth --noise --seed --settle --sketch --flaws --bare --saves --mod --edit --resume --replay --fullscreen --no-vsync --no-audio --validate --cook --remote";
     static bool Parse(string[] args)
     {
         if (Array.IndexOf(args, "--") is >= 0 and var end) { Arguments.AddRange(args[(end + 1)..]); args = args[..end]; }
@@ -213,6 +215,7 @@ public static unsafe class App
                     case "--mod": o.Mod = Value(); break;
                     case "--saves": o.Saves = true; break;
                     case "--language": o.Language = Value(); break;
+                    case "--noise": o.Noise = o.Every = true; break; case "--seed": o.Seed = (int)Number(); o.Every = true; break; case "--settle": o.Settle = (int)Number(); break;
                     case "--quality": o.Quality = Enum.Parse<Quality>(Value(), true); break;
                     case var a when a.StartsWith("--"): Console.Error.WriteLine($"There is no option {a}. These are: {Known}\nA word for the game itself has no dashes, or comes after a lone --"); return false;
                     default: Arguments.Add(args[i]); break;
@@ -295,7 +298,7 @@ public static unsafe class App
         int result = Native.ara_init(&init);
         Marshal.FreeCoTaskMem(title); Marshal.FreeCoTaskMem(path); Marshal.FreeCoTaskMem(log); Marshal.FreeCoTaskMem(pipelines);
         DrainLog();
-        if (result == 0 && options.Truth > 0) Native.ara_truth(1);
+        if (result == 0 && options.Truth > 0) Native.ara_truth(1); if (result == 0) Native.ara_seed(options.Seed);
         if (result == 0) { Shaders.Register(); Keep(); if (!options.Test) { Model.Ahead(); if (!options.Edit) Late.Ahead(); } }
         if (result != 0)
         {
@@ -591,16 +594,19 @@ public static unsafe class App
         if (options.Film != null) { if (options.Shots.Count > 0) Until(options.Shots.Min()); return Film(dt); }
         if (options.Model != null && !options.Model.StartsWith('@')) return (World.All<Swatch>().FirstOrDefault() is { } s ? s.Save(options.Shot!) : Exhibit.Save(options.Shot!)) ? 0 : 1;
         if (options.Shots.Count == 0) options.Shots.Add(options.At);
+        if (options.Noise && options.Shots.Any(t => t is >= 0 and < .6f)) { Log.Error("--noise looks at a game that runs: give it a moment after the first, such as --at 3"); return 1; }
         options.Shots.Sort((a, b) => a < 0 == b < 0 ? a.CompareTo(b) : a < 0 ? 1 : -1); // those before the end come last
         int saved = 0; Contacts? sheet = null;
         for (int i = 0; i < options.Shots.Count && !quit; ++i)
         {
             if (options.Buffer == "hdr") Native.ara_keep_light(1);
+            var grain = options.Noise ? new List<uint[]>() : null; for (int k = Grain.Frames - 1; k > 0 && grain != null; --k) { Until(options.Shots[i] - k * dt); grain.Add(Pixels(out _, out _).ToArray()); }
             Until(options.Shots[i]);
             // Temporal effects settle on the still moment before it is saved.
             int settle = 0;
             if (Script < .5) for (; settle < (options.Stats ? 96 : 24); ++settle) // numbers want the pace of a running game, which bounced light has after a while
                 { Poll(0); World.Hold(dt); }
+            for (; settle < options.Settle; ++settle) { Poll(0); World.Hold(dt); }
             var path = options.Shots.Count == 1 ? options.Shot! : Path.ChangeExtension(options.Shot!, null) + $"-{i + 1:00}" + Path.GetExtension(options.Shot!);
             if (Lens.Problem is { } lost) { Log.Error(lost); return 1; }
             if (options.Sheet && options.Shots.Count > 1) { sheet ??= new(options.Shots.Count); sheet.Add(); ++saved; if (i == options.Shots.Count - 1) { if (!sheet.Save(options.Shot!)) return 1; Log.Info($"Saved {options.Shot}, row by row: {string.Join(", ", options.Shots.Select(t => $"{t:0.##}"))} s"); } continue; }
@@ -611,6 +617,7 @@ public static unsafe class App
                 if (only < 0) { if (Native.ara_capture_buffer(buffer, other) == 0) { Log.Error($"No picture of {buffer}: this frame has none, or there is no such buffer. Known: {string.Join(", ", Alone.Where(n => n != ""))}, hdr, depth, ao, velocity, gi, shadow, reflections"); return 1; } }
                 else { Native.ara_look(only); for (int k = 0; k < 12; ++k) World.Hold(dt); Save(other); Native.ara_look(0); for (int k = 0; k < 12; ++k) World.Hold(dt); }
             }
+            if (grain != null) { grain.Add(Pixels(out int gw, out int gh).ToArray()); if (Grain.Compare(path, grain, gw, gh, options.Shots[i], dt) is null) return 1; }
             if (options.Truth > 0 && Truth.Compare(path, options.Truth) is null) return 1;
             Log.Info($"Saved {path} at {Time.Now:0.00} s{(Script - Time.Now > .1 ? $" of the game, {Script:0.00} s after it began: it was paused or slowed down" : "")}");
             if (options.Stats) { var s = Stats; Log.Info($"{Adapter}: cpu {s.Cpu:0.00} ms, gpu {s.Gpu:0.00} ms, {s.Objects} objects, {s.Lights} lights, {s.Memory >> 20} MB"); }
@@ -634,7 +641,7 @@ public static unsafe class App
         double Left() => moment < 0 ? Recording.Left + moment : moment - Script; // before the end of a recording
         for (int n = 0; Left() is > 1e-4 and var left && !quit; ++n)
         {
-            bool skip = !Editing && Liquid.All.Count == 0 && (Gas.All.Count == 0 || left > 8) && Script > .5 && left > 1 && n % (left > 30 ? 40 : 10) != 0; float dt = Time.Step;
+            bool skip = !Editing && (!options.Every || left > 4) && Liquid.All.Count == 0 && (Gas.All.Count == 0 || left > 8) && Script > .5 && left > 1 && n % (left > 30 ? 40 : 10) != 0; float dt = Time.Step;
             if (left > 5 && watch.Elapsed.TotalSeconds > told && !options.Test) { told += 4; Log.Info($"at {Script:0} s, {left:0} to go"); }
             Net.Pace(dt); dt = Poll(dt); Step(dt, 4, !skip); if (options.Film != null || options.Hear != null) Audio.Render(dt); // nobody hears it, but every sound has to get on
             if (options.Flaws && !skip && Flaws(out var spot) is > 0 and var some) { Log.Warn($"{some} undefined pixels at {Time.Now:0.00} s, the first at {spot.X:0}, {spot.Y:0}"); }

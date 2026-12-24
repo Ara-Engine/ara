@@ -91,56 +91,64 @@ inline half ara_inside(float3 P)
 	return saturate(min(edge.y, min(edge.x, edge.z) / 3));
 }
 
+// How many frames this picture stands for: a capture draws only every tenth on its way to the moment it is about, and the light must be as settled there as in the game
+inline uint ara_beats() { const float dt = GetFrame().delta_time; return dt > 0.11 ? uint(dt * 60 + 0.5) : 1; }
 // A probe has its turn in one frame out of this many. The number of rays tells the quality.
-inline uint ara_turns(uint rays, bool idle) { return (ara_shell == 0 ? 2 : 8) * (rays < 32 ? 4 : rays < 64 ? 2 : 1) * (idle ? 4 : 1); }
+inline uint ara_turns(uint rays, bool idle) { return max(1, (ara_shell == 0 ? 2 : 8) * (rays < 32 ? 4 : rays < 64 ? 2 : 1) * (idle ? 4 : 1) / ara_beats()); }
+// The same for one that may be new: those have their turn more often
+inline uint ara_turns(uint rays, DDGIProbe probe, uint age, uint news) { return age >= (news > 1 ? 16 : 32) ? ara_turns(rays, ara_idle(probe)) : age >= 2 ? max(1, (news << ara_shell) / ara_beats()) : 1; }
 // The light a probe has seen so far, with what its rays brought this time.
 // A long average keeps a still room still. It gets shorter while lamps change (hurry, see lamps_changed in view.cpp). Other changes, like a door that opens, show in
 // a short average beside it: where the two disagree by more than chance, the long one follows at once.
-void ara_settle(float3 seen, inout DDGIVarianceData data, uint age, float hurry, uint turns)
+// share: how many of the rays this time went to the side that counts for this direction, 1 for as many as usual. A turn with few of them says little
+void ara_settle(float3 seen, float share, inout DDGIVarianceData data, uint age, float hurry, uint turns)
 {
 	const half3 grey = half3(0.299, 0.587, 0.114);
 	const float brightness = dot(data.shortMean, grey), stray = sqrt(max(0, data.variance.x));
 	seen *= min(1, (0.1 + brightness + 6 * stray + (age < 8 ? 1000 : 1000 * hurry)) / max(0.0001, dot(seen, grey))); // no single ray may flash
 	const float off = dot(seen, grey) - brightness;
-	const float since = min(0.1, GetFrame().delta_time) * turns; // the last turn
+	const float since = min(ara_beats() > 1 ? 1 : 0.1, GetFrame().delta_time) * turns; // the last turn
 	const float slow = 1 - exp(-since * lerp(0.25, 4, hurry));
-	const float quick = max(0.1, rcp(age + 1.0));
+	const float quick = saturate(share * max(0.1, rcp(age + 1.0)));
 	data.shortMean = lerp(data.shortMean, seen, quick);
 	data.variance = lerp(data.variance, off * off * (1 - quick), max(0.04, rcp(age + 1.0)));
 	const float now = dot(data.shortMean, grey), before = dot(data.mean, grey), gap = abs(now - before);
 	const float changed = age < 16 ? 0 : smoothstep(2.5, 5, gap / max(0.0001, 0.23 * sqrt(data.variance.x))) * smoothstep(0.06, 0.25, gap / max(0.0001, max(now, before)));
-	data.mean = lerp(lerp(data.mean, seen, max(slow, rcp(age + 1.0))), data.shortMean, 0.4 * changed);
+	data.mean = lerp(lerp(data.mean, seen, saturate(share * max(slow, rcp(age + 1.0)))), data.shortMean, 0.4 * changed);
 	data.inconsistency = lerp(data.inconsistency, changed, 0.3);
 }
 
-// Any turn in space with the same chance, from three numbers between 0 and 1 (Shoemake 1992)
-float3x3 ara_turned(float a, float b, float c)
+// The way of a probe's ray, by its number since the probe came into being. However many follow each other, they cover the whole sphere evenly (R2 sequence), so what the turns before
+// left out comes next. With a new random turn of the whole star every time the same number of rays left great soft spots on the walls
+float3 ara_probe_way(uint number, float2 start)
 {
-	const float4 q = float4(sqrt(1 - a) * sin(2 * PI * b), sqrt(1 - a) * cos(2 * PI * b), sqrt(a) * sin(2 * PI * c), sqrt(a) * cos(2 * PI * c));
-	return float3x3(
-		1 - 2 * (q.y * q.y + q.z * q.z), 2 * (q.x * q.y - q.z * q.w), 2 * (q.x * q.z + q.y * q.w),
-		2 * (q.x * q.y + q.z * q.w), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z - q.x * q.w),
-		2 * (q.x * q.z - q.y * q.w), 2 * (q.y * q.z + q.x * q.w), 1 - 2 * (q.x * q.x + q.y * q.y));
+	const float2 at = frac(start + float2(number * 3242174889u, number * 2447445414u) * 2.3283064365386963e-10);
+	const float up = 1 - 2 * at.x; float s, c; sincos(2 * PI * at.y, s, c);
+	return float3(float2(c, s) * sqrt(max(0, 1 - up * up)), up);
 }
 
-// Adds the light at a place from the eight probes around it in one grid to ara_light, times share. Gives the sum of their weights: 0 where none of them has seen anything yet
-void ara_gather(float3 P, half3 N, float share, out float total)
+// Away from the surface, which would hide the probes to the side of the place. Mostly towards the eye: nothing can be in between there, while the normal of a groove
+// under the ceiling leads into the roof, and lines of daylight ran along the edges of rooms.
+inline float3 ara_aside(float3 P, half3 N)
+{
+	const float3 eye = any(ara_seen) ? ara_seen : GetCamera().position - P;
+	return P + (N * 0.2 + eye * 0.8 * rcp(max(0.001, length(eye)))) * min(0.75, 0.3 * ddgi_cellsize().y);
+}
+
+// Adds the light at a place from the eight probes around it in one grid to ara_light, times share. Gives the sum of their weights: 0 where none of them has seen anything yet.
+// Sharing the work, a pixel takes two of them that lie across from each other: quarter says which
+void ara_gather(float3 surface, half3 N, float share, uint3 base, uint quarter, out float total)
 {
 	total = 0;
 	StructuredBuffer<DDGIProbe> probe_buffer = bindless_structured_ddgi_probes[descriptor_index(GetScene().ddgi.probe_buffer)];
 	Texture2D<half4> depths = bindless_textures_half4[descriptor_index(GetScene().ddgi.depth_texture)];
 	Texture2D<half4> probe_lights = bindless_textures_half4[descriptor_index(asint(GetScene().ddgi.padding))];
 	const float2 facing = encode_oct(N) * 0.5 + 0.5;
-	const float3 surface = P;
-	// Away from the surface, which would hide the probes to the side of the place. Mostly towards the eye: nothing can be in between there, while the normal of a groove
-	// under the ceiling leads into the roof, and lines of daylight ran along the edges of rooms.
-	const float3 eye = any(ara_seen) ? ara_seen : GetCamera().position - P;
-	P += (N * 0.2 + eye * 0.8 * rcp(max(0.001, length(eye)))) * min(0.75, 0.3 * ddgi_cellsize().y);
-	const uint3 base = ddgi_base_probe_coord(P);
+	const float3 P = ara_aside(surface, N);
 	const float3 alpha = saturate((P - ddgi_probe_position_rest(base)) * ddgi_cellsize_rcp());
 	[unroll] for (uint asked = 0; asked < 8 / ARA_STEP; ++asked)
 	{
-		const uint i = asked == 0 ? AraFirst() : ARA_STEP == 4 ? 7 - AraFirst() : asked; // sharing the work, each pixel takes two probes across from each other
+		const uint i = asked == 0 ? quarter : ARA_STEP == 4 ? 7 - quarter : asked;
 		const uint3 offset = uint3(i, i >> 1, i >> 2) & 1, coord = min(base + offset, ara_dimensions() - 1);
 		const DDGIProbe probe = probe_buffer[ddgi_probe_index(coord)];
 		if (ara_age(probe, coord) == 0)
@@ -149,10 +157,10 @@ void ara_gather(float3 P, half3 N, float share, out float total)
 		const float far = max(0.0001, length(way));
 		const half3 dir = way / far;
 		// Probes behind the surface say little about its light
-		float weight = sqr(dot(normalize(ara_probe_position(probe, coord) - surface), N) * 0.5 + 0.5) + 0.05;
+		float weight = sqr(dot(normalize(ara_probe_position(probe, coord) - surface), N) * 0.5 + 0.5) + 0.02;
 		// Neither do those which something hides, see http://www.punkuser.net/vsm/vsm_paper.pdf, equation 5
 		const float2 seen = depths.SampleLevel(sampler_linear_clamp, ddgi_probe_depth_uv(coord, dir), 0).xy;
-		const float variance = abs(seen.x * seen.x - seen.y);
+		const float variance = 0.3 * abs(seen.x * seen.x - seen.y); // stricter than there, or the bright day above a roof shines along the edge under it
 		if (far > seen.x)
 			weight *= pow(variance / max(0.00001, variance + sqr(far - seen.x)), 3);
 		weight = max(0.01, weight);
@@ -184,8 +192,21 @@ void ara_gather_all(float3 P, half3 N)
 		ara_shell = shell;
 		const float share = beyond > 0.004 ? ara_inside(P) * beyond : 0;
 		float total = 0;
+		uint3 base = ddgi_base_probe_coord(ara_aside(P, N));
+#ifdef ARA_TOGETHER
+		// All four must mean the same eight probes: where one cell ends and the next begins there were lines along the walls
+		const uint3 bx = QuadReadAcrossX(base), by = QuadReadAcrossY(base), bd = QuadReadAcrossDiagonal(base), corners = uint3(QuadReadAcrossX(ara_corner), QuadReadAcrossY(ara_corner), QuadReadAcrossDiagonal(ara_corner));
+		base = min(base, min(ara_near.x ? bx : base, min(ara_near.y ? by : base, ara_near.z ? bd : base)));
+#endif
 		[branch] if (share > 0)
-			ara_gather(P, N, share, total);
+		{
+			ara_gather(P, N, share, base, AraFirst(), total);
+#ifdef ARA_TOGETHER
+			// What a neighbour that shows something else cannot do for this one, at the edge of a wall, it does itself
+			[loop] for (uint other = 0; other < 3; ++other)
+				[branch] if (!ara_near[other]) { float more; ara_gather(P, N, share, base, corners[other], more); total += more; }
+#endif
+		}
 		sum += total * share;
 #ifdef ARA_TOGETHER
 		total = AraSum(total, ara_near).x;

@@ -919,6 +919,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern int ara_truth(int mode);
     [DllImport(Library)] public static extern void ara_look(int what);
     [DllImport(Library)] public static extern void ara_wireframe(int on);
+    [DllImport(Library)] public static extern void ara_seed(int which);
     [DllImport(Library)] public static extern void ara_grade(uint* cube, int side);
     [DllImport(Library)] public static extern int ara_image([MarshalAs(UnmanagedType.LPUTF8Str)] string path, byte* rgba, int* width, int* height);
     [DllImport(Library)] public static extern int ara_image_small([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int side, byte* rgba, int* width, int* height);

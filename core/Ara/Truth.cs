@@ -10,6 +10,7 @@ static class Truth
     /// <summary>Beside out.png come out-truth.png, and out-wrong.png which is brighter the more the two differ to the eye.</summary>
     internal static unsafe Score? Compare(string path, int paths)
     {
+        if (Flat.Active) { Log.Error("--truth follows light through a world in 3D, and this moment is flat"); return null; }
         var watch = System.Diagnostics.Stopwatch.StartNew(); string Beside(string what) => Path.ChangeExtension(path, null) + "-" + what + ".png";
         Native.ara_keep_light(1); App.Still(); var game = App.Pixels(out int w, out int h).ToArray(); var had = Light(path + ".dds", false);
         if (Native.ara_truth(2) < 0) { Log.Error("--truth needs a graphics card with ray tracing"); return null; }

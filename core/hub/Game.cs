@@ -1,4 +1,5 @@
 // The Hub: every game on this computer in one place, new ones from the examples, the engines they need, and the guide.
+if (Hub.Renewed(args)) return 0;
 App.Tool(1300, 840);
 return App.Run(args, "Ara", () => { World.Spawn("Hub").Add<Hub>(); Hub.Go(App.Arguments.FirstOrDefault(), App.Arguments.ElementAtOrDefault(1)); });
 
@@ -14,17 +15,17 @@ sealed partial class Hub : Component
     public static void Go(string? name, string? game) { if (game != null) working = Path.GetFullPath(game); if (Enum.TryParse<Page>(name, true, out var p)) page = p; }
     public static void Go(Page to) { if (page == to) return; page = to; turned = 0; Ui.Close(); App.Wake(1); }
 
-    public override void Start() { Ui.Theme = Look.Theme; if (App.Shipped) Book.Sweep(AppContext.BaseDirectory); Refresh(true); }
+    public override void Start() { Ui.Theme = Look.Theme; Told(); Refresh(true); }
     public override void Stop() => Work.StopAll();
     public override void Frame()
     {
-        Job.Pump(); Refresh(false); turned = MathF.Min(1, turned + Time.Delta * 5);
+        Job.Pump(); Refresh(App.Clock - searched > 4 * 3600); turned = MathF.Min(1, turned + Time.Delta * 5);
         if (Job.Working || Offers == null) App.Wake(); FindAgents();
         Dropped();
     }
 
     // ---- what is on this computer, looked up again now and then
-    static double looked = -10;
+    static double looked = -10, searched;
     public static List<Book.Project> Games = []; public static List<Book.Installed> Engines = [];
     /// <summary>What can be downloaded: null while nobody knows yet, empty without a network.</summary>
     public static List<Book.Offer>? Offers; static Book.Offer? newHub; public static string Offline = "";
@@ -36,10 +37,12 @@ sealed partial class Hub : Component
     {
         if (!all && App.Clock - looked < 1.5) return;
         looked = App.Clock; Games = Book.Projects; Engines = Book.Installs;
-        if (all) Task.Run(() =>
+        if (!all) return;
+        searched = App.Clock; if (App.Shipped) Book.Sweep(AppContext.BaseDirectory);
+        Task.Run(() =>
         {
-            try { var found = Book.Offers(); var hub = Book.Offers("hub").FirstOrDefault(); Soon(() => { Offers = found; newHub = App.Shipped && hub != null && Book.Newer.Compare(hub.Version, version) > 0 ? hub : null; Offline = ""; App.Wake(1); }); }
-            catch (Exception e) when (e is HttpRequestException or IOException or System.Text.Json.JsonException or InvalidOperationException or TaskCanceledException) { Soon(() => { Offers = []; Offline = "The list of versions could not be loaded."; App.Wake(1); }); }
+            try { var found = Book.Offers(); var hub = Book.Offers("hub").FirstOrDefault(); Soon(() => { Offers = found; newHub = App.Shipped && hub != null && Book.Newer.Compare(hub.Version, version) > 0 ? hub : null; Offline = ""; App.Wake(1); StayNew(); }); }
+            catch (Exception e) when (e is HttpRequestException or IOException or System.Text.Json.JsonException or InvalidOperationException or TaskCanceledException) { Soon(() => { Offers ??= []; Offline = "The list of versions could not be loaded."; App.Wake(1); }); }
         });
     }
     static readonly System.Collections.Concurrent.ConcurrentQueue<Action> later = [];
@@ -98,9 +101,9 @@ sealed partial class Hub : Component
         Ui.Circle(new(foot.X + 13, foot.Center.Y), 3, Newest == null ? Look.Warm : Look.Green); Ui.Text(Newest is { } n ? $"Ara {n.Version}" : "No engine yet", foot.Shift(24, 0), 12.5f, Look.Faint);
         if (page != Page.Engines && (newHub?.Version ?? Fresh?.Version) is { } news)
         {
-            var card = r.CutBottom(62, 12); var a = Ui.Press(Ui.Id("fresh"), card); if (a.Clicked) Go(Page.Engines);
+            bool here = newHub != null && ready == newHub.Version; r.CutBottom(8); var card = r.CutBottom(62, 12); var a = Ui.Press(Ui.Id("fresh"), card); if (a.Clicked) { if (here) Again(); else Go(Page.Engines); }
             Ui.Box(card, Color.White.Fade(.06f + .05f * a.Warm), 12); Ui.Outline(card, Look.Line, 1, 12); Ui.Icon("sparkles", new(card.X + 13, card.Y, 18, card.H), 17, Look.Blue);
-            Ui.Text($"Ara {news} is out", card.X + 43, card.Y + 13, 13, Look.Text, font: Font.Medium); Ui.Text("See what is new", card.X + 43, card.Y + 33, 12, Look.Dim);
+            Ui.Text(here ? $"Hub {news} is ready" : $"Ara {news} is out", card.X + 43, card.Y + 13, 13, Look.Text, font: Font.Medium); Ui.Text(here ? "Restart now" : "See what is new", card.X + 43, card.Y + 33, 12, Look.Dim);
         }
     }
     /// <summary>The title of a page and a line about it. Returns the strip beside it for buttons, and takes both off the page.</summary>

@@ -12,7 +12,9 @@ def build():
     seen, nanite, triangles = set(), 0, 0
     for a in actors.get_all_level_actors():
         if not isinstance(a, u.StaticMeshActor): continue
-        c = a.static_mesh_component; m = c.static_mesh; c.set_mobility(u.ComponentMobility.STATIC); triangles += m.get_num_triangles(0)
+        c = a.static_mesh_component; m = c.static_mesh
+        if "Chandelier" in m.get_name(): c.set_cast_shadow(False)  # a lamp hangs in the middle of it, and seen from there its stem is all around
+        c.set_mobility(u.ComponentMobility.STATIC); triangles += m.get_num_triangles(0)
         if m.get_name() in seen: continue
         seen.add(m.get_name()); solid = all(c.get_material(i) is None or c.get_material(i).get_base_material().get_editor_property("blend_mode") in (u.BlendMode.BLEND_OPAQUE, u.BlendMode.BLEND_MASKED) for i in range(c.get_num_materials()))
         n = m.get_editor_property("nanite_settings")
