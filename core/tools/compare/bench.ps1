@@ -1,4 +1,4 @@
-# On the PC, in the copied folder: powershell -File bench.ps1 STEP [STEP ...]. Steps: truth unity-pipeline unity-scenes unity-bake unity-player unity-sky unity-run unreal-build unreal-fields unreal-shots unreal-times ara
+# On the PC, in the copied folder: powershell -File bench.ps1 STEP [STEP ...]. Steps: truth unity-pipeline unity-scenes unity-bake unity-player unity-run unreal-build unreal-fields unreal-shots unreal-times ara
 # Each needs hall.glb, hall.json and sky.hdr here (hall.py build) and writes to out\ and one line to out\log.txt. Run it on the signed-in desktop, not over SSH: without a screen Unity and Unreal stop at once. An editor waits up to ten minutes until 6 GB of memory are free.
 param([Parameter(ValueFromRemainingArguments=$true)][string[]]$steps)
 $ErrorActionPreference='Continue'; Set-Location $PSScriptRoot; New-Item -ItemType Directory -Force out | Out-Null
@@ -23,7 +23,6 @@ foreach($s in $steps){
     'unity-scenes' { Unity 'Scenes' 25 }
     'unity-bake' { Unity 'Bake' 30 }
     'unity-player' { Unity 'Player' 45 }
-    'unity-sky' { Run 'unity-run' 15 "$PSScriptRoot\unity\Player\Hall.exe" @('-out',"$PSScriptRoot\out\unity-sky",'-ways','rt0,rt1,rt2,rt3,rt5','-measure','0','-screen-fullscreen','0','-screen-width','640','-screen-height','360','-logFile',"$PSScriptRoot\out\unity-sky.log") }   # which share of the plain sky suits Unity's rays best, see HallRun.cs
     'unity-run' { $c=Clocks 'unity'; Run 'unity-run' 30 "$PSScriptRoot\unity\Player\Hall.exe" @('-out',"$PSScriptRoot\out\unity",'-width','2560','-height','1440','-screen-fullscreen','0','-screen-width','640','-screen-height','360','-logFile',"$PSScriptRoot\out\unity-run.log"); $c | Stop-Process }
     'unreal-build' { if(Test-Path unreal\Content){ Remove-Item unreal\Content -Recurse }; Run 'unreal-build' 45 $ue @("$PSScriptRoot\unreal\Hall.uproject",'-RenderOffscreen',"-ExecutePythonScript=$PSScriptRoot\unreal\build.py",'-unattended','-nosplash','-NoSound','-stdout','-FullStdOutLogOutput',"-abslog=$PSScriptRoot\out\unreal-build.log"); Get-Content unreal\build.txt | select -Last 6 | % { Say "   $_" } }
     'unreal-fields' { Run 'unreal-fields' 30 $ue @("$PSScriptRoot\unreal\Hall.uproject",'-RenderOffscreen',"-ExecutePythonScript=$PSScriptRoot\unreal\fields.py",'-unattended','-nosplash','-NoSound',"-abslog=$PSScriptRoot\out\unreal-fields.log"); Get-Content unreal\fields.txt | select -Last 1 | % { Say "   $_" }; Say "   left undone: $(@(Select-String -Path out\unreal-fields.log -Pattern 'Abandoning remaining').Count)" }

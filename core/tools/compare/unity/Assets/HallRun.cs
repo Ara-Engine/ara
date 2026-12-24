@@ -1,6 +1,6 @@
-// The hall of ../../hall.py in Unity's HDRP. The player goes through both lights, both ways of lighting and all five views by itself:
+// The hall of ../../hall.py in Unity's HDRP. The player goes through both lights, three ways of lighting and all five views by itself:
 // for each a linear picture (1 = 1000 cd/m2, as in the truth) and the time the graphics card takes at the measured size.
-//   Hall.exe -out FOLDER -width 2560 -height 1440 [-only pv,ss]
+//   Hall.exe -out FOLDER -width 2560 -height 1440 [-ways pv,ss,rt] [-measure 0]
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -90,18 +90,19 @@ public sealed class HallRun : MonoBehaviour
     }
 
     /// Unity's ways to light a room in HDRP, each at quality "High" and with its baked probes: from the probes alone (pv), with bounced light found in screen space (ss), and with rays in the mode Unity calls
-    /// "Performance", the one meant for games (rt). What such a ray hits gets the plain sky instead of the probes, as if there were no walls: rt3 lets three tenths of it through. Other choices came out worse:
-    /// "Quality" gave no bounced light in the player, and occlusion is multiplied with traced light once more. The traced occlusion looks 20 m far at "High", so in a room it leaves nothing.
-    const float BestSky = .3f;
+    /// "Performance", the one meant for games (rt). Other choices came out worse: "Quality" gave no bounced light in the player, and occlusion is multiplied with traced light once more. The traced occlusion looks
+    /// 20 m far at "High", so in a room it leaves nothing.
     static VolumeProfile Way(string way, bool day)
     {
-        bool gather = way != "pv", rays = way.StartsWith("rt"); float sky = way.Length > 2 ? int.Parse(way.Substring(2)) / 10f : BestSky; const RayTracingMode mode = RayTracingMode.Performance;
+        bool gather = way != "pv", rays = way.StartsWith("rt"); const RayTracingMode mode = RayTracingMode.Performance;
         var p = ScriptableObject.CreateInstance<VolumeProfile>();
         void High(VolumeComponentWithQuality c) { c.quality.overrideState = true; c.quality.levelAndOverride = (2, false); }
         var exposure = p.Add<Exposure>(); exposure.mode.Override(ExposureMode.Fixed); exposure.fixedExposure.Override(day ? Day : Night); exposure.compensation.Override(0);
-        var gi = p.Add<GlobalIllumination>(); High(gi); gi.enable.Override(gather); gi.tracing.Override(rays ? RayCastingMode.RayTracing : RayCastingMode.RayMarching); gi.mode.Override(mode); gi.ambientProbeDimmer.Override(sky);
+        var gi = p.Add<GlobalIllumination>(); High(gi); gi.enable.Override(gather); gi.tracing.Override(rays ? RayCastingMode.RayTracing : RayCastingMode.RayMarching); gi.mode.Override(mode);
         var ssr = p.Add<ScreenSpaceReflection>(); High(ssr); ssr.enabled.Override(true); ssr.tracing.Override(rays ? RayCastingMode.RayTracing : RayCastingMode.RayMarching); ssr.mode.Override(mode); ssr.usedAlgorithm.Override(ScreenSpaceReflectionAlgorithm.PBRAccumulation);
         var ao = p.Add<ScreenSpaceAmbientOcclusion>(); High(ao); ao.intensity.Override(rays ? 0 : 1); ao.rayTracing.Override(false);
+        // What a ray hits behind the camera is outside the shadow map. Unity then takes it for sunlit, right through the roof, unless it is told otherwise
+        p.Add<RayTracingSettings>().directionalShadowFallbackIntensity.Override(0);
         var contact = p.Add<ContactShadows>(); High(contact); contact.enable.Override(true);
         var shadows = p.Add<HDShadowSettings>(); shadows.maxShadowDistance.Override(60);
         return p;

@@ -30,7 +30,9 @@ sealed record Game(string Folder)
             return Path.GetFullPath(Path.Combine(folder, import.Groups[1].Value, "..", "..")) is var root && !Book.Same(root, Engine.Root) && Book.IsGame(folder) && File.Exists(new Book.Installed(root, "", false).Tool) ? new Book.Installed(root, "", false).Tool : null;
         var wanted = Book.VersionOf(folder);
         if (wanted == "" || wanted == Engine.Version) return null;
-        return Book.Installs.Find(e => e.Version == wanted)?.Tool ?? throw new Stop($"{Path.GetFileName(folder)} was made with Ara {wanted}, which is not on this computer.\n  ara engine get {wanted}     to get it\n  ara upgrade {(args.Count > 0 && Named(args[0]) != null ? args[0] : ".")}     to move the game to {Engine.Version}");
+        var name = args.Count > 0 && Named(args[0]) != null ? args[0] : ".";
+        var tool = Book.Installs.Find(e => e.Version == wanted)?.Tool ?? throw new Stop($"{Path.GetFileName(folder)} was made with Ara {wanted}, which is not on this computer.\n  ara engine get {wanted}     to get it\n  ara upgrade {name}     to move the game to {Engine.Version}");
+        Console.Error.WriteLine($"With Ara {wanted}, the engine this game was made with. To move it to {Engine.Version}: ara upgrade {name}"); return tool;
     }
 
     public Game Remember() { if (Path.GetDirectoryName(Folder) != Games) Book.Remember(Folder); Book.Know(Engine.Root); return this; }

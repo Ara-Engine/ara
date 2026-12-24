@@ -6,6 +6,7 @@ Better light, liquids and smoke that move, scans with millions of triangles as t
 - **No more grid of dots.** On High and Ultra sharpening turned the fine dots that hide bands in a sky into a pattern over the whole picture, and gave thin dark edges a bright rim. The new filter leaves strong edges alone and comes before the dots. Clouds no longer show a grid while the camera moves.
 - **Less noise while things move.** Leaves, fences and other fine edges stay calm when you run and turn, without trails. Bright window frames no longer leave glowing dots on the wall beside them, and the wall behind a turning fan or a passing figure stays clean instead of starting from grain. In the examples `ara shot --noise` finds 11 to 73 % less of it than before, at the same speed.
 - **Trees in the evening.** Far trees near the camera turned black at dusk on cards with ray hardware. Near, middle and far ones now match, on every quality.
+- `ara` says so when a game runs with an older engine than the one you called, and how to move it.
 
 If you still have 0.1 or 0.2.0 and the Hub is gone after an update, start it again: it is the new one by then. Since 0.2.1 it comes back by itself.
 
