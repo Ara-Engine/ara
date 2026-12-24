@@ -240,5 +240,6 @@ sealed partial class Hub
     }
     static string Doing(Work w) { int s = (int)(App.Clock - w.Since); App.Wake(1); return w.Lines.LastOrDefault(l => l.Kind == "do")?.Text is { } last && w.Lines[^1].Kind != "ask" ? $"{Look.Fit(last, 260, 13)}   {s / 60}:{s % 60:00}" : $"Thinking   {s / 60}:{s % 60:00}"; }
     /// <summary>What agents write has marks for bold and code in it. Here it is plain text.</summary>
-    static string Bare(string text) => text.Replace("**", "").Replace("`", "");
+    /// <summary>A line of Markdown as plain words: without bold, code and the targets of links.</summary>
+    static string Bare(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\[([^\]]+)\]\([^)]*\)", "$1").Replace("**", "").Replace("`", "");
 }

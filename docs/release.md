@@ -1,5 +1,11 @@
 Better light, liquids and smoke that move, scans with millions of triangles as they are, and tools that show why a picture looks as it does. The code, the guide and the pictures are on the [front page](https://github.com/Ara-Engine/ara).
 
+## 0.2.1
+
+The Hub of 0.2.0 fetches new versions by itself, but closes once when it changes to one. **If you have 0.1 or 0.2.0 and the Hub is gone after an update, start it again:** it is the new one by then, and from this version on it comes back by itself.
+
+Games also close at once and start sooner: at every end they wrote the driver's finished shaders into a file again, which could take seconds.
+
 ## What is new since 0.1
 
 - **Light.** Bounced light is worked out for every pixel, with rays where the card has them and without where it has not. In a room compared with a path tracer Ara on High comes nearer to it than Unreal 5.7 on Epic with hardware rays in four of five views, in about 7 ms instead of 10 on an RTX 4070 SUPER. The [figures and how to repeat them](https://github.com/Ara-Engine/ara/tree/main/core/tools/compare).
@@ -10,7 +16,7 @@ Better light, liquids and smoke that move, scans with millions of triangles as t
 - **A surface without seams from one photo** (`ara surface`), and 870 scanned ones to search.
 - **`ara shot --truth`** puts a path traced picture beside yours and says how far apart they are. **`ara frame`** and a panel in the editor take a picture apart, pass by pass or pixel by pixel.
 - **Better land:** trees with real crowns, mountains that look like rock from any distance, clouds of its own.
-- **Ara keeps itself up to date.** The Hub gets new versions of itself and of the engine by itself and is new the next time it starts. A game stays with the engine it was made with until you move it. There is a switch for it under Engines. Whoever has 0.1 presses *Update* once.
+- **Ara keeps itself up to date.** The Hub gets new versions of itself and of the engine by itself and is new the next time it starts. A game stays with the engine it was made with until you move it. There is a switch for it under Engines. Whoever has 0.1 presses *Update* once and starts the Hub again.
 - **Foundry**, a new example about molten iron.
 - **Faster:** shadows cost a third less, light shafts half, and games that build many meshes no longer keep them in memory from level to level.
 
@@ -18,9 +24,9 @@ Better light, liquids and smoke that move, scans with millions of triangles as t
 
 | | |
 |---|---|
-| **Windows** | `ara-setup-0.2.0.exe` installs the Hub, the engine and the command `ara` for your account. It is not signed, so Windows may ask: choose *More info*, then *Run anyway* |
-| **Linux** | Unpack `ara-hub-0.2.0-linux.zip` and start `AraHub`. It gets the engine for you |
-| **Only the engine** | `ara-engine-0.2.0-windows.zip` or `-linux.zip`: unpack it and call `ara help` |
+| **Windows** | `ara-setup-0.2.1.exe` installs the Hub, the engine and the command `ara` for your account. It is not signed, so Windows may ask: choose *More info*, then *Run anyway* |
+| **Linux** | Unpack `ara-hub-0.2.1-linux.zip` and start `AraHub`. It gets the engine for you |
+| **Only the engine** | `ara-engine-0.2.1-windows.zip` or `-linux.zip`: unpack it and call `ara help` |
 
 You need a 64-bit PC with a graphics card that speaks Vulkan 1.3, and the .NET 10 SDK, which `ara setup` or the Hub gets when it is missing. Games you pack need nothing installed.
 

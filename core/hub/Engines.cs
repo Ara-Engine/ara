@@ -46,7 +46,7 @@ sealed partial class Hub
             if (!here && Job.Of("dotnet") is { } job) { Ui.Text(job.Last, new Rect(sdk.X, sdk.Y, sdk.W - 40, sdk.H), 13, Look.Dim, Align.Right); Look.Spinner(new(sdk.Right - 14, sdk.Center.Y), 11, Look.Text, job.Share); } else if (!here && Look.Press(sdk.CutRight(100).Middle(100, 38), "Get it", "", true)) GetDotnet(null);
         }
     }
-    static string Plain(string notes) => string.Join('\n', notes.Replace("\r", "").Split('\n').Select(l => l.TrimStart('#', ' ').Replace("**", "").Replace("`", "")).Where(l => l != "").Take(9));
+    static string Plain(string notes) => string.Join('\n', notes.Replace("\r", "").Split('\n').Select(l => Bare(l.TrimStart('#', ' '))).Where(l => l != "").Take(9));
     static float Notes(string notes, float width) => notes.Trim() == "" ? 0 : Ui.ParagraphHeight(Plain(notes), width, 13) + 12;
     /// <summary>A line on a card: icon, name and a remark. Returns what is left of it for buttons.</summary>
     static Rect Row(ref Rect c, string icon, Color tint, string name, string about, float height = 80)

@@ -9,7 +9,7 @@ The version stands in core/version.txt. Whatever changed in the engine libraries
 An engine is a folder laid out like this repository, without what only its makers need. ara (ara.exe) lies at its top.
 The one for the system at hand is unpacked and has to pass every test in core/tests.
 """
-import hashlib, os, shutil, struct, subprocess, sys, tempfile, zipfile
+import hashlib, os, shutil, struct, subprocess, sys, tempfile, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -116,6 +116,24 @@ def prove(engine_file):
                 sys.exit(f"{tool.name} without an engine around it does not list the engines:\n{said.stdout[-2000:]}")
 
 
+def renews(hub_file):
+    """A Hub that finds a newer one beside it takes that in and starts it, though its own file is another one by then. Here the newer one is a script that says it was started."""
+    with tempfile.TemporaryDirectory(dir=ROOT / "out") as place:
+        with zipfile.ZipFile(hub_file) as z:
+            z.extractall(place)
+        here = next(Path(place).iterdir())
+        waits = here.with_name(here.name + ".next")
+        waits.mkdir()
+        (waits / "AraHub").write_text('#!/bin/sh\necho "$ARA_RENEWED $1" > started\n')
+        for f in (here, waits):
+            (f / "AraHub").chmod(0o755)
+        said = subprocess.run([here / "AraHub", "hello"], cwd=place, timeout=60, capture_output=True, text=True)
+        time.sleep(1)
+        started = here / "started"
+        if said.returncode or not started.exists() or started.read_text() != "1 hello\n":
+            sys.exit(f"{hub_file.name} does not start the Hub that follows it:\n{said.stderr[-2000:]}")
+
+
 def setup(hub_file, engine_file):
     """The installer carries both archives behind its own program: see core/setup/Program.cs."""
     program = publish("core/setup", "windows", ROOT / "out/core/publish/setup")
@@ -148,6 +166,8 @@ def main():
     here = {"win32": "windows", "linux": "linux"}.get(sys.platform)
     if here in systems:
         prove(engines[here])
+        if here == "linux":
+            renews(hubs[here])
     if "windows" in systems:
         made.append(setup(hubs["windows"], engines["windows"]))
     lines = []

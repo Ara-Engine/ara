@@ -152,7 +152,7 @@ static class Book
     public static bool Swap(string place)
     {
         place = Path.TrimEndingDirectorySeparator(place); string next = Next(place), old = place + ".old"; if (!Directory.Exists(next)) return false;
-        Sweep(place); List<(string from, string to)> moved = [];
+        LoadWhole(); Sweep(place); List<(string from, string to)> moved = [];
         void Move(string from, string to)
         {
             foreach (var f in Directory.Exists(from) ? Directory.GetFiles(from, "*", SearchOption.AllDirectories) : File.Exists(from) ? [from] : [])
@@ -164,6 +164,14 @@ static class Book
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { foreach (var (from, to) in Enumerable.Reverse(moved)) File.Move(to, from); throw new Stop($"{e.Message}\nClose the Hub and try again."); }
         Directory.Delete(next, true); Sweep(place); return true;
     }
+    /// <summary>Load every part of this program now. A program in one file fetches its parts from there when it first needs them, and finds nothing once another program lies in its place.</summary>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "What was trimmed away is not needed either")]
+    static void LoadWhole()
+    {
+        HashSet<string> seen = [];
+        void Load(System.Reflection.Assembly part) { foreach (var name in part.GetReferencedAssemblies()) if (seen.Add(name.Name!)) try { Load(System.Reflection.Assembly.Load(name)); } catch (FileNotFoundException) { } }
+        if (System.Reflection.Assembly.GetEntryAssembly() is { } program) Load(program);
+    }
     /// <summary>Delete what an update left behind, as far as nothing runs from it any more.</summary>
     public static void Sweep(string place) { try { Directory.Delete(Path.TrimEndingDirectorySeparator(place) + ".old", true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
 
@@ -171,6 +179,6 @@ static class Book
     static void Renew(Installed engine)
     {
         var here = Path.Combine(Folder, "bin", "ara.exe"); if (!File.Exists(here) || Installs.FirstOrDefault(e => e.Ours)?.Version != engine.Version) return;
-        try { File.Copy(engine.Tool, here + ".new", true); File.Move(here, here + ".old", true); File.Move(here + ".new", here); File.Delete(here + ".old"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // one that runs right now is deleted the next time
+        LoadWhole(); try { File.Copy(engine.Tool, here + ".new", true); File.Move(here, here + ".old", true); File.Move(here + ".new", here); File.Delete(here + ".old"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // one that runs right now is deleted the next time
     }
 }

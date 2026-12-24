@@ -285,6 +285,7 @@ ARA const char* ara_error() {return error_text.c_str();}
 
 ARA void ara_shutdown() {
     if (!device) return;
+    if (window) SDL_HideWindow(window); // what follows takes a moment, and nobody waits for it
     shutdown_audio();
     device->WaitForGPU();
     KeepPipelines(true);
