@@ -17,7 +17,7 @@ inline float3 AraFace(uint2 pixel)
 }
 // The light that is kept from picture to picture carries in its last number how many pictures are in it, up to 63, and in steps of 64 which of 26 ways its face looks.
 // At the edge of a window the wall and the frame lie in one place, and only this tells whose light it is
-inline float AraKeep(float many, float3 face) { const int3 w = clamp(int3(round(face * 1.3)), -1, 1) + 1; return clamp(round(many), 1, 63) + 64 * (w.x * 9 + w.y * 3 + w.z); }
+inline float AraKeep(float many, float3 face) { return clamp(round(many), 1, 63) + 64 * dot(step(-0.3846, face) + step(0.3846, face), float3(9, 3, 1)); } // written with whole numbers the compiler of NVIDIA's driver 617 breaks off
 inline float AraMany(float kept) { return kept - 64 * floor(kept / 64); }
 inline bool AraFacing(float kept, float3 face) { const int w = int(kept / 64); return dot(normalize(float3(w / 9, w / 3 % 3, w % 3) - 1), face) > 0.6; }
 // Which pixel of a square of n x n sends its ray in this picture

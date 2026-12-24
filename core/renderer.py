@@ -1433,8 +1433,11 @@ namespace vulkan_internal
 \t\t\t\tinternal_state->stage_of_making = 1;
 \t\t\t\tinternal_state->traces_light = make_pipeline_later == 2;
 \t\t\t}
-\t\t\telse if ((res = vulkan_check(vkCreateComputePipelines(device, pipelineCache, 1, &pipelineInfo, nullptr, &internal_state->pipeline_cs))) != VK_SUCCESS)
-\t\t\t\twilog_error("The driver refuses compute shader %016llx", (unsigned long long)internal_state->hash);
+\t\t\telse if (vulkan_check(vkCreateComputePipelines(device, pipelineCache, 1, &pipelineInfo, nullptr, &internal_state->pipeline_cs)) != VK_SUCCESS)
+\t\t\t{
+\t\t\t\twilog_error("The driver refuses compute shader %016llx, its work is left out", (unsigned long long)internal_state->hash);
+\t\t\t\tinternal_state->stage_of_making = 2; // for ever. A picture without one step is better than a game that closes
+\t\t\t}
 """, where)
     text = replace(text, "\t\t\tvkCmdBindPipeline(commandlist.GetCommandBuffer(), VK_PIPELINE_BIND_POINT_COMPUTE, internal_state->pipeline_cs);\n", """\t\t\tint waiting = 1;
 \t\t\tif (internal_state->stage_of_making.compare_exchange_strong(waiting, 2))
@@ -1448,7 +1451,7 @@ namespace vulkan_internal
 \t\t\t\t\tVkPipeline made = VK_NULL_HANDLE;
 \t\t\t\t\tif (vulkan_check(vkCreateComputePipelines(device, pipelineCache, 1, &info, nullptr, &made)) != VK_SUCCESS)
 \t\t\t\t\t{
-\t\t\t\t\t\twilog_error("The driver refuses compute shader %016llx", (unsigned long long)shader->hash);
+\t\t\t\t\t\twilog_error("The driver refuses compute shader %016llx, its work is left out", (unsigned long long)shader->hash);
 \t\t\t\t\t\treturn;
 \t\t\t\t\t}
 \t\t\t\t\tshader->pipeline_cs = made;
