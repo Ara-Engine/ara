@@ -77,7 +77,7 @@ Every new game holds what an agent needs: an `AGENTS.md`, and a `.mcp.json` with
 - **Places.** Lands with erosion, rivers, lakes, an ocean, planets, roads, forests and meadows up to the horizon, weather that wets and snows things in, day and night, and thirty materials that need no textures. Mountains look like rock from any distance and never like a repeated photo.
 - **Surfaces.** 870 scanned ones to search, and any photo becomes one without seams, with its relief.
 - **Buildings.** Houses from a floor plan in a few lines: rooms, doors that open for players and walkers, windows, lamps, signs, and light that comes in through the glass and stays out of closed rooms.
-- **Light.** Bounced light without baking that follows a switch within half a second, shadows that soften with distance, reflections, volumetric fog and clouds, rays on cards that have them, a look for each place.
+- **Light.** Bounced light without baking, worked out for every pixel, that follows a switch within half a second. Reflections of what is off the screen too, shadows that soften with distance, volumetric fog and clouds, a look for each place. It uses ray tracing where the card has it and does without where it has not.
 - **Detail.** Scans with millions of triangles go in as they are. Every part of them is drawn just as fine as can be seen, so a thousand such statues in one picture are no problem.
 - **Liquids, fire and steam.** They move by themselves on the graphics card: water that fills a tank and leaks through the hole you shot in it, molten iron that runs down a channel, cools and glows on what it touches, smoke that finds its way out through a door. Moving things push them and are carried by them, and code can ask how many litres are where.
 - **Digging.** Any land can be dug and filled, by a player or by a shell, down to caves with ore. Asteroids and small planets too, and worlds of blocks.
@@ -118,28 +118,47 @@ After a change in `core/native`, `core/shaders`, `core/stage.py` or `core/render
 
 ## Speed
 
-Milliseconds of the graphics card for one picture at 1920×1080, December 2026, taken from `--stats` at the moment named. The small chip is a Radeon 760M, the graphics inside a Ryzen 5 7640HS with no memory of its own: the middle of three runs, which differ by less than 10 %. The RTX 4070 SUPER numbers are one run each of the packed games, on a PC with other programs open.
+Milliseconds of the graphics card for one picture at 1920×1080, December 2026, taken from `--stats` at the moment named. The small chip is a Radeon 760M, the graphics inside a Ryzen 5 7640HS with no memory of its own. The RTX 4070 SUPER ran the packed games on Windows. One run each; the next one differs by up to 15 %.
 
 | Example | Moment | 760M High | 760M Medium | 760M Low | RTX 4070 SUPER High |
 |---|---|---|---|---|---|
-| `start` | after 4 s | 46.6 | 30.2 | 18.2 | 7.3 |
-| `wilds` | the valley, 6 s | 58.4 | 37.0 | 24.0 | 10.5 |
-| `breach` | in the compound, 4 s | 47.5 | 30.1 | 19.0 | 6.7 |
-| `coast` | on the grid when dry, 6 s | 41.8 | 29.0 | 20.2 | 6.7 |
-| `coast` | on the grid in rain, 6 s | 57.0 | 41.4 | 27.7 | 9.6 |
-| `coast` | the race in rain, 24 s | 58.8 | 42.5 | 29.9 | 9.7 |
-| `void` | the last battle, 30 s | 26.0 | 18.4 | 10.4 | 3.9 |
-| `splash` | the first round, 6 s | 41.8 | 26.8 | 17.4 | 6.5 |
-| `bastion` | the last wave, 14 towers, 7 s | 57.0 | 34.5 | 21.3 | 12.3 |
-| `ember` | a fight in the court, 6 s | 59.4 | 38.5 | 25.2 | 14.8 ¹ |
-| `burrow` | in the snow, 9 s | 48.8 | 32.2 | 19.6 | 9.5 ¹ |
-| `burrow` | in a cave by lamplight, 8 s | 47.2 | 29.8 | 18.7 | 10.6 ¹ |
-| `museum` | in the hall by flashlight, 5 s | 51.5 | 34.5 | 22.9 | 8.9 ¹ |
-| `works` | a factory at noon, 3 s | 31.7 | 21.6 | 12.2 | 7.0 ¹ |
-
-¹ With another engine at work on the same card.
+| `start` | after 4 s | 44.3 | 28.0 | 19.1 | 5.8 |
+| `wilds` | the valley, 6 s | 52.5 | 33.6 | 23.4 | 8.1 |
+| `breach` | in the compound, 4 s | 46.0 | 29.1 | 19.2 | 7.2 |
+| `coast` | on the grid when dry, 6 s | 44.0 | 29.4 | 20.5 | 6.4 |
+| `coast` | on the grid in rain, 6 s | 63.8 | 43.2 | 31.0 | 9.8 |
+| `coast` | the race in rain, 24 s | 73.3 | 52.3 | 39.0 | 10.6 |
+| `void` | the last battle, 30 s | 32.8 | 22.6 | 15.1 | 4.9 |
+| `splash` | the first round, 6 s | 55.2 | 37.9 | 28.1 | 7.7 |
+| `bastion` | the last wave, 14 towers, 7 s | 53.6 | 33.4 | 23.0 | 9.4 |
+| `ember` | a fight in the court, 6 s | 55.6 | 31.8 | 21.0 | 8.3 |
+| `burrow` | in the snow, 9 s | 50.9 | 29.7 | 20.4 | 6.4 |
+| `burrow` | in a cave by lamplight, 8 s | 50.2 | 28.7 | 18.8 | 6.8 |
+| `museum` | in the hall by flashlight, 5 s | 51.2 | 29.8 | 18.8 | 7.6 |
+| `foundry` | iron runs into the moulds, 21 s | 45.6 | 28.3 | 17.6 | 7.5 |
+| `works` | a factory at noon, 3 s | 31.9 | 20.3 | 13.0 | 4.7 |
 
 A window picks a quality for the card by itself, and players can change it. Start to the first picture takes 1 to 6 seconds on both systems. The very first start on a computer compiles the shaders it needs, which took 13 seconds here and 23 on the PC with Windows; the rest follows in the background while the game runs, and all games share them.
+
+## Next to Unreal
+
+One room with 5.69 million triangles, sun and sky, from one file and with the same light in lux, drawn three times: by Blender Cycles with 4096 paths of light a pixel, which is what it should look like, by Ara on High, and by Unreal Engine 5.7 on Epic with Lumen on ray tracing hardware.
+
+![The room path traced, in Ara and in Unreal](docs/pictures/compare.jpg)
+
+FLIP says how different a picture looks to the eye from the path traced one: 0 is the same, 1 is another picture. The times are an RTX 4070 SUPER at 2560×1440 with every pixel drawn.
+
+| View | FLIP Ara | FLIP Unreal | Ara | Unreal |
+|---|---|---|---|---|
+| the room | **0.152** | 0.173 | **7.9 ms** | 10.6 ms |
+| the statue | **0.101** | 0.157 | **6.6 ms** | 9.4 ms |
+| the table | **0.141** | 0.170 | **8.5 ms** | 10.7 ms |
+| from the garden | 0.108 | **0.106** | **5.1 ms** | 8.5 ms |
+| the bronze lion | **0.155** | 0.168 | **7.0 ms** | 9.8 ms |
+
+One room is not every game. Unreal draws finer shade in the folds of the statue, and it ran from its editor's program instead of a packed game. Its High setting, with rays that need no hardware, takes 7.7 ms on average here, close to Ara's 7.0. On a card without ray tracing Ara's light is less exact: a FLIP of 0.22 instead of 0.13 on average. Everything needed to repeat this, what else was tried and what did not work out is in [core/tools/compare](core/tools/compare).
+
+In your own game `ara shot . out.png --truth` puts a path traced picture of the same moment beside Ara's, and says how far apart the two are.
 
 ## What it does not do
 

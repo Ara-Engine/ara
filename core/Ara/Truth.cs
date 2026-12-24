@@ -13,6 +13,7 @@ static class Truth
         var watch = System.Diagnostics.Stopwatch.StartNew(); string Beside(string what) => Path.ChangeExtension(path, null) + "-" + what + ".png";
         Native.ara_keep_light(1); App.Still(); var game = App.Pixels(out int w, out int h).ToArray(); var had = Light(path + ".dds", false);
         if (Native.ara_truth(2) < 0) { Log.Error("--truth needs a graphics card with ray tracing"); return null; }
+        Log.Info($"Following {paths} paths of light for each pixel. The first time on a computer its shader is prepared too, which can take a minute");
         for (int i = 0; i < paths && !App.Ended; ++i) App.Still();
         string light = Path.ChangeExtension(path, null) + "-truth-hdr.dds"; var should = Light(light, false); // before the filter, which leaves some light out where there is much noise
         if (Native.ara_truth(3) == 0) { Log.Error("The path tracer does not run, see .ara/renderer.txt"); return null; }

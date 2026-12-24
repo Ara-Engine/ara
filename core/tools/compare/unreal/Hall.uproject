@@ -1,0 +1,7 @@
+{
+  "FileVersion": 3, "EngineAssociation": "5.7", "Category": "", "Description": "The hall of ../../hall.py in Unreal",
+  "Plugins": [
+    { "Name": "PythonScriptPlugin", "Enabled": true }, { "Name": "EditorScriptingUtilities", "Enabled": true }, { "Name": "InterchangeEditor", "Enabled": true }, { "Name": "InterchangeAssets", "Enabled": true },
+    { "Name": "SequencerScripting", "Enabled": true }, { "Name": "MovieRenderPipeline", "Enabled": true }, { "Name": "ModelingToolsEditorMode", "Enabled": false }
+  ]
+}
