@@ -42,6 +42,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <unordered_map>
 using namespace JPH;
 
 namespace ara {
@@ -723,11 +724,13 @@ ARA int ara_solid_key(vec3 min,vec3 max,uint32_t mask) {
     for (auto& id:all.mHits) key+=id_of(id)*2654435761u;
     return int(key);
 }
-ARA void ara_solid_field(vec3 origin,float cell,int nx,int ny,int nz,uint32_t mask,uint8_t* away) {
+ARA void ara_solid_field(vec3 origin,float cell,int nx,int ny,int nz,uint32_t mask,uint16_t* away) {
     constexpr int side=8;
     constexpr float reach=3.9f;
     const StillFilter still(mask);
     const SolidFilter solid(0);
+    std::mutex moving;
+    std::vector<std::pair<size_t,Vec3>> moved; // out of the middles that lie just inside of something
     wi::jobsystem::context work;
     wi::jobsystem::Dispatch(work,uint32_t((nz+side-1)/side*((ny+side-1)/side)),1,[&](wi::jobsystem::JobArgs args) {
         const int z0=int(args.jobIndex)/((ny+side-1)/side)*side,y0=int(args.jobIndex)%((ny+side-1)/side)*side;
@@ -754,9 +757,42 @@ ARA void ara_solid_field(vec3 origin,float cell,int nx,int ny,int nz,uint32_t ma
                         AnyHitCollisionCollector<CollidePointCollector> inside;
                         if (far>0) query.CollidePoint(at,inside,SpecifiedBroadPhaseLayerFilter(BroadPhaseLayer(0)),still,solid);
                         if (inside.HadHit()) far=-far;
+                        if (far<=0 && far>-1) {
+                            const Vec3 out=inside.HadHit()?(hit.mHit.mContactPointOn2-Vec3(at)).NormalizedOr(Vec3::sAxisY()):-hit.mHit.mPenetrationAxis.NormalizedOr(Vec3::sAxisY());
+                            std::lock_guard lock(moving);
+                            moved.emplace_back((size_t(z)*size_t(ny)+size_t(y))*size_t(nx)+size_t(x),out*((.02f-far)*cell));
+                        }
                     }
                 }
-                away[(size_t(z)*size_t(ny)+size_t(y))*size_t(nx)+size_t(x)]=uint8_t(std::clamp(far*32+128,0.f,255.f));
+                away[(size_t(z)*size_t(ny)+size_t(y))*size_t(nx)+size_t(x)]=uint16_t(std::clamp(far*32+128,0.f,255.f));
+            }
+        }
+    });
+    wi::jobsystem::Wait(work);
+    // What is thinner than a cell may lie between their middles, where the distances alone do not show it. So look from one to the next where both are close to something.
+    // A middle that lies in it stands for the side it is nearer to
+    std::unordered_map<size_t,Vec3> aside;
+    for (auto& [at,way]:moved) aside.emplace(at,way);
+    const size_t step[]={1,size_t(nx),size_t(nx)*size_t(ny)};
+    wi::jobsystem::Dispatch(work,uint32_t(nz),1,[&](wi::jobsystem::JobArgs args) {
+        auto& query=physics->GetNarrowPhaseQueryNoLock();
+        const int z=int(args.jobIndex);
+        auto place=[&](size_t i,int x,int y,int z) {
+            const Vec3 p=jv(origin)+Vec3(x+.5f,y+.5f,z+.5f)*cell;
+            const auto it=aside.find(i);
+            return it==aside.end()?p:p+it->second;
+        };
+        for (int y=0;y<ny;++y) for (int x=0;x<nx;++x) {
+            const size_t i=(size_t(z)*size_t(ny)+size_t(y))*size_t(nx)+size_t(x);
+            const int a=away[i]&255;
+            if (a<=96 || a>=162) continue;
+            for (int k=0;k<3;++k) {
+                if ((k==0?x:k==1?y:z)==0) continue;
+                const int b=away[i-step[k]]&255;
+                if (b<=96 || a+b>=256+36) continue;
+                const Vec3 from=place(i,x,y,z),to=place(i-step[k],x-(k==0),y-(k==1),z-(k==2));
+                RayCastResult hit;
+                if (query.CastRay(RRayCast(RVec3(from),to-from),hit,SpecifiedBroadPhaseLayerFilter(BroadPhaseLayer(0)),still,solid)) away[i]|=uint16_t(256<<k);
             }
         }
     });

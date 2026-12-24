@@ -29,4 +29,19 @@ inline float AraAway(AraSolid s, float3 p)
 	const float3 q = abs(p) - s.half_;
 	return length(max(q, 0)) + min(max(q.x, max(q.y, q.z)), 0) - s.radius;
 }
+// Whether a box so thin that the distances may not show it stands between a place and the one a cell further down an axis. It counts as the sheet in its middle
+inline bool AraBetween(AraSolid s, float3 p, float3 axis)
+{
+	const float3 far = s.half_ + s.radius;
+	const uint t = far.x <= min(far.y, far.z) ? 0 : far.y <= far.z ? 1 : 2;
+	if (s.kind != 1 || far[t] > 0.75) return false;
+	const float4 back = float4(-s.turn.xyz, s.turn.w);
+	const float3 from = AraTurn(back, p - s.at), way = AraTurn(back, -axis);
+	if ((from[t] >= 0) == (from[t] + way[t] >= 0)) return false;
+	float3 through = abs(from - way * (from[t] / way[t]));
+	through[t] = 0;
+	return all(through <= far + 0.05);
+}
+// How open the face between two cells is, from how far their middles are from what is solid. Closed where it passes between them
+inline float3 AraWays(float3 own, float3 low) { return saturate((own + low - abs(own - low)) * 0.5 + 0.5); }
 #endif

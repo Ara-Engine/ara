@@ -483,11 +483,12 @@ ARA uint32_t ara_pool_create(const AraPool* pool);
 ARA void ara_pool_size(uint32_t pool,int* nx,int* ny,int* nz); // at least 8 and at most 256
 ARA void ara_pool_set(uint32_t pool,const AraPool* set); // all but its size and room
 ARA void ara_pool_remove(uint32_t pool);
-ARA void ara_pool_walls(uint32_t pool,const uint8_t* away); // see ara_solid_field
+ARA void ara_pool_walls(uint32_t pool,const uint16_t* away); // see ara_solid_field
 ARA void ara_pool_pour(uint32_t pool,const AraDrop* drops,int count); // in metres
 ARA void ara_pool_step(uint32_t pool,const AraBlocker* solids,int count,const vec4* drains,int holes); // the next 1/60 s, with the next picture. drains: middle and radius
 ARA void ara_pool_ahead(float seconds); // how long ago the last step was
 ARA int ara_pool_look(uint32_t pool,vec4* columns); // for every x and z: its top in cells, 0 where it is dry, its bottom, and the speed to the sides in cells per second. A few pictures old
+ARA float ara_pool_litres(uint32_t pool,vec3 low,vec3 high); // how much there is between two corners. As old as that
 
 // ---- gases: smoke, fire and steam that rise, whirl and find their way around things. See gas.cpp
 struct AraGas {
@@ -508,12 +509,12 @@ ARA uint32_t ara_gas_create(const AraGas* gas);
 ARA void ara_gas_size(uint32_t gas,int* nx,int* ny,int* nz); // at least 8 and at most 256
 ARA void ara_gas_set(uint32_t gas,const AraGas* set); // all but its size
 ARA void ara_gas_remove(uint32_t gas);
-ARA void ara_gas_walls(uint32_t gas,const uint8_t* away); // see ara_solid_field
+ARA void ara_gas_walls(uint32_t gas,const uint16_t* away); // see ara_solid_field
 ARA void ara_gas_step(uint32_t gas,const AraBlocker* solids,int count,const AraVent* vents,int holes,float seconds); // happens with the next picture, all that has come together until then at once
 ARA int ara_gas_look(uint32_t gas,vec4* fire); // the middle of its flames and how strong a lamp in their place would be, a few pictures old
 ARA void ara_pools_run(); // do the steps of liquids and gases that are due without drawing a picture
 ARA int ara_solid_key(vec3 min,vec3 max,uint32_t mask); // another number when other things stand there
-ARA void ara_solid_field(vec3 origin,float cell,int nx,int ny,int nz,uint32_t mask,uint8_t* away); // how far the nearest thing that does not move is from each cell: 128 at its surface, 32 more for each cell further away
+ARA void ara_solid_field(vec3 origin,float cell,int nx,int ny,int nz,uint32_t mask,uint16_t* away); // how far the nearest thing that does not move is from each cell: 128 at its surface, 32 more for each cell further away. And 256, 512 or 1024 more where something thin stands before the next cell down x, y or z
 ARA int ara_blockers(vec3 min,vec3 max,uint32_t mask,AraBlocker* out,int max_count); // what moves there
 
 // ---- physics

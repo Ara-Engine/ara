@@ -5,6 +5,8 @@ namespace Ara;
 
 public readonly record struct Bounds(Vector3 Min, Vector3 Max)
 {
+    /// <summary>A box from its middle and its size, as World.Box takes them.</summary>
+    public static Bounds Around(Vector3 middle, Vector3 size) => new(middle - size / 2, middle + size / 2);
     public Vector3 Size => Max - Min;
     public Vector3 Center => (Min + Max) / 2;
     public float Radius => Size.Length() / 2;

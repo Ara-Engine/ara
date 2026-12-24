@@ -80,11 +80,12 @@ inline bool Inside(int3 c) { return all(c >= 0) && all(c < int3(pool.size)); }
 #ifdef TAKE
 // From sums to speeds, and what is solid. Leaves the sums empty for the next step
 StructuredBuffer<AraSolid> solids : register(t2);
-Texture3D<float> still : register(t3);			// how far the world that does not move is, a quarter of it in a number from 0 to 1 around 0.5
+Texture3D<float2> still : register(t3);			// how far the world that does not move is, a quarter of it in a number from 0 to 1 around 0.5. And behind which faces something thin stands
 RWByteAddressBuffer sums : register(u0);
 RWTexture3D<float4> before : register(u1);		// speed as the drops bring it, how full the cell is
 RWTexture3D<float4> wall : register(u2);		// speed of what is solid, and how far it is
 RWTexture3D<float> pressure : register(u3);
+[[vk::image_format("r8ui")]] RWTexture3D<uint> shut : register(u4);			// 1, 2 and 4: nothing gets through to the next cell down x, y and z
 
 [numthreads(4, 4, 4)]
 void main(uint group : SV_GroupID, uint3 lane : SV_GroupThreadID)
@@ -101,7 +102,8 @@ void main(uint group : SV_GroupID, uint3 lane : SV_GroupThreadID)
 	before[c] = float4(select(weight > ARA_FINE * 0.001, speed / max(weight, 1), 0), full);
 
 	const float3 p = c + 0.5;
-	float4 solid = float4(0, 0, 0, (still[c] - 0.5) * 8);
+	float4 solid = float4(0, 0, 0, (still[c].x - 0.5) * 8);
+	uint thin = uint(still[c].y * 255 + 0.5);
 	if (!(pool.flags & 1)) { const float2 rim = min(p.xz, pool.size.xz - p.xz); solid.w = min(solid.w, min(rim.x, rim.y)); }
 	solid.w = min(solid.w, p.y);
 	for (uint i = 0; i < pool.solids; ++i)
@@ -111,8 +113,10 @@ void main(uint group : SV_GroupID, uint3 lane : SV_GroupThreadID)
 		const float far = AraAway(s, p);
 		if (far < 1.5 && far < solid.w + 0.5) solid.xyz = s.speed + cross(s.spin, p - s.at);
 		solid.w = min(solid.w, far);
+		if (abs(far) < 1) for (uint a = 0; a < 3; ++a) if (AraBetween(s, p, float3(a == 0, a == 1, a == 2))) thin |= 1u << a;
 	}
 	wall[c] = solid;
+	shut[c] = thin;
 	if (full < ARA_WET || solid.w < 0) pressure[c] = 0;
 }
 #endif
@@ -121,13 +125,14 @@ void main(uint group : SV_GroupID, uint3 lane : SV_GroupThreadID)
 // How open the lower faces of each cell are, whether it is liquid, and how much more would flow out of it than in
 Texture3D<float4> before : register(t2);
 Texture3D<float4> wall : register(t3);
+Texture3D<uint> shut : register(t4);
 RWTexture3D<unorm float4> open : register(u0);	// and in w, 0 for air and for liquid how far above the middle of the cell its surface would be
 RWTexture3D<float> rest : register(u1);
 
 inline float3 Ways(int3 c, float4 own) // how open the lower faces are
 {
 	const float3 low = float3(c.x > 0 ? wall[c - int3(1, 0, 0)].w : -1, c.y > 0 ? wall[c - int3(0, 1, 0)].w : -1, c.z > 0 ? wall[c - int3(0, 0, 1)].w : -1);
-	const float3 k = saturate((low + own.w) * 0.5 + 0.5);
+	const float3 k = AraWays(own.w, low) * select((uint3(1, 2, 4) & shut[c]) != 0, 0.0, 1.0);
 	return select(or(k < 0.06, c == int3(pool.flags & 1 ? -1 : 0, 0, pool.flags & 1 ? -1 : 0)), 0, k);
 }
 inline float3 Flows(int3 c, float3 k, float4 own) // through them, with what moves in the way
@@ -199,6 +204,11 @@ Texture3D<float4> open : register(t4);
 Texture3D<float> pressure : register(t5);
 RWTexture3D<float4> flow : register(u0);
 
+inline float Push(int3 c, int3 o, int i, float here) // how much the pressure slows what comes from o to c
+{
+	const float2 far = i == 1 ? float2(open[c].w, open[o].w) : 1;
+	return here - pressure[o] / (far.x == 0 && far.y > 0 ? far.y : 1);
+}
 [numthreads(4, 4, 4)]
 void main(uint group : SV_GroupID, uint3 lane : SV_GroupThreadID)
 {
@@ -212,8 +222,23 @@ void main(uint group : SV_GroupID, uint3 lane : SV_GroupThreadID)
 	{
 		int3 o = c; o[i] -= 1;
 		if (o[i] < 0) { speed[i] = pool.flags & 1 && i != 1 ? speed[i] : 0; continue; }
-		const float2 far = i == 1 ? float2(open[c].w, open[o].w) : 1;
-		speed[i] = k[i] > 0 ? speed[i] - (here - pressure[o] / (far.x == 0 && far.y > 0 ? far.y : 1)) : (own[i] + wall[o][i]) * 0.5;
+		if (k[i] > 0) speed[i] -= Push(c, o, i, here);
+		else if (own.w >= 0 || wall[o].w >= 0) speed[i] = (own[i] + wall[o][i]) * 0.5;
+		else
+		{
+			// Inside of what is solid. The drops beside it read this too, so it goes along with the liquid there, else every wall would hold them like glue
+			float2 sum = 0;
+			for (int j = 0; j < 6; ++j)
+			{
+				int3 q = c;
+				q[j % 3] += j < 3 ? 1 : -1;
+				if (j % 3 == i || q[j % 3] < 0 || q[j % 3] >= int(pool.size[j % 3]) || open[q][i] == 0) continue;
+				int3 r = q;
+				r[i] -= 1;
+				sum += float2(pool.gravity[i] * pool.dt - Push(q, r, i, pressure[q]), 1);
+			}
+			speed[i] = old[i] + sum.x / max(1, sum.y);
+		}
 	}
 	flow[c] = float4(speed, old.w);
 }
@@ -225,6 +250,7 @@ Texture3D<float4> flow : register(t2);
 Texture3D<float4> wall : register(t3);
 StructuredBuffer<float4> drains : register(t4);
 StructuredBuffer<AraSolid> solids : register(t5);
+Texture3D<uint> shut : register(t6);
 RWStructuredBuffer<AraDrop> drops : register(u0);
 
 inline float3 Speed(Texture3D<float4> from, float3 p)
@@ -279,6 +305,7 @@ void main(uint id : SV_DispatchThreadID)
 	const uint parts = clamp(uint(ceil(length(travel) / 0.7)), 1, 4);
 	for (uint i = 0; i < parts; ++i)
 	{
+		int3 was = floor(d.at);
 		d.at += travel / parts;
 		if (!(pool.flags & 1)) // the glass around it
 		{
@@ -296,11 +323,22 @@ void main(uint id : SV_DispatchThreadID)
 			float3 n = float3(wall.SampleLevel(sampler_linear_clamp, at + e.xyz * unit, 0).w - wall.SampleLevel(sampler_linear_clamp, at - e.xyz * unit, 0).w,
 				wall.SampleLevel(sampler_linear_clamp, at + e.yxz * unit, 0).w - wall.SampleLevel(sampler_linear_clamp, at - e.yxz * unit, 0).w,
 				wall.SampleLevel(sampler_linear_clamp, at + e.yzx * unit, 0).w - wall.SampleLevel(sampler_linear_clamp, at - e.yzx * unit, 0).w);
-			n = dot(n, n) > 1e-6 ? normalize(n) : float3(0, 1, 0);
+			const bool thin = dot(n, n) < 0.1 && solid.w > -0.6;	// in the middle of something thin, where both ways are out. The faces of the cells keep it on its side
+			n = thin ? 0 : dot(n, n) > 1e-6 ? normalize(n) : float3(0, 1, 0);
 			d.at += n * min(0.15 - solid.w, 0.7);
 			const float into = dot(d.speed - solid.xyz, n);
 			if (into < 0) d.speed -= n * into;
-			d.speed = lerp(d.speed, solid.xyz, 0.02 + 0.3 * pool.thick);
+			d.speed = lerp(d.speed, solid.xyz, min(0.5, 0.002 + 0.012 * pool.dt * length(d.speed - solid.xyz) + 0.3 * pool.thick)); // a rough bed slows what is fast, and what is thick sticks
+		}
+		// And nothing gets through what is thin
+		for (uint x = 0; x < 3; ++x)
+		{
+			const int next = int(floor(d.at[x]));
+			if (next == was[x]) continue;
+			int3 face = was;
+			face[x] = max(next, was[x]);
+			if (shut[face] >> x & 1) { d.at[x] = next > was[x] ? face[x] - 0.02 : face[x] + 0.02; d.speed[x] = wall[was][x]; }
+			else was[x] = next;
 		}
 	}
 	if (any(d.at < 0.02) || any(d.at.xz > pool.size.xz - 0.02) || any(isnan(d.at)) || any(isnan(d.speed))) d.life = -1;
@@ -324,11 +362,12 @@ void main(uint id : SV_DispatchThreadID)
 #endif
 
 #ifdef HEIGHTS
-// For the game: how high the liquid stands over each place, and which way it runs there. Below zero where something floats or swims on it
+// For the game: how high the liquid stands over each place, and which way it runs there. Below zero where something floats or swims on it.
+// Behind that, for every column, how full each of its cells is: 4 bits, 32 cells to an element
 Texture3D<float4> flow : register(t1);
 Texture3D<float4> wall : register(t2);
-Texture3D<float> still : register(t3);
-RWStructuredBuffer<float4> columns : register(u0);
+Texture3D<float2> still : register(t3);
+RWStructuredBuffer<uint4> columns : register(u0);
 
 [numthreads(8, 8, 1)]
 void main(uint2 id : SV_DispatchThreadID)
@@ -337,10 +376,15 @@ void main(uint2 id : SV_DispatchThreadID)
 	float4 result = 0; // the top, the bottom, and the speed to the sides near the top
 	float above = 0;
 	uint gap = 0;	// cells of air under it. Then there is another liquid deeper down, or none
-	bool covered = false, stands = false, over[2] = { false, false };
+	bool covered = false, stands = false, ended = false, over[2] = { false, false };
+	uint4 full = 0;
+	const uint place = id.y * pool.size.x + id.x;
 	for (int y = int(pool.size.y) - 1; y >= 0; --y)
 	{
 		const float4 f = flow[int3(id.x, y, id.y)];
+		full[(y >> 3) & 3] |= uint(saturate(f.w / ARA_REST) * 15 + 0.5) << ((y & 7) * 4);
+		if ((y & 31) == 0) { columns[pool.size.x * pool.size.z + place * ((pool.size.y + 31) / 32) + y / 32] = full; full = 0; }
+		if (ended) continue;
 		if (f.w >= ARA_REST * 0.4)
 		{
 			if (result.x == 0) covered = over[0] || over[1];
@@ -351,11 +395,11 @@ void main(uint2 id : SV_DispatchThreadID)
 		above = f.w;
 		over[1] = over[0];
 		stands = stands || over[0];
-		over[0] = wall[int3(id.x, y, id.y)].w < 0.3 && (still[int3(id.x, y, id.y)] - 0.5) * 8 > 0.5;
-		if (result.x > 0 && f.w < ARA_REST * 0.4 && !over[0] && ++gap > 2) break;
+		over[0] = wall[int3(id.x, y, id.y)].w < 0.3 && (still[int3(id.x, y, id.y)].x - 0.5) * 8 > 0.5;
+		if (result.x > 0 && f.w < ARA_REST * 0.4 && !over[0] && ++gap > 2) ended = true;
 	}
 	if (covered) result.x = -result.x;
 	else if (result.x == 0 && stands) result.x = -0.001;
-	columns[id.y * pool.size.x + id.x] = result;
+	columns[place] = asuint(result);
 }
 #endif

@@ -34,12 +34,12 @@ public sealed unsafe class Liquid : Component
     public bool Lifts { get; set; } = true;
 
     internal static readonly List<Liquid> All = [];
-    uint id; Vector3 origin; int nx, ny, nz, key; Vector4[] columns = []; byte[] away = []; bool known; float owed; Rng rng = new(5); int age, room; bool told;
+    uint id; Vector3 origin; int nx, ny, nz, key; Vector4[] columns = []; ushort[] away = []; bool known; float owed; Rng rng = new(5); int age, room; bool told;
     readonly List<Vector4> drains = []; readonly List<AraDrop> coming = []; readonly List<AraBlocker> blasts = [];
     const int MostSolids = 64;
 
     /// <summary>Make it slow and glowing, with a skin that cracks.</summary>
-    public Liquid Lava() { Color = new(1, .3f, .04f); Loss = new(150, 200, 260); Thick = .75f; Glow = 7; Foam = 0; Crust = 1; return this; }
+    public Liquid Lava() { Color = new(1, .52f, .13f); Loss = new(150, 200, 260); Thick = .75f; Glow = 7; Foam = 0; Crust = 1; return this; }
     /// <summary>Make it black and lazy.</summary>
     public Liquid Oil() { Color = new(.004f, .003f, .002f); Loss = new(90, 110, 150); Thick = .35f; Foam = 0; return this; }
     /// <summary>Make it green and thick, with a glow.</summary>
@@ -78,8 +78,10 @@ public sealed unsafe class Liquid : Component
         sum *= Cell / n; return (origin.Y + sum.X, origin.Y + sum.Y, new(sum.Z, 0, sum.W));
     }
     internal bool Holds(Vector3 p) => new Bounds(origin, origin + new Vector3(nx, ny, nz) * Cell).Contains(p);
-    /// <summary>Litres in the box, as far as the height over each place tells.</summary>
-    public float Litres { get { if (!known) return 0; float sum = 0; foreach (var c in columns) sum += MathF.Abs(c.X) - c.Y; return sum * Cell * Cell * Cell * 1000; } }
+    /// <summary>Litres in the box.</summary>
+    public float Litres => LitresIn(new(origin, origin + new Vector3(nx, ny, nz) * Cell));
+    /// <summary>Litres in a part of the box, in world space: whether a bucket is full, how much ran into the cellar. What only falls through counts for as long as it is there.</summary>
+    public float LitresIn(Bounds part) => known ? Native.ara_pool_litres(id, part.Min, part.Max) : 0;
 
     /// <summary>Pour some litres at once. They leave the place with this speed in m/s, from a ball of this radius.</summary>
     public void Pour(Vector3 at, float litres, Vector3 speed = default, float radius = .1f)
@@ -93,7 +95,7 @@ public sealed unsafe class Liquid : Component
         Look(); float half = Cell / 2;
         for (int z = 0; z < nz * 2; ++z) for (int y = 0; y < ny * 2; ++y) for (int x = 0; x < nx * 2; ++x)
                 {
-                    var p = origin + new Vector3(x + .5f, y + .5f, z + .5f) * half; if (!part.Contains(p) || away[(z / 2 * ny + y / 2) * nx + x / 2] < 134) continue;
+                    var p = origin + new Vector3(x + .5f, y + .5f, z + .5f) * half; if (!part.Contains(p) || (away[(z / 2 * ny + y / 2) * nx + x / 2] & 255) < 134) continue;
                     if (!Open || x > 1 && z > 1 && x < nx * 2 - 2 && z < nz * 2 - 2) coming.Add(new() { at = p + new Vector3(rng.Range(-.4f, .4f), rng.Range(-.4f, .4f), rng.Range(-.4f, .4f)) * half, life = 1 });
                 }
         if (coming.Count > room) { Log.Warn($"{Node.Path}: {coming.Count:#,0} drops are more than its {room:#,0}, so a part of it stays empty. Make Cell larger or Drops higher"); told = true; }
@@ -107,16 +109,16 @@ public sealed unsafe class Liquid : Component
     /// <summary>Look again at what stands in the box. It does that by itself about once a second when something came or went.</summary>
     public void Look()
     {
-        fixed (byte* a = away = Walls(origin, Cell, nx, ny, nz)) Native.ara_pool_walls(id, a); key = Key();
+        fixed (ushort* a = away = Walls(origin, Cell, nx, ny, nz)) Native.ara_pool_walls(id, a); key = Key();
     }
-    /// <summary>How far from each cell of a grid the next solid thing is: 128 on its skin, 32 more for every cell away from it.</summary>
-    internal static byte[] Walls(Vector3 origin, float cell, int nx, int ny, int nz)
+    /// <summary>How far from each cell of a grid the next solid thing is: 128 on its skin, 32 more for every cell away from it. And above that, whether something thin stands before the next one, see ara_solid_field.</summary>
+    internal static ushort[] Walls(Vector3 origin, float cell, int nx, int ny, int nz)
     {
-        var away = new byte[nx * ny * nz]; fixed (byte* a = away) Native.ara_solid_field(origin, cell, nx, ny, nz, Layers.Solid, a);
+        var away = new ushort[nx * ny * nz]; fixed (ushort* a = away) Native.ara_solid_field(origin, cell, nx, ny, nz, Layers.Solid, a);
         if (Terrain.Main is { } land) for (int z = 0; z < nz; ++z) for (int x = 0; x < nx; ++x)
                 {
                     float wx = origin.X + (x + .5f) * cell, wz = origin.Z + (z + .5f) * cell; if (!land.Covers(wx, wz)) continue; float h = (land.Height(wx, wz) - origin.Y) / cell; // a landscape is only a skin for the physics
-                    for (int y = 0; y < ny && y + .5f < h; ++y) { ref var v = ref away[(z * ny + y) * nx + x]; v = (byte)Math.Clamp(Math.Min(v < 128 ? v : 128, 128 - (h - y - .5f) * 32), 0, 255); }
+                    for (int y = 0; y < ny && y + .5f < h; ++y) { ref var v = ref away[(z * ny + y) * nx + x]; v = (ushort)Math.Clamp(Math.Min((v & 255) < 128 ? v & 255 : 128, 128 - (h - y - .5f) * 32), 0, 255); }
                 }
         return away;
     }

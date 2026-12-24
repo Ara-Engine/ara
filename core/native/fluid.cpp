@@ -24,10 +24,10 @@ struct Pool {
     AraPool set{};
     PoolInfo info{};
     GPUBuffer about,solids,drains,drops,sums,seen,kept,list,counts,columns,back[3];
-    gpu::Texture still,before,wall,open,rest,pressure,flow;
+    gpu::Texture still,before,wall,shut,open,rest,pressure,flow;
     std::vector<AraDrop> coming;
     std::vector<Step> due;
-    std::vector<uint8_t> away;
+    std::vector<uint16_t> away;
     bool look=false,fresh=true;     // the walls are new; nothing has been drawn or moved yet
     uint32_t next=0,asked=0;        // where the next drop goes; how often the heights were read
 };
@@ -77,7 +77,7 @@ gpu::Texture grid(const char* name,int nx,int ny,int nz,Format format,const void
     d.bind_flags=BindFlag::SHADER_RESOURCE|(data?BindFlag::NONE:BindFlag::UNORDERED_ACCESS);
     d.layout=ResourceState::SHADER_RESOURCE_COMPUTE;
     SubresourceData init;
-    init.data_ptr=data;init.row_pitch=d.width;init.slice_pitch=d.width*d.height;
+    init.data_ptr=data;init.row_pitch=d.width*GetFormatStride(format);init.slice_pitch=init.row_pitch*d.height;
     gpu::Texture t;
     if (data) GetDevice()->CreateTexture(&d,&init,&t); else GetDevice()->CreateTextureZeroed(&d,&t);
     GetDevice()->SetName(&t,name);
@@ -120,10 +120,12 @@ ARA uint32_t ara_pool_create(const AraPool* set) {
     p->kept=buffer("ara_pool.kept",blocks,4);
     p->list=buffer("ara_pool.list",blocks,4);
     p->counts=buffer("ara_pool.counts",4,4,true,ResourceMiscFlag::INDIRECT_ARGS);
-    p->columns=buffer("ara_pool.columns",uint64_t(s.nx)*uint64_t(s.nz),sizeof(vec4));
-    for (auto& b:p->back) b=buffer("ara_pool.back",uint64_t(s.nx)*uint64_t(s.nz),sizeof(vec4),false,ResourceMiscFlag::NONE,Usage::READBACK);
+    const uint64_t told=uint64_t(s.nx)*uint64_t(s.nz)*uint64_t(1+(s.ny+31)/32); // the heights, then how full the cells are
+    p->columns=buffer("ara_pool.columns",told,sizeof(vec4));
+    for (auto& b:p->back) b=buffer("ara_pool.back",told,sizeof(vec4),false,ResourceMiscFlag::NONE,Usage::READBACK);
     p->before=grid("ara_pool.before",s.nx,s.ny,s.nz,Format::R16G16B16A16_FLOAT);
     p->wall=grid("ara_pool.wall",s.nx,s.ny,s.nz,Format::R16G16B16A16_FLOAT);
+    p->shut=grid("ara_pool.shut",s.nx,s.ny,s.nz,Format::R8_UINT);
     p->flow=grid("ara_pool.flow",s.nx,s.ny,s.nz,Format::R16G16B16A16_FLOAT);
     p->open=grid("ara_pool.open",s.nx,s.ny,s.nz,Format::R8G8B8A8_UNORM);
     p->rest=grid("ara_pool.rest",s.nx,s.ny,s.nz,Format::R32_FLOAT);
@@ -138,7 +140,7 @@ ARA void ara_pool_set(uint32_t id,const AraPool* set) {
 }
 ARA void ara_pool_remove(uint32_t id) {pools.erase(id);}
 ARA void ara_pool_size(uint32_t id,int* nx,int* ny,int* nz) {if (auto* p=find(id)) {*nx=p->set.nx;*ny=p->set.ny;*nz=p->set.nz;}}
-ARA void ara_pool_walls(uint32_t id,const uint8_t* away) {if (auto* p=find(id)) {std::memcpy(p->away.data(),away,p->away.size());p->look=true;}}
+ARA void ara_pool_walls(uint32_t id,const uint16_t* away) {if (auto* p=find(id)) {std::memcpy(p->away.data(),away,p->away.size()*2);p->look=true;}}
 ARA void ara_pool_pour(uint32_t id,const AraDrop* drops,int count) {if (auto* p=find(id)) p->coming.insert(p->coming.end(),drops,drops+count);}
 ARA void ara_pool_step(uint32_t id,const AraBlocker* solids,int count,const vec4* drains,int holes) {
     auto* p=find(id);
@@ -157,6 +159,25 @@ ARA int ara_pool_look(uint32_t id,vec4* columns) {
     if (!p || p->asked<3) return 0;
     std::memcpy(columns,p->back[p->asked%3].mapped_data,size_t(p->set.nx)*size_t(p->set.nz)*sizeof(vec4)); // written three pictures ago
     return 1;
+}
+ARA float ara_pool_litres(uint32_t id,vec3 low,vec3 high) {
+    auto* p=find(id);
+    if (!p || p->asked<3) return 0;
+    const auto& s=p->set;
+    const int n[]={s.nx,s.ny,s.nz},deep=(s.ny+31)/32;
+    const float a[]={(low.x-s.origin.x)/s.cell,(low.y-s.origin.y)/s.cell,(low.z-s.origin.z)/s.cell},b[]={(high.x-s.origin.x)/s.cell,(high.y-s.origin.y)/s.cell,(high.z-s.origin.z)/s.cell};
+    int from[3],to[3];
+    for (int k=0;k<3;++k) {from[k]=std::clamp(int(std::floor(a[k])),0,n[k]);to[k]=std::clamp(int(std::ceil(b[k])),0,n[k]);}
+    auto part=[&](int k,int i) {return std::max(0.f,std::min(b[k],i+1.f)-std::max(a[k],float(i)));}; // of the cells at the edge only what lies inside counts
+    const auto* full=static_cast<const uint32_t*>(p->back[p->asked%3].mapped_data)+size_t(s.nx)*size_t(s.nz)*4;
+    float sum=0;
+    for (int z=from[2];z<to[2];++z) for (int x=from[0];x<to[0];++x) {
+        const auto* column=full+(size_t(z)*size_t(s.nx)+size_t(x))*size_t(deep)*4;
+        float here=0;
+        for (int y=from[1];y<to[1];++y) if (const uint32_t v=column[y>>3]>>((y&7)*4)&15) here+=float(v)*part(1,y);
+        sum+=here*part(0,x)*part(2,z);
+    }
+    return sum/15*s.cell*s.cell*s.cell*1000;
 }
 
 static void step(Pool& p,const Step& s,CommandList cmd) {
@@ -202,17 +223,17 @@ static void step(Pool& p,const Step& s,CommandList cmd) {
     change(p.counts,write,ResourceState::INDIRECT_ARGUMENT|read);
     card->BindResource(&p.list,1,cmd);
 
-    to({&p.before,&p.wall,&p.pressure},true);
+    to({&p.before,&p.wall,&p.pressure,&p.shut},true);
     card->BindComputeShader(&take,cmd);
     card->BindResource(&p.solids,2,cmd);card->BindResource(&p.still,3,cmd);
-    card->BindUAV(&p.sums,0,cmd);card->BindUAV(&p.before,1,cmd);card->BindUAV(&p.wall,2,cmd);card->BindUAV(&p.pressure,3,cmd);
+    card->BindUAV(&p.sums,0,cmd);card->BindUAV(&p.before,1,cmd);card->BindUAV(&p.wall,2,cmd);card->BindUAV(&p.pressure,3,cmd);card->BindUAV(&p.shut,4,cmd);
     card->DispatchIndirect(&p.counts,0,cmd);
-    to({&p.before,&p.wall},false);
+    to({&p.before,&p.wall,&p.shut},false);
     change(p.sums,write,read);
 
     to({&p.open,&p.rest},true);
     card->BindComputeShader(&faces,cmd);
-    card->BindResource(&p.before,2,cmd);card->BindResource(&p.wall,3,cmd);
+    card->BindResource(&p.before,2,cmd);card->BindResource(&p.wall,3,cmd);card->BindResource(&p.shut,4,cmd);
     card->BindUAV(&p.open,0,cmd);card->BindUAV(&p.rest,1,cmd);
     card->DispatchIndirect(&p.counts,0,cmd);
     to({&p.open,&p.rest},false);
@@ -236,7 +257,7 @@ static void step(Pool& p,const Step& s,CommandList cmd) {
     to({&p.flow},false);
 
     card->BindComputeShader(&gather,cmd);
-    card->BindResource(&p.before,1,cmd);card->BindResource(&p.flow,2,cmd);card->BindResource(&p.wall,3,cmd);card->BindResource(&p.drains,4,cmd);card->BindResource(&p.solids,5,cmd);
+    card->BindResource(&p.before,1,cmd);card->BindResource(&p.flow,2,cmd);card->BindResource(&p.wall,3,cmd);card->BindResource(&p.drains,4,cmd);card->BindResource(&p.solids,5,cmd);card->BindResource(&p.shut,6,cmd);
     card->BindUAV(&p.drops,0,cmd);
     card->Dispatch((p.info.drops+63)/64,1,1,cmd);
     change(p.drops,write,read);
@@ -252,7 +273,7 @@ void step_fluids(CommandList cmd,bool measured) {
     card->EventBegin("Liquids",cmd);
     for (auto& [id,each]:pools) {
         auto& p=*each;
-        if (p.look) {p.still=grid("ara_pool.still",p.set.nx,p.set.ny,p.set.nz,Format::R8_UNORM,p.away.data());p.look=false;}
+        if (p.look) {p.still=grid("ara_pool.still",p.set.nx,p.set.ny,p.set.nz,Format::R8G8_UNORM,p.away.data());p.look=false;}
         if (!p.coming.empty()) {
             const uint32_t room=uint32_t(p.set.room);
             if (p.coming.size()>room) p.coming.erase(p.coming.begin(),p.coming.end()-room);

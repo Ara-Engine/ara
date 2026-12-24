@@ -67,6 +67,15 @@ float3 Swell(float3 p)
 	const float b = h[0] - h[1] - h[2] + h[3], c = h[0] - h[2] - h[4] + h[6], d = h[0] - h[1] - h[4] + h[5], e = -h[0] + h[1] + h[2] - h[3] + h[4] - h[5] - h[6] + h[7];
 	return du * (a + float3(b * u.y + d * u.z + e * u.y * u.z, b * u.x + c * u.z + e * u.x * u.z, c * u.y + d * u.x + e * u.x * u.y));
 }
+// Smooth noise from 0 to 1
+float Cloud(float3 p)
+{
+	const float3 cell = floor(p), f = p - cell, u = f * f * (3 - 2 * f);
+	float h[8];
+	for (uint i = 0; i < 8; ++i) h[i] = hash1(dot(cell + float3(i & 1, (i >> 1) & 1, i >> 2), float3(1, 57, 113)));
+	return lerp(lerp(lerp(h[0], h[1], u.x), lerp(h[2], h[3], u.x), u.y), lerp(lerp(h[4], h[5], u.x), lerp(h[6], h[7], u.x), u.y), u.z);
+}
+inline float Slag(float3 p) { return Cloud(p * 5) * 0.55 + Cloud(p * 13) * 0.3 + Cloud(p * 31) * 0.15; }
 // How far it is to the border between two plates
 float Crack(float3 p)
 {
@@ -194,7 +203,18 @@ void main(uint2 p : SV_DispatchThreadID)
 		const float crack = min(Crack(at), 0.04 + Crack(at * 2.9 + 7) * 0.8);
 		skin = smoothstep(0, 0.1, crack - 0.3 * sqr(1 - saturate(foam * 1.4)));
 	}
-	color += pool.color.rgb * pool.glow * (1 - dot(light_through, 1.0 / 3)) * lerp(1, 0.004, sqrt(skin));
+	float3 glow = pool.color.rgb * pool.glow;
+	if (pool.crust > 0 && pool.glow > 0)
+	{
+		// It is not the same heat everywhere: slag swims on it and runs along with it, and where it is thin it has cooled. What is hotter is brighter and whiter
+		const float3 speed = flow.SampleLevel(sampler_linear_clamp, (P - pool.origin) / (pool.cell * pool.size), 0).xyz * pool.cell;
+		const float lasts = 0.4, a = frac(GetTime() / lasts), b = frac(GetTime() / lasts + 0.5);
+		const float slag = lerp(Slag(P - speed * a * lasts), Slag(P - speed * b * lasts + 3.7), abs(1 - 2 * a));
+		skin *= 1 - saturate(length(speed) * 2 - 0.4);
+		const float heat = saturate(1.08 - smoothstep(0.42, 0.72, slag) * 0.6 - foam * 0.3) * lerp(0.6, 1, saturate(much.x / (1.5 * pool.cell)));
+		glow = pow(pool.color.rgb, lerp(1.4, 0.8, heat)) * pool.glow * lerp(0.06, 1.25, heat * heat * heat);
+	}
+	color += glow * (1 - dot(light_through, 1.0 / 3)) * lerp(1, 0.004, sqrt(skin));
 	if (pool.crust > 0) { color = lerp(color, falls * 0.03, skin); white = 0; }
 	const float facing = saturate(dot(N, V)), fresnel = 0.02 + 0.98 * pow(1 - facing, 5);
 	color *= 1 - fresnel;

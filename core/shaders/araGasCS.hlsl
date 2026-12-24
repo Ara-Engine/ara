@@ -2,6 +2,7 @@
 #define DISABLE_SOFT_SHADOWMAP
 #include "volumetricLightHF.hlsli"
 #include "volumetricCloudsHF.hlsli"
+#include "ShaderInterop_DDGI.h"
 #else
 #include "globals.hlsli"
 #endif
@@ -59,7 +60,7 @@ StructuredBuffer<uint> list : register(t1);
 Texture3D<float4> speed : register(t2);
 Texture3D<float4> matter : register(t3);
 Texture3D<float4> whirl : register(t4);
-Texture3D<float> still : register(t5);
+Texture3D<float2> still : register(t5);
 StructuredBuffer<AraSolid> solids : register(t6);
 StructuredBuffer<AraVent> vents : register(t7);
 RWTexture3D<float4> speed_out : register(u0);
@@ -100,7 +101,7 @@ void main(uint group : SV_GroupID, uint3 lane : SV_GroupThreadID)
 {
 	CELL
 	const float3 p = c + 0.5;
-	float4 solid = float4(0, 0, 0, (still[c] - 0.5) * 8);
+	float4 solid = float4(0, 0, 0, (still[c].x - 0.5) * 8);
 	if (gas.flags & 1) { const float3 rim = min(p, gas.size - p); solid.w = min(solid.w, min(rim.x, min(rim.y, rim.z))); }
 	uint i;
 	for (i = 0; i < gas.solids; ++i)
@@ -186,6 +187,7 @@ Texture3D<float4> speed : register(t2);
 Texture3D<float4> wall : register(t3);
 Texture3D<float4> matter : register(t4);
 StructuredBuffer<uint> kept : register(t5);
+Texture3D<float2> still : register(t6);
 RWTexture3D<unorm float4> open : register(u0);
 RWTexture3D<float> rest : register(u1);
 
@@ -193,7 +195,7 @@ inline float3 Ways(int3 c, float4 own)
 {
 	const float edge = -1;
 	const float3 low = float3(c.x > 0 ? wall[c - int3(1, 0, 0)].w : edge, c.y > 0 ? wall[c - int3(0, 1, 0)].w : edge, c.z > 0 ? wall[c - int3(0, 0, 1)].w : edge);
-	const float3 k = saturate((low + own.w) * 0.5 + 0.5);
+	const float3 k = AraWays(own.w, low) * select((uint3(1, 2, 4) & uint(still[c].y * 255 + 0.5)) != 0, 0.0, 1.0);
 	return select(or(k < 0.06, c == 0), 0, k);
 }
 inline float3 Flows(int3 c, float3 k, float4 own)
@@ -337,6 +339,8 @@ inline float Through(float3 p, float3 way, float far)
 	const float deep = sum * gas.thick * gas.cell;
 	return AraSmokeThrough(deep);
 }
+// What comes from everywhere on that side, once ara_gather_all was asked
+inline float3 From(float3 way) { return GetAmbient(way) * ara_beyond + (ara_beyond < 1 ? min(ara_irradiance(way), 60000) : 0); }
 [numthreads(4, 4, 4)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -397,7 +401,10 @@ void main(uint3 id : SV_DispatchThreadID)
 	}
 	const float3 up = normalize(gas.up + float3(0, 0.001, 0));
 	const float sky = Through(p, up, 1e5), side = 0.5 * (Through(p, normalize(float3(0.8, 0.2, 0.55)), 1e5) + Through(p, normalize(float3(-0.75, 0.2, -0.6)), 1e5));
-	sum += GetAmbient(up) * sky * 0.4 + (GetAmbient(V) + GetAmbient(-V)) * 0.22 * side + GetAmbient(-up) * 0.16;
+	ara_open = AraOpen(P, 0);
+	ara_beyond = 1;
+	[branch] if (GetScene().ddgi.probe_buffer >= 0) ara_gather_all(P, half3(up)); // in a house the walls light it, not the sky
+	sum += From(up) * sky * 0.4 + (From(V) + From(-V)) * 0.22 * side + From(-up) * 0.16;
 
 	// The glow of the flames around it
 	float3 glow = 0;

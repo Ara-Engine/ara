@@ -12,7 +12,8 @@ A game engine for people and AI agents to build big games with. You write C#, pr
 | ![Coast](docs/pictures/coast.jpg) | ![Splash](docs/pictures/splash.jpg) |
 | ![Ember](docs/pictures/ember.jpg) | ![Burrow](docs/pictures/burrow.jpg) |
 | ![Museum](docs/pictures/museum.jpg) | ![Works](docs/pictures/works.jpg) |
-| ![Bastion](docs/pictures/bastion.jpg) | ![Lantern](docs/pictures/lantern.jpg) |
+| ![Bastion](docs/pictures/bastion.jpg) | ![Foundry](docs/pictures/foundry.jpg) |
+| ![Lantern](docs/pictures/lantern.jpg) | ![Editor](docs/pictures/editor.jpg) |
 
 These are pictures of the examples in [`games/`](games). Each is a complete small game, a test of the engine, and a template to start from:
 
@@ -28,6 +29,7 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 | `ember` | Sword and shield against enemies with minds of their own, a companion, a ruined abbey at dusk, and a last fight in two halves |
 | `burrow` | First person, under ground: dig anywhere for coal, ore and five embers, set lamps, keep warm, and mind the worm |
 | `museum` | First person horror. Five clocks to wind in a museum at night, and a suit of armour that walks whenever nobody looks at it |
+| `foundry` | Liquids, fire and steam that move by themselves. A shift at a casting line: molten iron runs down a channel, through gates and into moulds, spills if you are careless, and hisses in the water |
 | `works` | A factory on a red planet: belts that carry every single item, smelters, assemblers, power, dust storms, undo, saving, and a rocket at the end. An AI agent that had never seen the engine built it in 25 minutes |
 | `lantern` | 2D. A platformer in a dark wood with pixel art, soft light and shadows, water, enemies and a last fight |
 
@@ -41,7 +43,7 @@ These are pictures of the examples in [`games/`](games). Each is a complete smal
 
 ```sh
 ./ara setup                       # once: gets .NET if it is missing and builds the native part. ARA_JOBS=8 uses eight cores for it
-./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, works, ember, burrow, museum, lantern, blank
+./ara new MyGame --from wilds     # or start, breach, coast, void, splash, bastion, works, ember, burrow, museum, foundry, lantern, blank
 cd MyGame
 ../ara edit                       # F5 plays, Esc comes back
 ../ara shot . out.png --at 2      # a picture without a window: this is how an AI looks at its work

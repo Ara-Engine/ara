@@ -28,7 +28,7 @@ struct Gas {
     GPUBuffer about,solids,vents,seen,kept,list,counts,sums,back[3];
     gpu::Texture still,speed[2],matter[2],whirl,wall,open,rest,pressure,lit;
     Step due;                   // all that came since the last picture
-    std::vector<uint8_t> away;
+    std::vector<uint16_t> away;
     bool look=true;             // the walls are new
     bool still_air=true;        // the wind is new, so the empty parts have to learn about it
     int now=0;                  // which of matter is the newest
@@ -110,7 +110,7 @@ ARA void ara_gas_set(uint32_t id,const AraGas* set) {
 ARA void ara_gas_remove(uint32_t id) {gases.erase(id);if (gases.empty()) shaded=false;}
 int smoke_shadows() {return shaded?GetDevice()->GetDescriptorIndex(&shades,SubresourceType::SRV)+1:0;}
 ARA void ara_gas_size(uint32_t id,int* nx,int* ny,int* nz) {if (auto* g=find(id)) {*nx=g->set.nx;*ny=g->set.ny;*nz=g->set.nz;}}
-ARA void ara_gas_walls(uint32_t id,const uint8_t* away) {if (auto* g=find(id)) {std::memcpy(g->away.data(),away,g->away.size());g->look=g->still_air=true;}}
+ARA void ara_gas_walls(uint32_t id,const uint16_t* away) {if (auto* g=find(id)) {std::memcpy(g->away.data(),away,g->away.size()*2);g->look=g->still_air=true;}}
 ARA void ara_gas_step(uint32_t id,const AraBlocker* solids,int count,const AraVent* vents,int holes,float seconds) {
     auto* g=find(id);
     if (!g) return;
@@ -185,7 +185,7 @@ static void step(Gas& g,const Step& s,float dt,CommandList cmd) {
 
     change({&g.open,&g.rest},true,cmd);
     card->BindComputeShader(&faces,cmd);
-    card->BindResource(&g.speed[1],2,cmd);card->BindResource(&g.wall,3,cmd);card->BindResource(&fresh,4,cmd);card->BindResource(&g.kept,5,cmd);
+    card->BindResource(&g.speed[1],2,cmd);card->BindResource(&g.wall,3,cmd);card->BindResource(&fresh,4,cmd);card->BindResource(&g.kept,5,cmd);card->BindResource(&g.still,6,cmd);
     card->BindUAV(&g.open,0,cmd);card->BindUAV(&g.rest,1,cmd);
     card->DispatchIndirect(&g.counts,0,cmd);
     change({&g.open,&g.rest},false,cmd);
@@ -229,7 +229,7 @@ void step_gases(CommandList cmd,bool measured) {
     const auto range=measured?wi::profiler::BeginRangeGPU("Gases",cmd):0;
     card->EventBegin("Gases",cmd);
     for (auto& [id,g]:gases) {
-        if (g->look) {g->still=grid("ara_gas.still",g->set.nx,g->set.ny,g->set.nz,Format::R8_UNORM,g->away.data());g->look=false;}
+        if (g->look) {g->still=grid("ara_gas.still",g->set.nx,g->set.ny,g->set.nz,Format::R8G8_UNORM,g->away.data());g->look=false;}
         if (g->due.seconds<=0) continue;
         // Nothing but the picture depends on it. So a slow card takes larger steps instead of more, which would make it slower still
         const float all=std::min(g->due.seconds,.1f);

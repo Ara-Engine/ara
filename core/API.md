@@ -373,6 +373,7 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 **struct Bounds**
 - `new Bounds(Vector3 Min, Vector3 Max)`
 - `Vector3 Min; Vector3 Max; Vector3 Size; Vector3 Center; float Radius`
+- `static Bounds Around(Vector3 middle, Vector3 size)` A box from its middle and its size, as World.Box takes them.
 - `Bounds With(Bounds b)`
 - `Bounds With(Vector3 p)`
 - `bool Contains(Vector3 p)`
@@ -2347,13 +2348,14 @@ Generated from the code by `core/tools/api`. Start with [GUIDE.md](GUIDE.md); th
 - `float Foam` How white it gets where it is torn and thrown.
 - `float Crust` How dark a skin it gets where it lies still in the open, as lava does.
 - `bool Lifts` Lifts and carries whatever dynamic body lies in it. Those with a Floats see to it themselves.
-- `float Litres` Litres in the box, as far as the height over each place tells.
+- `float Litres` Litres in the box.
 - `Liquid Lava()` Make it slow and glowing, with a skin that cracks.
 - `Liquid Oil()` Make it black and lazy.
 - `Liquid Slime()` Make it green and thick, with a glow.
 - `Liquid Blood()` Make it red.
 - `Liquid Mud()` Make it brown and heavy.
 - `(float, float, Vector3)? At(float x, float z)` The top and the bottom of the liquid over a place, and which way it runs there in m/s. Nothing where it is dry.
+- `float LitresIn(Bounds part)` Litres in a part of the box, in world space: whether a bucket is full, how much ran into the cellar. What only falls through counts for as long as it is there.
 - `void Pour(Vector3 at, float litres, Vector3 speed = default, float radius = 0.1)` Pour some litres at once. They leave the place with this speed in m/s, from a ball of this radius.
 - `void Fill(Bounds part)` Fill a part of the box, wherever nothing stands.
 - `void Drain(Vector3 at, float radius)` Whatever comes this close to the place is gone. Call it in every tick for as long as the plug is out.

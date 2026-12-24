@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 
 KEYWORDS = {"object", "params", "in", "out", "ref", "string", "base", "fixed", "event", "lock", "is", "as", "new", "float", "int"}
-TYPES = {"int": "int", "float": "float", "uint8_t": "byte", "uint32_t": "uint", "uint64_t": "ulong", "char": "byte", "void": "void",
+TYPES = {"int": "int", "float": "float", "uint8_t": "byte", "uint16_t": "ushort", "uint32_t": "uint", "uint64_t": "ulong", "char": "byte", "void": "void",
          "vec2": "Vector2", "vec3": "Vector3", "vec4": "Vector4", "quat": "Quaternion", "mat4": "Matrix4x4"}
 
 

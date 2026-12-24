@@ -88,7 +88,7 @@ public sealed unsafe class Gas : Component
     internal static void Blast(Vector3 at, float radius) { foreach (var g in All) g.Push(at, radius, 6 + radius * 2); }
 
     /// <summary>Look again at what stands in the box. It does that by itself about once a second when something came or went.</summary>
-    public void Look() { fixed (byte* a = Liquid.Walls(origin, Cell, nx, ny, nz)) Native.ara_gas_walls(id, a); key = Key(); looked = true; }
+    public void Look() { fixed (ushort* a = Liquid.Walls(origin, Cell, nx, ny, nz)) Native.ara_gas_walls(id, a); key = Key(); looked = true; }
     int Key() => Native.ara_solid_key(origin, origin + new Vector3(nx, ny, nz) * Cell, Layers.Solid);
 
     public override void LateTick()
