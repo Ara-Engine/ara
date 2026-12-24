@@ -9,6 +9,10 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+// Names that the headers of Windows take for themselves
+#undef near
+#undef far
+#undef small
 
 struct SDL_Window;
 namespace video {struct Pipe;}
