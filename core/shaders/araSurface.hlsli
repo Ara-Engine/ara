@@ -14,6 +14,18 @@
 #define ARA_ROUGH(value)
 #endif
 
+// ARA_LEAN: the picture itself, for a material without weathering in a view without decals, see Once::look in once.cpp
+#ifdef ARA_ONLY_LIGHT
+#define ARA_BUMPS false
+#else
+#define ARA_BUMPS true
+#endif
+#ifdef ARA_LEAN
+#define ARA_RICH false
+#else
+#define ARA_RICH true
+#endif
+
 struct AraSurface
 {
 	// Inputs
@@ -620,7 +632,7 @@ void AraApply(ShaderMaterial material, float4x4 m, uint object, float3 P, float3
 #endif
 #ifndef ARA_PICTURE // taken dry, once
 	float weathering = AraBuffer().Load<float>(ara_block + 160);
-	[branch] if (weathering > 0) { AraShallows(s); AraWeather(s, m, weathering); }
+	[branch] if (ARA_RICH && weathering > 0) { AraShallows(s); AraWeather(s, m, weathering); }
 #endif
 	s.roughness = sqrt(sqrt(saturate(pow(max(0, s.roughness), 4) + min(2 * ara_unseen, 0.2))));
 	color = half4(s.color, s.alpha);

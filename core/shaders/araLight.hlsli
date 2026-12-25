@@ -86,6 +86,36 @@ inline half3 AraLampShadow(in ShaderEntity light, in Surface surface)
 	return shadow;
 }
 
+// What stands so close to a place that the maps have lost it, as far as the picture shows it: the foot of a chair, the edge of a step. Sixteen steps towards the lamp, up to ara_contact
+// metres. Each pixel of a square takes every fourth. way: towards the lamp, far: how far that is, asks: whether this pixel wants to know
+static float ara_contact = 0;
+static half3 ara_lit = 0; // the bounced light there, as bright as lamps would have to be for it
+inline half AraContact(in Surface surface, float3 way, float far, bool asks)
+{
+	const ShaderCamera camera = GetCamera(); const uint steps = 16; const float stride = ara_contact / steps, near = camera.z_near, end = camera.z_far;
+	const float3 from = mul(camera.view, float4(surface.P, 1)).xyz, along = mul((float3x3)camera.view, way) * stride;
+	const float4 at = mul(camera.projection, float4(from, 1)), more = mul(camera.projection, float4(along, 0));
+	const float start = abs(dither(surface.pixel / 2 + GetTemporalAASampleRotation())), facing = max(0.05, dot(surface.facenormal, surface.V)); // seen at a flat angle, the depth from one pixel to the next is large
+	const float least = max(max(0.02, 6 * from.z / (camera.projection[1][1] * camera.internal_resolution.y) * sqrt(1 - min(1, facing * facing)) / facing), from.z * 0.0015);
+	float first = steps, edge = 1, hits = 0;
+	for (uint i = 0; i < steps / ARA_STEP; ++i)
+	{
+		const float n = i * ARA_STEP + AraFirst(), t = n + start; const float4 clip = at + more * t; const float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5;
+		const float depth = texture_depth.SampleLevel(sampler_point_clamp, uv, 1), ahead = camera.IsOrtho() ? near + (1 - depth) * (end - near) : near * end / (near + depth * (end - near));
+		const float behind = from.z + along.z * t - ahead;
+		if (t * stride > far || !is_saturated(uv) || behind < least || behind > 0.2) continue;
+		if (n < first) { const float2 fade = max(12 * abs(uv - 0.5) - 5, 0); first = n; edge = saturate(1 - dot(fade, fade)); }
+		hits += ARA_STEP;
+	}
+	if (!asks) { first = steps; hits = 0; }
+#ifdef ARA_TOGETHER
+	const float3 own = float3(first, edge, hits), x = ara_flat.x ? QuadReadAcrossX(own) : own, y = ara_flat.y ? QuadReadAcrossY(own) : own, d = ara_flat.z ? QuadReadAcrossDiagonal(own) : own;
+	const float3 a = x.x < own.x ? x : own, b = y.x < d.x ? y : d, all = b.x < a.x ? b : a; first = all.x; edge = all.y; hits = (own.z + x.z + y.z + d.z) * 0.25;
+#endif
+	const float early = pow(first / steps, 8);
+	return 1 - (1 - early) * edge * saturate(hits / 4) * saturate(2 - from.z / 150); // beyond that a pixel covers more than this could show
+}
+
 // Whether any light of a lamp can reach a place. It costs little, while most lamps of a tile miss most of its pixels
 inline bool AraReaches(in ShaderEntity light, in Surface surface)
 {
@@ -137,12 +167,25 @@ inline void AraLamps(inout Surface surface, inout Lighting lighting, uint lamps,
 					}
 				}
 				if (!shadows) shadow = 1;
+				const LightingPart before = lighting.direct;
 				[branch] if (reached && any(shadow > 0.001)) switch (type)
 				{
 				case ENTITY_TYPE_DIRECTIONALLIGHT: light_directional(light, surface, lighting, shadow); break;
 				case ENTITY_TYPE_SPOTLIGHT: light_spot(light, surface, lighting, shadow); break;
 				case ENTITY_TYPE_RECTLIGHT: light_rect(light, surface, lighting, shadow); break;
 				default: light_point(light, surface, lighting, shadow); break;
+				}
+				// A lamp that adds next to nothing here has a shade that nobody sees
+				const half3 more = lighting.direct.diffuse - before.diffuse + lighting.direct.specular - before.specular, most = lighting.direct.diffuse + lighting.direct.specular + ara_lit;
+				const bool worth = any(more > 0.06 * most);
+				[branch] if (ara_contact > 0 && light.IsCastingShadow() && WaveActiveAnyTrue(worth))
+				{
+					const bool sun = type == ENTITY_TYPE_DIRECTIONALLIGHT; const float3 to = light.position - surface.P; const float far = sun ? 1000 : length(to); // not as far as the lamp itself, or the body of a lantern would shade the wall behind it
+					const half open = AraContact(surface, sun ? light.GetDirection() : to / max(0.001, far), far - max(0.3, light.GetRadius()), worth);
+					lighting.direct.diffuse = lerp(before.diffuse, lighting.direct.diffuse, open); lighting.direct.specular = lerp(before.specular, lighting.direct.specular, open);
+#ifdef ARA_GATHERED
+					if (sun) ara_sunny *= open;
+#endif
 				}
 			}
 		}

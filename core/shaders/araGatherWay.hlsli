@@ -9,12 +9,15 @@ inline float3 AraPlace(uint2 pixel, float depth)
 	const float ahead = camera.IsOrtho() ? near + (1 - depth) * (far - near) : near * far / (near + depth * (far - near));
 	return ray.Origin + ray.Direction * ((ahead - near) / max(0.0001, dot(ray.Direction, camera.forward)));
 }
-// The way its face looks, without the fine detail: araMatterCS keeps it in the last channel
-inline float3 AraFace(uint2 pixel)
+// How far ahead of the camera something with this depth is
+inline float AraAhead(float depth)
 {
-	const uint smooth = uint(round(bindless_textures[descriptor_index(GetCamera().texture_normal_roughness_index)][pixel].a * 65535)); // half floats would round it
-	return normalize((float3)decode_normal(half2(smooth & 255, smooth >> 8) / 255));
+	const float near = GetCamera().z_near, far = GetCamera().z_far;
+	return GetCamera().IsOrtho() ? near + (1 - depth) * (far - near) : near * far / (near + depth * (far - near));
 }
+// The way its face looks, without the fine detail: araMatterCS keeps it in the last channel
+inline float3 AraUnpackFace(uint smooth) { return normalize((float3)decode_normal(half2(smooth & 255, smooth >> 8) / 255)); }
+inline float3 AraFace(uint2 pixel) { return AraUnpackFace(uint(round(bindless_textures[descriptor_index(GetCamera().texture_normal_roughness_index)][pixel].a * 65535))); } // half floats would round it
 // The light that is kept from picture to picture carries in its last number how many pictures are in it, up to 63, and in steps of 64 which of 26 ways its face looks.
 // At the edge of a window the wall and the frame lie in one place, and only this tells whose light it is
 inline float AraKeep(float many, float3 face) { return clamp(round(many), 1, 63) + 64 * dot(step(-0.3846, face) + step(0.3846, face), float3(9, 3, 1)); } // written with whole numbers the compiler of NVIDIA's driver 617 breaks off

@@ -112,8 +112,8 @@ void ara_settle(float3 seen, float share, inout DDGIVarianceData data, uint age,
 	const float quick = saturate(share * max(0.1, rcp(age + 1.0)));
 	data.shortMean = lerp(data.shortMean, seen, quick);
 	data.variance = lerp(data.variance, off * off * (1 - quick), max(0.04, rcp(age + 1.0)));
-	const float now = dot(data.shortMean, grey), before = dot(data.mean, grey), gap = abs(now - before);
-	const float changed = age < 16 ? 0 : smoothstep(2.5, 5, gap / max(0.0001, 0.23 * sqrt(data.variance.x))) * smoothstep(0.06, 0.25, gap / max(0.0001, max(now, before)));
+	const float gap = max3(abs(data.shortMean - data.mean)); // of any colour: a red wall that is gone makes a room hardly darker
+	const float changed = age < 16 ? 0 : smoothstep(2.5, 5, gap / max(0.0001, 0.23 * sqrt(data.variance.x))) * smoothstep(0.06, 0.25, gap / max(0.0001, max3(max(data.shortMean, data.mean))));
 	data.mean = lerp(lerp(data.mean, seen, saturate(share * max(slow, rcp(age + 1.0)))), data.shortMean, 0.4 * changed);
 	data.inconsistency = lerp(data.inconsistency, changed, 0.3);
 }

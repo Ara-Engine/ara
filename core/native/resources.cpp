@@ -139,6 +139,9 @@ static GPUBuffer block_buffer;
 static int block_descriptor=-1;
 static std::vector<int> dirty_blocks;
 
+bool weathered(const MaterialComponent& m) {
+    return (globals.wetness>0 || globals.puddles>0 || globals.snow>0 || globals.water[1].z>0) && m.userdata.y<blocks.size() && blocks[m.userdata.y].weathering>0;
+}
 void init_materials() {
     GPUBufferDesc desc;
     desc.size=sizeof(SurfaceGlobals)+sizeof(SurfaceBlock)*max_materials;

@@ -15,7 +15,7 @@ struct AraOncePush
 	uint list;		// which list
 	uint lists;		// how many lists of materials there are
 	uint material;	// the one that is worked out
-	float front;	// the share of the depth that belongs to things right before the eye, 0 if there are none
+	float front;	// the share of the depth that belongs to things right before the eye, 0 if there are none. For the light: how far things cast shadows that no map has, in metres
 };
 static const uint ARA_KIND_COAT = 1, ARA_KIND_PLAIN = 2, ARA_KIND_GLOWS = 4;	// plain: seen as it is, no light falls on it
 static const uint ARA_LISTS = 256, ARA_COATED = 1 << 8, ARA_LATER = 1 << 9;	// what is known of a material: its list, whether it has clear coat, and whether another pass lights it

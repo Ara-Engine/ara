@@ -1,6 +1,6 @@
 #define SURFACE_LOAD_QUAD_DERIVATIVES
 #define SURFACE_LOAD_ENABLE_WIND
-#define SVT_FEEDBACK
+#define DISABLE_SVT
 #define TEXTURE_SLOT_NONUNIFORM
 #define PRIMITIVEID_FROM_MESHLET_OPTIMIZED
 #define ARA_MATTER
@@ -71,10 +71,10 @@ void main(uint group : SV_GroupID, uint lane : SV_GroupIndex)
 	surface.screenUV = uv;
 	PrimitiveID prim;
 	prim.init();
+	const uint id = texture_primitiveID[pixel];
 	bool mine = entry < many && all(pixel < camera.internal_resolution) && chosen[pixel] == push.list;
 	[branch] if (mine)
 	{
-		const uint id = texture_primitiveID[pixel];
 		const ShaderMeshlet piece = load_meshlet((id & 0x1FFFFFF) - 1);
 		[branch] if (mine = (piece.materialIndex_shaderType & 0xFFFFFF) == push.material) // several may share a list
 		{

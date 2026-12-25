@@ -91,7 +91,7 @@ static bool LoadSurfaceShader(ShaderStage stage, uint32_t pass, bool alphatest, 
 		else if (pass != RENDERPASS_PREPASS && pass != RENDERPASS_PREPASS_DEPTHONLY && pass != RENDERPASS_SHADOW) return false;
 		if (pass == RENDERPASS_SHADOW && transparent) return false;
 	}
-	else if (stage == ShaderStage::CS && pass == RENDERPASS_PREPASS) { file = "araMatterCS"; defines = MaterialComponent::shaderTypeDefines[type]; }
+	else if (stage == ShaderStage::CS && pass == RENDERPASS_PREPASS) { file = "araMatterCS"; defines = MaterialComponent::shaderTypeDefines[type]; if (alphatest) defines.push_back("ARA_LEAN"); } // it knows no holes
 	else if (stage == ShaderStage::CS) file = "araKeepCS";
 	else
 	{
@@ -168,7 +168,7 @@ void SetSurfaceFunction(int id, const char* name, const char* file, bool moves, 
 	surface_functions[id - 1].glows = glows;
 }
 bool SurfaceKeeps(int id) { return id > 0 && id <= (int)surface_functions.size() && surface_functions[id - 1].keeps; }
-bool LoadSurfaceMatter(int id, bool coat, Shader& shader) { return LoadSurfaceShader(ShaderStage::CS, RENDERPASS_PREPASS, false, false, coat ? MaterialComponent::SHADERTYPE_PBR_CLEARCOAT : 0, surface_functions[id - 1], shader); }
+bool LoadSurfaceMatter(int id, bool coat, bool lean, Shader& shader) { return LoadSurfaceShader(ShaderStage::CS, RENDERPASS_PREPASS, lean, false, coat ? MaterialComponent::SHADERTYPE_PBR_CLEARCOAT : 0, surface_functions[id - 1], shader); }
 int SurfaceFunctionCount() { return (int)surface_functions.size(); }
 bool LoadSurfaceKeeper(int id, Shader& shader) { return LoadSurfaceShader(ShaderStage::CS, RENDERPASS_MAIN, false, false, 0, surface_functions[id - 1], shader); }
 // Compile what a shipped game may need of every function. Returns how many failed.
@@ -190,7 +190,8 @@ int CookSurfaceFunctions()
 			for (bool transparent : { false, true }) cook(function, ShaderStage::PS, RENDERPASS_MAIN, false, transparent, MaterialComponent::SHADERTYPE_UNLIT);
 		if (function.glows) cook(function, ShaderStage::PS, RENDERPASS_ENVMAPCAPTURE, false, false, 0);
 		if (function.keeps) cook(function, ShaderStage::CS, RENDERPASS_MAIN, false, false, 0);
-		for (uint32_t type : { MaterialComponent::SHADERTYPE_PBR, MaterialComponent::SHADERTYPE_PBR_CLEARCOAT }) cook(function, ShaderStage::CS, RENDERPASS_PREPASS, false, false, type);
+		for (uint32_t type : { MaterialComponent::SHADERTYPE_PBR, MaterialComponent::SHADERTYPE_PBR_CLEARCOAT })
+			for (bool lean : { false, true }) cook(function, ShaderStage::CS, RENDERPASS_PREPASS, lean, false, type);
 		if (!function.moves) continue;
 		cook(function, ShaderStage::VS, RENDERPASS_MAIN, false, false, 0);
 		for (bool alphatest : { false, true })
@@ -291,7 +292,7 @@ def steady_rays(text):
     """Figures bend, so what rays see of each has to follow its pose. A crowd would pay for that in every frame and nobody could tell in bounced light:
     32 meshes a frame take turns, which is all of them in most games. New ones take turns too, see trees_in_turn."""
     where = "wiRenderer.cpp"
-    text = replace(text, "namespace wi::renderer\n{\n", "namespace wi::scene { extern bool loading, ara_rays_finest; extern uint32_t new_turns; extern wi::graphics::Texture probe_light; int TreesWaiting(); bool TreeWaits(const wi::graphics::RaytracingAccelerationStructure& tree); }\nnamespace wi::renderer\n{\n", where)
+    text = replace(text, "namespace wi::renderer\n{\n", "namespace wi::scene { extern bool loading, ara_rays_finest; extern uint32_t new_turns; extern wi::graphics::Texture probe_light; extern wi::graphics::GPUBuffer probe_turns; int TreesWaiting(); bool TreeWaits(const wi::graphics::RaytracingAccelerationStructure& tree); }\nnamespace wi::renderer\n{\n", where)
     text = replace(text, "	if (!scene.ddgi.ray_buffer.IsValid())\n		return;\n", "	if (!scene.ddgi.ray_buffer.IsValid() || wi::scene::loading)\n		return;\n", where)
     text = replace(text, """			for (size_t i = 0; i < scene.meshes.GetCount(); ++i)
 			{
@@ -324,6 +325,7 @@ def trees_in_turn(text):
 	bool loading = false; // nobody watches yet, see little_by_little
 	uint32_t new_turns = 1; // see probes_in_turn
 	wi::graphics::Texture probe_light; // see probe_shells
+	wi::graphics::GPUBuffer probe_turns; // see araTurnsCS.hlsl
 	int TreesWaiting() { return (int)trees_waiting.size(); }
 	bool TreeWaits(const RaytracingAccelerationStructure& tree) { return !trees_waiting.empty() && trees_waiting.count(tree.internal_state.get()) > 0; }
 
@@ -397,17 +399,134 @@ def probes_in_turn(text):
     text = replace(text, "			GPUBarrier::Image(&scene.ddgi.depth_texture, ResourceState::UNORDERED_ACCESS, ResourceState::SHADER_RESOURCE_COMPUTE),\n", """			GPUBarrier::Image(&scene.ddgi.depth_texture, ResourceState::UNORDERED_ACCESS, ResourceState::SHADER_RESOURCE_COMPUTE),
 			GPUBarrier::Image(&wi::scene::probe_light, ResourceState::UNORDERED_ACCESS, ResourceState::SHADER_RESOURCE_COMPUTE),
 """, where)
+    # Only the probes that have their turn are worked on, see araTurnsCS.hlsl
+    a = text.index("	// Ray allocation:\n	{\n"); b = text.index("	device->EventBegin(\"Update Depth\", cmd);", a); b = text.index("	wi::profiler::EndRange(prof_range);\n", b)
+    own = text[a:b]
+    own = replace(own, "	// Ray allocation:\n	{\n", """	{
+		const GPUBuffer* starts[] = { &wi::scene::probe_turns, &scene.ddgi.rayallocation_buffer };
+		const uint32_t none[] = { 0, 1, 1, 0 };
+		for (const GPUBuffer* b : starts)
+		{
+			device->Barrier(GPUBarrier::Buffer(b, ResourceState::INDIRECT_ARGUMENT | ResourceState::SHADER_RESOURCE_COMPUTE, ResourceState::COPY_DST), cmd);
+			device->UpdateBuffer(b, none, cmd, sizeof(none));
+			device->Barrier(GPUBarrier::Buffer(b, ResourceState::COPY_DST, ResourceState::UNORDERED_ACCESS), cmd);
+		}
+		device->EventBegin("Whose turn", cmd);
+		device->BindComputeShader(&probe_turns_shader, cmd);
+		device->PushConstants(&push, sizeof(push), cmd);
+		device->BindUAV(&wi::scene::probe_turns, 0, cmd);
+		device->Dispatch((scene.shaderscene.ddgi.probe_count + 63) / 64, 1, 1, cmd);
+		device->Barrier(GPUBarrier::Buffer(&wi::scene::probe_turns, ResourceState::UNORDERED_ACCESS, ResourceState::INDIRECT_ARGUMENT | ResourceState::SHADER_RESOURCE_COMPUTE), cmd);
+		device->EventEnd(cmd);
+	}
+
+	// Ray allocation:
+	{
+""", where)
+    own = replace(own, "			&scene.ddgi.variance_buffer,\n		};\n		device->BindResources(res,", "			&scene.ddgi.variance_buffer,\n			&wi::scene::probe_turns,\n		};\n		device->BindResources(res,", where)
+    own = replace(own, "		device->ClearUAV(&scene.ddgi.rayallocation_buffer, 0, cmd);\n		device->Barrier(GPUBarrier::Memory(&scene.ddgi.rayallocation_buffer), cmd);\n\n", "", where)
+    own = replace(own, "			&scene.ddgi.ray_buffer,\n			&scene.ddgi.raycount_buffer,\n", "			&scene.ddgi.ray_buffer,\n			&scene.ddgi.raycount_buffer,\n			&wi::scene::probe_turns,\n", where, 2)
+    own = replace(own, "device->Dispatch(scene.shaderscene.ddgi.probe_count, 1, 1, cmd);", "device->DispatchIndirect(&wi::scene::probe_turns, 0, cmd);", where, 3)
+    text = text[:a] + own + text[b:]
+    allocation = '	wi::jobsystem::Execute(ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::CS, shaders[CSTYPE_DDGI_RAYALLOCATION], "ddgi_rayallocationCS.cso"); });\n'
+    text = replace(text, allocation, allocation + allocation.replace("shaders[CSTYPE_DDGI_RAYALLOCATION]", "probe_turns_shader").replace("ddgi_rayallocationCS", "araTurnsCS"), where)
+    text = replace(text, "namespace wi::renderer\n{\n", "namespace wi::renderer\n{\nstatic Shader probe_turns_shader;\n", where)
     return replace(text, "			&scene.ddgi.variance_buffer,\n			&scene.ddgi.probe_buffer,\n", "			&scene.ddgi.variance_buffer,\n			&scene.ddgi.probe_buffer,\n			&wi::scene::probe_light,\n", where)
 
 
 def gather(text):
     """Bounced light for each pixel from few rays, in place of the renderer's own version, whose filter throws away up to half of the light. See araGather.hlsli."""
     probes = """		wi::jobsystem::Execute(raytracing_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::CS, shaders[CSTYPE_DDGI_RAYTRACE], "ddgi_raytraceCS.cso"); });\n"""
+    rays = '''		wi::jobsystem::Execute(raytracing_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::CS, shaders[CSTYPE_POSTPROCESS_RTDIFFUSE], "rtdiffuseCS.cso", ShaderModel::SM_6_5); });\n'''
+    text = replace(text, rays, rays + rays.replace("shaders[CSTYPE_POSTPROCESS_RTDIFFUSE]", "gather_hits").replace("rtdiffuseCS", "araGatherHitsCS"), "wiRenderer.cpp")
+    mirror = '		wi::jobsystem::Execute(raytracing_ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::CS, shaders[CSTYPE_POSTPROCESS_RTREFLECTION], "rtreflectionCS.cso", ShaderModel::SM_6_5); });\n'
+    text = replace(text, mirror, mirror.replace("rtreflectionCS", "araMirrorCS") + mirror.replace("shaders[CSTYPE_POSTPROCESS_RTREFLECTION]", "mirror_hits").replace("rtreflectionCS", "araMirrorHitsCS"), "wiRenderer.cpp")
     text = replace(text, probes, probes + probes.replace("CSTYPE_DDGI_RAYTRACE", "CSTYPE_POSTPROCESS_RTDIFFUSE").replace("ddgi_raytraceCS", "araGatherTreeCS")
-        + probes.replace("CSTYPE_DDGI_RAYTRACE", "CSTYPE_POSTPROCESS_RTREFLECTION").replace("ddgi_raytraceCS", "araMirrorTreeCS"), "wiRenderer.cpp") # on a card without rays of its own
+        + probes.replace("shaders[CSTYPE_DDGI_RAYTRACE]", "gather_hits").replace("ddgi_raytraceCS", "araGatherTreeHitsCS")
+        + probes.replace("CSTYPE_DDGI_RAYTRACE", "CSTYPE_POSTPROCESS_RTREFLECTION").replace("ddgi_raytraceCS", "araMirrorTreeCS")
+        + probes.replace("shaders[CSTYPE_DDGI_RAYTRACE]", "mirror_hits").replace("ddgi_raytraceCS", "araMirrorTreeHitsCS"), "wiRenderer.cpp") # on a card without rays of its own
+    text = replace(text, "namespace wi::renderer\n{\n", """namespace wi::renderer
+{
+static Shader gather_faces, gather_notice, gather_shift, gather_shiftfar, gather_hits, mirror_hits; // see araGather.hlsli, and mirror_steps in stage.py
+// What araLens.hlsli wants to know. BindCameraCB works it out for the steps that follow on the same thread
+struct LensStep { float4 params0, params1, lens[6]; };
+static thread_local LensStep lens_step;
+static void LensOf(const CameraComponent& seen, const XMFLOAT3& from, float4* to)
+{
+	const XMMATRIX back = seen.GetInvViewProjection();
+	XMFLOAT3 near_[3], way[3];
+	for (int i = 0; i < 3; ++i)
+	{
+		const float x = i == 1 ? 1.f : -1.f, y = i == 2 ? -1.f : 1.f;
+		const XMVECTOR a = XMVector3TransformCoord(XMVectorSet(x, y, 1, 1), back), b = XMVector3TransformCoord(XMVectorSet(x, y, 0, 1), back);
+		XMStoreFloat3(&near_[i], a - XMLoadFloat3(&from));
+		XMStoreFloat3(&way[i], (b - a) / (seen.zFarP - seen.zNearP)); // so far for each metre ahead
+	}
+	const bool level = seen.IsOrtho(); const XMFLOAT3* at = level ? near_ : way;
+	const float x = 1 / std::max(1.f, seen.width), y = 1 / std::max(1.f, seen.height);
+	const float3 right((at[1].x - at[0].x) * x, (at[1].y - at[0].y) * x, (at[1].z - at[0].z) * x), down((at[2].x - at[0].x) * y, (at[2].y - at[0].y) * y, (at[2].z - at[0].z) * y);
+	const float back_by = level ? seen.zNearP : 0; const float3 more = level ? float3(way[0].x, way[0].y, way[0].z) : float3(seen.Eye.x - from.x, seen.Eye.y - from.y, seen.Eye.z - from.z);
+	to[0] = float4(at[0].x + 0.5f * (right.x + down.x) - more.x * back_by, at[0].y + 0.5f * (right.y + down.y) - more.y * back_by, at[0].z + 0.5f * (right.z + down.z) - more.z * back_by, more.x);
+	to[1] = float4(right.x, right.y, right.z, more.y);
+	to[2] = float4(down.x, down.y, down.z, more.z);
+}
+""", "wiRenderer.cpp")
+    text = replace(text, "	CameraCB cb = camera_cb_null;\n	ShaderCamera& shadercam = cb.cameras[0];\n\n	shadercam.options = camera.shadercamera_options;\n", "	LensOf(camera, camera.Eye, lens_step.lens); LensOf(camera_previous, camera.Eye, lens_step.lens + 3);\n	CameraCB cb = camera_cb_null;\n	ShaderCamera& shadercam = cb.cameras[0];\n\n	shadercam.options = camera.shadercamera_options;\n", "wiRenderer.cpp")
+    widen = '''	wi::jobsystem::Execute(ctx, [](wi::jobsystem::JobArgs args) { LoadShader(ShaderStage::CS, shaders[CSTYPE_POSTPROCESS_RTDIFFUSE_UPSAMPLE], "rtdiffuse_upsampleCS.cso"); });\n'''
+    text = replace(text, widen, widen + "".join(widen.replace("shaders[CSTYPE_POSTPROCESS_RTDIFFUSE_UPSAMPLE]", "gather_"+name.lower()).replace("rtdiffuse_upsampleCS", f"ara{name}CS") for name in ("Faces", "Notice", "Shift", "ShiftFar")), "wiRenderer.cpp")
     start = text.index("void Postprocess_RTReflection("); text = text[:start] + replace(text[start:start+600], "	if (!device->CheckCapability(GraphicsDeviceCapability::RAYTRACING))\n		return;\n\n", "", "wiRenderer.cpp") + text[start+600:]
+    text = replace(text, "GraphicsDevice*& device = GetDevice();\n", """GraphicsDevice*& device = GetDevice();
+// The places that rays met. A first step writes them down, and a second one works out the light there
+struct Places
+{
+	wi::allocator::weak_ptr<void> of; // kept as long as this
+	GPUBuffer met, many;
+	void Create(uint64_t most)
+	{
+		GPUBufferDesc list;
+		list.usage = Usage::DEFAULT;
+		list.bind_flags = BindFlag::SHADER_RESOURCE | BindFlag::UNORDERED_ACCESS;
+		list.misc_flags = ResourceMiscFlag::BUFFER_STRUCTURED;
+		list.stride = 32;
+		list.size = std::min<uint64_t>(most, 65535 * 32) * list.stride; // more groups cannot be asked for at once
+		device->CreateBuffer(&list, nullptr, &met);
+		device->SetName(&met, "ara_met");
+		list.misc_flags = ResourceMiscFlag::BUFFER_RAW | ResourceMiscFlag::INDIRECT_ARGS;
+		list.stride = 0;
+		list.size = 16;
+		device->CreateBuffer(&list, nullptr, &many);
+		device->SetName(&many, "ara_many");
+	}
+	void Open(CommandList cmd) const
+	{
+		const uint32_t none[] = { 0, 1, 1, 0 };
+		device->UpdateBuffer(&many, none, cmd, sizeof(none));
+		const GPUBarrier ready[] = { GPUBarrier::Buffer(&many, ResourceState::COPY_DST, ResourceState::UNORDERED_ACCESS), GPUBarrier::Buffer(&met, ResourceState::SHADER_RESOURCE_COMPUTE, ResourceState::UNORDERED_ACCESS) };
+		device->Barrier(ready, arraysize(ready), cmd);
+	}
+	void Close(CommandList cmd) const
+	{
+		const GPUBarrier done[] = { GPUBarrier::Buffer(&many, ResourceState::UNORDERED_ACCESS, ResourceState::INDIRECT_ARGUMENT | ResourceState::SHADER_RESOURCE_COMPUTE), GPUBarrier::Buffer(&met, ResourceState::UNORDERED_ACCESS, ResourceState::SHADER_RESOURCE_COMPUTE), GPUBarrier::Memory() };
+		device->Barrier(done, arraysize(done), cmd);
+	}
+	template<typename T> static void Keep(wi::vector<T>& all, T&& more)
+	{
+		wi::vector<T> kept;
+		for (T& other : all)
+			if (other.of.lock().IsValid()) kept.push_back(std::move(other));
+		kept.push_back(std::move(more));
+		all = std::move(kept);
+	}
+};
+""", "wiRenderer.cpp")
     a = text.index("void CreateRTDiffuseResources("); b = text.index("\n}\n", text.index("void Postprocess_RTDiffuse(", a)) + 3
-    return text[:a]+"""void CreateRTDiffuseResources(RTDiffuseResources& res, XMUINT2 resolution, PostProcessQuality quality)
+    return text[:a]+"""// What the gathered light needs beside the renderer's own textures, kept as long as those are
+struct GatherMore : Places
+{
+	Texture sent, faces[2], quick[2], slow[2], off, shift, changed;
+};
+static wi::vector<GatherMore> gather_more;
+void CreateRTDiffuseResources(RTDiffuseResources& res, XMUINT2 resolution, PostProcessQuality quality)
 {
 	res.frame = 0;
 	res.quality = quality;
@@ -420,8 +539,35 @@ def gather(text):
 	desc.height = ((resolution.y + 1) / 2 + every - 1) / every;
 	device->CreateTexture(&desc, nullptr, &res.texture_rayIndirectDiffuse);
 	device->SetName(&res.texture_rayIndirectDiffuse, "gather.rays");
+	GatherMore more;
+	device->CreateTexture(&desc, nullptr, &more.sent);
+	device->SetName(&more.sent, "gather.sent");
+	more.Create(uint64_t(desc.width) * desc.height);
+	for (int i = 0; i < 2; ++i)
+	{
+		device->CreateTexture(&desc, nullptr, &more.quick[i]);
+		device->SetName(&more.quick[i], "gather.quick");
+		device->CreateTexture(&desc, nullptr, &more.slow[i]);
+		device->SetName(&more.slow[i], "gather.slow");
+	}
+	device->CreateTexture(&desc, nullptr, &more.off);
+	device->SetName(&more.off, "gather.off");
+	desc.width = (desc.width + 1) / 2;
+	desc.height = (desc.height + 1) / 2;
+	device->CreateTexture(&desc, nullptr, &more.shift);
+	device->SetName(&more.shift, "gather.shift");
+	desc.format = Format::R8_UNORM;
+	device->CreateTexture(&desc, nullptr, &more.changed);
+	device->SetName(&more.changed, "gather.changed");
 	desc.width = (resolution.x + 1) / 2;
 	desc.height = (resolution.y + 1) / 2;
+	desc.format = Format::R32G32_UINT;
+	for (Texture& faces : more.faces)
+	{
+		device->CreateTexture(&desc, nullptr, &faces);
+		device->SetName(&faces, "gather.faces");
+	}
+	desc.format = Format::R16G16B16A16_FLOAT;
 	device->CreateTexture(&desc, nullptr, &res.texture_spatial);
 	device->SetName(&res.texture_spatial, "gather.mixed");
 	device->CreateTexture(&desc, nullptr, &res.texture_spatial_variance);
@@ -433,9 +579,12 @@ def gather(text):
 		device->CreateTexture(&desc, nullptr, &res.texture_temporal_variance[i]);
 		device->SetName(&res.texture_temporal_variance[i], "gather.way");
 	}
+	more.of = wi::allocator::weak_ptr<void>(res.texture_spatial.internal_state);
+	Places::Keep(gather_more, std::move(more));
 }
-// longest: so many pictures go into a mean
-void Postprocess_RTDiffuse(const RTDiffuseResources& res, const Scene& scene, const Texture& output, CommandList cmd, float longest)
+// longest: so many pictures go into a mean. left: the light that went out of every second pixel of the last picture and the glint of the sun there, or nothing.
+// half: if not nothing, it gets what the last step reads, and whoever asks for it does that step. See araWiden.hlsli
+void Postprocess_RTDiffuse(const RTDiffuseResources& res, const Scene& scene, const Texture& output, CommandList cmd, float longest, const Texture* left, const Texture** half)
 {
 	if ((!scene.TLAS.IsValid() && !scene.BVH.IsValid()) || wi::jobsystem::IsBusy(raytracing_ctx))
 		return;
@@ -443,38 +592,87 @@ void Postprocess_RTDiffuse(const RTDiffuseResources& res, const Scene& scene, co
 	auto range = wi::profiler::BeginRangeGPU("Gather", cmd);
 	BindCommonResources(cmd);
 
-	PostProcess push = {};
+	LensStep push = lens_step;
 	const uint8_t mask = raytracing_inclusion_mask_diffuse;
+	push.params1 = {};
 	std::memcpy(&push.params1.x, &mask, sizeof(mask));
 	push.params0 = float4(res.quality == PostProcessQuality::High ? 1.f : 2.f, GetDDGIBlendSpeed(), longest, float(res.frame % 65536 + (res.frame >= 65536 ? 4 : 0)));
 	const int now = res.frame % 2, before = 1 - now;
+	const auto more = std::find_if(gather_more.begin(), gather_more.end(), [&](const GatherMore& m) { return m.of.handle == res.texture_spatial.internal_state.handle; });
 
-	auto step = [&](const char* name, SHADERTYPE shader, std::initializer_list<const Texture*> read, std::initializer_list<const Texture*> written)
+	const auto turn = [&](const GPUResource& t, ResourceState from, ResourceState to)
 	{
-		device->EventBegin(name, cmd);
-		wi::vector<GPUBarrier> ready, done;
-		wi::vector<const GPUResource*> in(read.begin(), read.end()), out(written.begin(), written.end());
-		for (const Texture* t : written)
-		{
-			ready.push_back(GPUBarrier::Image(t, t->desc.layout, ResourceState::UNORDERED_ACCESS));
-			done.push_back(GPUBarrier::Image(t, ResourceState::UNORDERED_ACCESS, t->desc.layout));
-		}
-		device->Barrier(ready.data(), (uint32_t)ready.size(), cmd);
-		device->BindComputeShader(&shaders[shader], cmd);
-		device->PushConstants(&push, sizeof(push), cmd);
-		if (!in.empty())
-			device->BindResources(in.data(), 0, (uint32_t)in.size(), cmd);
-		device->BindUAVs(out.data(), 0, (uint32_t)out.size(), cmd);
-		const TextureDesc& size = (*written.begin())->desc;
-		const uint32_t wide = shader == CSTYPE_POSTPROCESS_RTDIFFUSE_UPSAMPLE ? size.width / 2 : size.width; // it has two pictures side by side
-		device->Dispatch((wide + 7) / 8, shader == CSTYPE_POSTPROCESS_RTDIFFUSE ? (size.height + 3) / 4 : (size.height + 7) / 8, 1, cmd);
-		device->Barrier(done.data(), (uint32_t)done.size(), cmd);
-		device->EventEnd(cmd);
+		GPUBarrier b = t.IsTexture() ? GPUBarrier::Image((const Texture*)&t, from, to) : GPUBarrier::Buffer((const GPUBuffer*)&t, from, to);
+		device->Barrier(&b, 1, cmd);
 	};
-	step("Rays", CSTYPE_POSTPROCESS_RTDIFFUSE, { &res.texture_temporal[before], &res.texture_temporal_variance[before] }, { &res.texture_rayIndirectDiffuse });
-	step("Mix", CSTYPE_POSTPROCESS_RTDIFFUSE_TEMPORAL, { &res.texture_rayIndirectDiffuse, &res.texture_temporal[before], &res.texture_temporal_variance[before] }, { &res.texture_spatial, &res.texture_spatial_variance });
-	step("Blur", CSTYPE_POSTPROCESS_RTDIFFUSE_SPATIAL, { &res.texture_spatial, &res.texture_spatial_variance }, { &res.texture_temporal[now], &res.texture_temporal_variance[now] });
-	step("Widen", CSTYPE_POSTPROCESS_RTDIFFUSE_UPSAMPLE, { &res.texture_temporal[now], &res.texture_temporal_variance[now] }, { &output });
+	// Steps that do not read what the others write run side by side
+	struct Step { const char* name; const Shader& shader; wi::vector<const Texture*> read, written; };
+	const auto together = [&](const wi::vector<Step>& steps)
+	{
+		wi::vector<GPUBarrier> ready, done;
+		for (const Step& s : steps)
+			for (const Texture* t : s.written)
+			{
+				ready.push_back(GPUBarrier::Image(t, t->desc.layout, ResourceState::UNORDERED_ACCESS));
+				done.push_back(GPUBarrier::Image(t, ResourceState::UNORDERED_ACCESS, t->desc.layout));
+			}
+		device->Barrier(ready.data(), (uint32_t)ready.size(), cmd);
+		for (const Step& s : steps)
+		{
+			device->EventBegin(s.name, cmd);
+			device->BindComputeShader(&s.shader, cmd);
+			device->PushConstants(&push, sizeof(push), cmd);
+			const wi::vector<const GPUResource*> in(s.read.begin(), s.read.end()), out(s.written.begin(), s.written.end());
+			if (!in.empty())
+				device->BindResources(in.data(), 0, (uint32_t)in.size(), cmd);
+			device->BindUAVs(out.data(), 0, (uint32_t)out.size(), cmd);
+			const TextureDesc& size = s.written[0]->desc;
+			device->Dispatch(((s.written[0] == &output ? size.width / 2 : size.width) + 7) / 8, (size.height + 7) / 8, 1, cmd); // the output has two pictures side by side
+			device->EventEnd(cmd);
+		}
+		device->Barrier(done.data(), (uint32_t)done.size(), cmd);
+	};
+	const Texture *faces = &more->faces[now], *faces_before = &more->faces[before];
+	together({ { "Faces", gather_faces, {}, { faces } }, { "Shift, far", gather_shiftfar, { &more->shift, faces_before }, { &more->changed } } }); // the second of what the last picture saw
+	{
+		const Texture& rays = res.texture_rayIndirectDiffuse;
+		constexpr ResourceState made = ResourceState::UNORDERED_ACCESS;
+		device->EventBegin("Rays", cmd);
+		more->Open(cmd);
+		turn(rays, rays.desc.layout, made); turn(more->sent, more->sent.desc.layout, made);
+		device->BindComputeShader(&shaders[CSTYPE_POSTPROCESS_RTDIFFUSE], cmd);
+		device->PushConstants(&push, sizeof(push), cmd);
+		const GPUResource nothing;
+		const GPUResource* read[] = { &res.texture_temporal[before], &res.texture_temporal_variance[before], faces, faces_before, left ? &left[0] : &nothing, left ? &left[1] : &nothing };
+		device->BindResources(read, 0, arraysize(read), cmd);
+		const GPUResource* write[] = { &rays, &more->sent, &more->met, &more->many };
+		device->BindUAVs(write, 0, arraysize(write), cmd);
+		device->Dispatch((rays.desc.width + 7) / 8, (rays.desc.height + 3) / 4, 1, cmd);
+		device->EventEnd(cmd);
+		device->EventBegin("Places met", cmd);
+		more->Close(cmd);
+		device->BindComputeShader(&gather_hits, cmd);
+		device->PushConstants(&push, sizeof(push), cmd);
+		read[4] = &more->met;
+		read[5] = &more->many;
+		device->BindResources(read, 0, arraysize(read), cmd);
+		device->BindUAVs(write, 0, 2, cmd);
+		device->DispatchIndirect(&more->many, 0, cmd);
+		turn(rays, made, rays.desc.layout); turn(more->sent, made, more->sent.desc.layout);
+		device->EventEnd(cmd);
+	}
+	together({ { "Notice", gather_notice, { &res.texture_rayIndirectDiffuse, &more->quick[before], &more->slow[before], faces, &more->sent, faces_before }, { &more->quick[now], &more->slow[now], &more->off } } });
+	together({ { "Mix", shaders[CSTYPE_POSTPROCESS_RTDIFFUSE_TEMPORAL], { &res.texture_rayIndirectDiffuse, &res.texture_temporal[before], &res.texture_temporal_variance[before], faces, &more->sent, faces_before, &more->changed, &more->quick[now] }, { &res.texture_spatial, &res.texture_spatial_variance } },
+		{ "Shift", gather_shift, { &more->off, faces }, { &more->shift } } });
+	together({ { "Blur", shaders[CSTYPE_POSTPROCESS_RTDIFFUSE_SPATIAL], { &res.texture_spatial, &res.texture_spatial_variance, faces }, { &res.texture_temporal[now], &res.texture_temporal_variance[now] } } });
+	if (half)
+	{
+		half[0] = &res.texture_temporal[now];
+		half[1] = &res.texture_temporal_variance[now];
+		half[2] = faces;
+	}
+	else
+		together({ { "Widen", shaders[CSTYPE_POSTPROCESS_RTDIFFUSE_UPSAMPLE], { &res.texture_temporal[now], &res.texture_temporal_variance[now], faces }, { &output } } });
 
 	res.frame++;
 	wi::profiler::EndRange(range);
@@ -528,6 +726,13 @@ def probe_shells(text):
 				tex.format = Format::R11G11B10_FLOAT;
 				device->CreateTexture(&tex, nullptr, &probe_light);
 				device->SetName(&probe_light, "probe_light");
+				buf.stride = sizeof(uint32_t);
+				buf.size = buf.stride * (probe_count + 4);
+				buf.misc_flags = ResourceMiscFlag::BUFFER_STRUCTURED | ResourceMiscFlag::INDIRECT_ARGS;
+				buf.bind_flags = BindFlag::UNORDERED_ACCESS | BindFlag::SHADER_RESOURCE;
+				buf.format = Format::UNKNOWN;
+				device->CreateBufferZeroed(&buf, &probe_turns);
+				device->SetName(&probe_turns, "probe_turns");
 """, where)
     text = replace(text, "		shaderscene.ddgi.depth_texture = device->GetDescriptorIndex(&ddgi.depth_texture, SubresourceType::SRV);\n", """		shaderscene.ddgi.depth_texture = device->GetDescriptorIndex(&ddgi.depth_texture, SubresourceType::SRV);
 		const int light = device->GetDescriptorIndex(&probe_light, SubresourceType::SRV);
@@ -626,7 +831,7 @@ def mirrors(text):
     """The rays of reflections go through araMirror.hlsli instead of the renderer's three steps at half the size."""
     kinds = (("RTReflection", "rtreflection", "RTREFLECTION"), ("SSR", "ssr", "SSR"))
     for kind, name, _ in kinds:
-        a = text.index(f"void Create{kind}Resources("); b = text.index(f'"{name}.texture_temporal_variance[1]");\n', a)
+        a = text.index(f"void Create{kind}Resources("); b = text.index(f'"{name}.texture_temporal_variance[1]");\n', a) + len(f'"{name}.texture_temporal_variance[1]");\n')
         own = text[a:b]
         i = own.index("	desc.format = Format::R16G16B16A16_FLOAT;\n	device->CreateTexture(&desc, nullptr, &res.texture_resolve);")
         own = own[:i]+"	desc.width = resolution.x;\n	desc.height = resolution.y;\n"+own[i:]
@@ -635,6 +840,8 @@ def mirrors(text):
             own = replace(own, "	desc.width = resolution.x / downscale;\n	desc.height = resolution.y / downscale;\n", "	desc.width = resolution.x / downscale * std::min(downscale, 2u);\n	desc.height = resolution.y / downscale * std::min(downscale, 2u);\n", kind)
         own = replace(own, "	desc.format = Format::R16_FLOAT;\n	device->CreateTexture(&desc, nullptr, &res.texture_rayLengths);\n", "	device->CreateTexture(&desc, nullptr, &res.texture_rayLengths);\n", kind) # beside the length how the thing it met moved
         own = replace(own, f"	device->CreateTexture(&desc, nullptr, &res.texture_resolve_reprojectionDepth);\n	device->SetName(&res.texture_resolve_reprojectionDepth, \"{name}.texture_resolve_reprojectionDepth\");\n", "", kind)
+        if kind == "RTReflection": # at most so many of them meet what the last picture does not show
+            own += "	Places places;\n	places.Create(uint64_t(resolution.x / downscale) * (resolution.y / downscale) * 5 / 4);\n	places.of = wi::allocator::weak_ptr<void>(res.texture_resolve.internal_state);\n	Places::Keep(mirror_places, std::move(places));\n"
         text = text[:a]+own+text[b:]
         a = text.index(f"void Postprocess_{kind}("); b = text.index("\n}\n", a)
         own = text[a:b]
@@ -655,9 +862,20 @@ def mirrors(text):
 			device->PushConstants(&postprocess, sizeof(postprocess), cmd);
 			device->Dispatch((postprocess.resolution.x * 3 + 7) / 8, (postprocess.resolution.y + 3) / 4, 1, cmd);
 		}
+		device->EventEnd(cmd);
+		device->EventBegin("Places met", cmd);
+		places->Close(cmd);
+		device->BindComputeShader(&mirror_hits, cmd);
+		device->PushConstants(&postprocess, sizeof(postprocess), cmd);
+		device->BindResource(&places->met, 0, cmd);
+		device->BindResource(&places->many, 1, cmd);
+		device->DispatchIndirect(&places->many, 0, cmd);
+		device->EventEnd(cmd);
 
 #endif // RTREFLECTION_WITH_RAYTRACING_PIPELINE
 """, kind)
+            own = replace(own, "			&res.texture_rayLengths\n		};\n", "			&res.texture_rayLengths, &places->met, &places->many\n		};\n", kind)
+            own = replace(own, "		//device->EventBegin(\"RTReflection Raytrace pass\", cmd);\n", "		const auto places = std::find_if(mirror_places.begin(), mirror_places.end(), [&](const Places& p) { return p.of.handle == res.texture_resolve.internal_state.handle; });\n		device->EventBegin(\"Rays\", cmd);\n		places->Open(cmd);\n", kind)
         i, j = own.index("	// Resolve pass:\n"), own.index("	res.frame++;")
         own = own[:i]+"	MirrorPictures(res, output, cmd, std::abs(roughnessCutoff));\n\n"+own[j:]
         text = text[:a]+own+text[b:]
@@ -666,7 +884,7 @@ template<typename Resources>
 static void MirrorPictures(const Resources& res, const Texture& output, CommandList cmd, float cutoff)
 {
 	const int now = res.frame % 2, before = 1 - now;
-	PostProcess push = {};
+	LensStep push = lens_step;
 	push.params0 = float4((float)quality_downscalefactor(res.quality), GetDDGIBlendSpeed(), cutoff, float(res.frame % 65536));
 	auto step = [&](const char* name, SHADERTYPE shader, std::initializer_list<const GPUResource*> read, std::initializer_list<const GPUResource*> written)
 	{
@@ -685,6 +903,7 @@ static void MirrorPictures(const Resources& res, const Texture& output, CommandL
 	step("Mirrors, mix", CSTYPE_POSTPROCESS_SSR_RESOLVE, { &res.texture_rayIndirectSpecular, &res.texture_rayDirectionPDF, &res.texture_rayLengths, &res.texture_temporal[before], &res.texture_temporal_variance[before] }, { &res.texture_resolve, &res.texture_resolve_variance });
 	step("Mirrors, blur", CSTYPE_POSTPROCESS_SSR_TEMPORAL, { &res.texture_resolve, &res.texture_resolve_variance }, { &res.texture_temporal[now], &res.texture_temporal_variance[now], &output });
 }
+static wi::vector<Places> mirror_places;
 void CreateRTReflectionResources(""", "mirrors")
 
 
@@ -738,7 +957,8 @@ def surroundings(text):
 def steady_paths(text):
     """The paths of --truth all start from the same picture: no part of a pixel aside for smooth edges, see painting_paths in once.cpp."""
     where = "wiRenderPath3D.cpp"
-    text = replace(text, "namespace wi\n{\n", "namespace ara { bool painting_paths(); }\nnamespace wi\n{\n", where)
+    text = replace(text, "namespace wi\n{\n", "namespace ara { bool painting_paths(); bool ui_glass(); }\nnamespace wi\n{\n", where)
+    text = replace(text, "			// GUI Background blurring:\n			{\n", "			// GUI Background blurring:\n			if (ara::ui_glass())\n			{\n", where)
     return replace(text, "		else if (wi::renderer::GetTemporalAAEnabled() && wi::renderer::GetWireframeMode()", "		else if (!ara::painting_paths() && wi::renderer::GetTemporalAAEnabled() && wi::renderer::GetWireframeMode()", where)
 
 
@@ -1552,6 +1772,20 @@ def lent_scratch(text):
 """, where)
 
 
+def clear_air(text):
+    """Shafts of light need something in the air. Without haze and without a lamp that asks for a beam the pass found nothing, for half a millisecond."""
+    text = replace(text, "						if (light.IsVolumetricsEnabled())\n", "						if (light.IsVolumetricsEnabled() && (light.volumetric_boost > 0 || vis.scene->weather.fogDensity > 0))\n", "wiRenderer.cpp")
+    return replace(text, "			if (!light.IsVolumetricsEnabled())\n				continue;\n\n			switch (type)", "			if (!light.IsVolumetricsEnabled() || (light.volumetric_boost <= 0 && vis.scene->weather.fogDensity <= 0))\n				continue;\n\n			switch (type)", "wiRenderer.cpp")
+
+
+def cleared_for_nothing(text):
+    """The last steps of a picture write every pixel of theirs, and cleared them all first."""
+    for name, output in (("TemporalAA", "output"), ("Tonemap", "&output"), ("Sharpen", "&output"), ("Downsample4x", "&output"), ("LightShafts", "&output")):
+        start = text.index(f"void Postprocess_{name}("); end = text.index("\n}\n", start)
+        text = text[:start] + replace(text[start:end], f"	device->ClearUAV({output}, 0, cmd);\n	device->Barrier(GPUBarrier::Memory({output}), cmd);\n", "", "wiRenderer") + text[end:]
+    return text
+
+
 def own_pass_order(text):
     """A picture pass of our own (the rain) cleared its picture before the picture was ready to be written."""
     clear = "\tdevice->ClearUAV(&output, 0, cmd);\n\tdevice->Barrier(GPUBarrier::Memory(&output), cmd);\n\n"
@@ -1597,7 +1831,7 @@ namespace wi::renderer
 """, "wiRenderer")
     text = replace(text, "\tstd::string shaderbinaryfilename = SHADERPATH + filename;\n\n\tif (!permutation_defines.empty())", """\tauto starts = [&](const char* name) { return filename.rfind(name, 0) == 0; };
 \tstruct Later { Later(int how) { wi::graphics::make_pipeline_later = how; } ~Later() { wi::graphics::make_pipeline_later = 0; } }
-\t\tlater(starts("ddgi_raytraceCS") ? 2 : starts("visibility_surfaceCS") || starts("raytraceCS") || starts("rtreflectionCS") || starts("rtdiffuseCS") || starts("araGatherTreeCS") || starts("araMirrorTreeCS") || starts("rtaoCS")
+\t\tlater(starts("ddgi_raytraceCS") ? 2 : starts("visibility_surfaceCS") || starts("raytraceCS") || starts("araMirror") || starts("rtdiffuseCS") || starts("araGather") || starts("rtaoCS")
 \t\t\t|| starts("rtshadowCS") || starts("surfel_raytraceCS"));
 \t// Nothing here uses these: the path tracer, baked light and surfels, and materials seen through windows or with parallax
 \tif (starts("raytraceCS") || starts("surfel_raytraceCS") || starts("renderlightmapPS")) return true;
@@ -1739,6 +1973,45 @@ def one_queue(text):
 		if (queue == QUEUE_COMPUTE && (wish ? *wish != '0' : adapterType == AdapterType::IntegratedGpu))
 			queue = QUEUE_GRAPHICS;
 """, "wiGraphicsDevice_Vulkan")
+
+
+def costs(text):
+    """ARA_COST=FILE writes down what the driver says of every compute shader it makes: how many registers it takes, how long it is. The first number is the size of its file in spirv/, by which core/tools/cost.py knows it."""
+    where = "wiGraphicsDevice_Vulkan"
+    text = replace(text, "	bool GraphicsDevice_Vulkan::CreateShader(ShaderStage stage,", r"""	static const char* const cost_file = getenv("ARA_COST");
+	static void write_cost(VkDevice device, VkPipeline pipeline, size_t size)
+	{
+		static std::mutex lock; std::scoped_lock hold(lock);
+		VkPipelineInfoKHR of = { VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR, nullptr, pipeline }; uint32_t parts = 0;
+		vkGetPipelineExecutablePropertiesKHR(device, &of, &parts, nullptr);
+		FILE* file = parts ? fopen(cost_file, "a") : nullptr;
+		if (!file) return;
+		for (uint32_t part = 0; part < parts; ++part)
+		{
+			VkPipelineExecutableInfoKHR which = { VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR, nullptr, pipeline, part }; uint32_t many = 0;
+			vkGetPipelineExecutableStatisticsKHR(device, &which, &many, nullptr);
+			std::vector<VkPipelineExecutableStatisticKHR> all(many, { VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR });
+			vkGetPipelineExecutableStatisticsKHR(device, &which, &many, all.data());
+			fprintf(file, "%zu", size);
+			for (auto& one : all)
+				fprintf(file, one.format == VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR ? "\t%s=%g" : "\t%s=%.0f", one.name, one.format == VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR ? one.value.f64 : (double)one.value.u64);
+			fprintf(file, "\n");
+		}
+		fclose(file);
+	}
+	bool GraphicsDevice_Vulkan::CreateShader(ShaderStage stage,""", where)
+    text = replace(text, "				if (checkExtensionSupport(VK_EXT_CONDITIONAL_RENDERING_EXTENSION_NAME, available_deviceExtensions))\n", """				static VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR cost_features = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR };
+				if (getenv("ARA_COST") && checkExtensionSupport(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME, available_deviceExtensions))
+				{
+					enabled_deviceExtensions.push_back(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+					*features_chain = &cost_features;
+					features_chain = &cost_features.pNext;
+				}
+
+				if (checkExtensionSupport(VK_EXT_CONDITIONAL_RENDERING_EXTENSION_NAME, available_deviceExtensions))
+""", where)
+    text = replace(text, "			if (make_pipeline_later)\n", "			if (cost_file && vkGetPipelineExecutablePropertiesKHR) pipelineInfo.flags = VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;\n			if (make_pipeline_later && !pipelineInfo.flags)\n", where)
+    return replace(text, "				internal_state->stage_of_making = 2; // for ever. A picture without one step is better than a game that closes\n			}\n", "				internal_state->stage_of_making = 2; // for ever. A picture without one step is better than a game that closes\n			}\n			else if (pipelineInfo.flags)\n				write_cost(device, internal_state->pipeline_cs, shadercode_size);\n", where)
 
 
 def without_rays(text):
@@ -2031,7 +2304,7 @@ def each_pixel_once(text):
     text = replace(text, "	void RenderPath3D::RenderTransparents(CommandList cmd) const\n	{\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", "	void RenderPath3D::RenderTransparents(CommandList cmd) const\n	{\n		GraphicsDevice* device = wi::graphics::GetDevice();\n		ara::draw_fluids(*this, rtMain, depthBuffer_Main, rtVelocity, cmd);\n		ara::draw_gases(*this, rtMain, depthBuffer_Main, rtVelocity, cmd);\n", where)
     text = replace(text, "		prerender_happened = false;\n\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", "		prerender_happened = false;\n		if (visibility_shading_in_compute) ara::once_of(*this).prepare(*scene, rtMain);\n\n		GraphicsDevice* device = wi::graphics::GetDevice();\n", where)
     text = replace(text, "			desc.bind_flags = BindFlag::DEPTH_STENCIL;\n			device->CreateTexture(&desc, nullptr, &depthBuffer_Main);\n", "			desc.bind_flags = BindFlag::DEPTH_STENCIL | BindFlag::SHADER_RESOURCE;\n			device->CreateTexture(&desc, nullptr, &depthBuffer_Main);\n", where)
-    frame = "ara::Once::Frame{ &depthBuffer_Main, visibilityResources.depthbuffer, &rtVelocity, &rtMain, &visibilityResources.texture_normal_roughness }"
+    frame = "ara::Once::Frame{ &depthBuffer_Main, visibilityResources.depthbuffer, &rtVelocity, &rtMain, &visibilityResources.texture_normal_roughness, &rtRaytracedDiffuse, getRaytracedDiffuseEnabled() && getRaytracedReflectionEnabled() }"
     at = text.index("				drawscene_flags\n			);\n\n			wi::profiler::EndRange(range);\n			device->EventEnd(cmd);\n\n			device->RenderPassEnd(cmd);\n")
     end = text.index("			device->RenderPassEnd(cmd);\n", at) + len("			device->RenderPassEnd(cmd);\n")
     text = text[:end] + f"			if (visibility_shading_in_compute) ara::once_of(*this).sort({frame}, visibility_main.IsForegroundObjectVisible() ? foreground_depth_range : 0, cmd);\n" + text[end:]
@@ -2040,6 +2313,8 @@ def each_pixel_once(text):
     text = replace(text, a, f"			if (visibility_shading_in_compute) ara::once_of(*this).matter({frame}, cmd);\n			else if" + a[len("			if"):], where)
     text = replace(text, "			if (rtVelocity.IsValid())\n			{\n				wi::renderer::Visibility_Velocity(", "			if (rtVelocity.IsValid() && !visibility_shading_in_compute)\n			{\n				wi::renderer::Visibility_Velocity(", where)
     text = replace(text, "				wi::renderer::Visibility_Shade(\n					visibilityResources,\n					rtMain,\n					cmd\n				);\n", f"				ara::once_of(*this).light({frame}, cmd);\n", where)
+    text = replace(text, "namespace ara { bool painting_paths(); bool ui_glass(); }\n", "namespace ara { bool painting_paths(); bool ui_glass(); }\nnamespace wi::renderer { void Postprocess_RTDiffuse(const RTDiffuseResources& res, const wi::scene::Scene& scene, const wi::graphics::Texture& output, wi::graphics::CommandList cmd, float longest, const wi::graphics::Texture* left, const wi::graphics::Texture** half); }\n", where)
+    text = replace(text, "					getRaytracedDiffuseRange()\n", f"					getRaytracedDiffuseRange(),\n					ara::once_of(*this).left_ready ? ara::once_of(*this).left : nullptr,\n					visibility_shading_in_compute && ara::once_of(*this).widens({frame}) ? ara::once_of(*this).half : nullptr\n", where)
     return replace(text, """				// In visibility compute shading, the impostors must still be drawn using rasterization:
 				wi::renderer::DrawScene(
 					visibility_main,
@@ -2088,9 +2363,9 @@ def rest_of_the_picture(text):
 
 
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiGPUBVH.cpp": software_rays, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
-           "wiGraphicsDevice_Vulkan.cpp": each(device, lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue, without_rays, watched),
+           "wiGraphicsDevice_Vulkan.cpp": each(device, lambda text: replace(text, "range.size = sizeof(uint32_t) * PUSH_CONSTANT_COUNT;", "range.size = 128; // 96 are too few for araLens.hlsli, and every card has these", "wiGraphicsDevice_Vulkan.cpp"), lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue, without_rays, watched, costs),
            "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, gather_picture, solid_bounce, surroundings, kept_light, steady_paths, dense_views, each_pixel_once, picture_count),
-           "wiRenderer.cpp": each(fine_colour, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, gather, mirrors, large, far_lights, triangle_groups, own_pass_order, seats, shown, wide_panels, lamp_bodies, lasting_maps, coloured_maps, thin_things, dense_models, rest_of_the_picture, own_shadow_maps),
+           "wiRenderer.cpp": each(fine_colour, cleared_for_nothing, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, gather, mirrors, large, far_lights, triangle_groups, own_pass_order, clear_air, seats, shown, wide_panels, lamp_bodies, lasting_maps, coloured_maps, thin_things, dense_models, rest_of_the_picture, own_shadow_maps),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, trees_in_turn, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
 
 

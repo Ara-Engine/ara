@@ -47,6 +47,8 @@ void init_ui() {
 }
 
 void clear_ui() {quads.clear();}
+// Whether anything shows what is behind it blurred, as glass does. If not, the renderer need not blur it
+bool ui_glass() {for (auto& q:quads) if (q.kind==5) return true;return false;}
 const wi::vector<uint8_t>* font_data(uint32_t font) {return font && font<=fonts.size()?&fonts[font-1]->data:nullptr;}
 
 static void upload_pages(CommandList cmd) {

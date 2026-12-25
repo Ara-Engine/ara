@@ -1674,8 +1674,8 @@ static void set_picture(AraPicture v) {
     if (changed(&AraPicture::reflections)) {
         view->setRaytracedReflectionsEnabled(v.reflections>=2);
         view->setSSREnabled(v.reflections==1);
-        view->setReflectionRoughnessCutoff(.6f); // beyond it, the blurred picture of the surroundings is as good, see traced_first in stage.py
     }
+    view->setReflectionRoughnessCutoff(gathers?.45f:.6f); // beyond it the light gathered for each pixel says more, or the blurred picture of the surroundings is as good, see AraMirrors in stage.py
     if (changed(&AraPicture::bounce)) {
         view->setSSGIEnabled(v.bounce==1);
         view->setRaytracedDiffuseEnabled(false);
@@ -1693,8 +1693,7 @@ static void set_picture(AraPicture v) {
         wi::renderer::SetShadowProps2D(std::max(256,v.shadow_size));
         wi::renderer::SetShadowPropsCube(std::max(128,v.shadow_size/4));
     }
-    wi::renderer::SetScreenSpaceShadowsEnabled(v.contact_shadows);
-    view->setScreenSpaceShadowRange(.45f); // farther up the maps know better, and a picture does not say how thick things are
+    contact=v.contact_shadows?.45f:0; // farther up the maps know better, and a picture does not say how thick things are
     static constexpr wi::renderer::Tonemap tones[]={wi::renderer::Tonemap::Reinhard,wi::renderer::Tonemap::ACES,
         wi::renderer::Tonemap::Uchimura,wi::renderer::Tonemap::Clamp};
     view->setTonemap(tones[std::clamp(v.tonemap,0,3)]);

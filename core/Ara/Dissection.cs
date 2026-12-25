@@ -17,7 +17,7 @@ static unsafe class Dissection
     internal static List<Pass> Passes { get; private set; } = [];
 
     /// <summary>How many pictures Take draws before the one it keeps.</summary>
-    internal const int Before = 20;
+    internal static readonly int Before = 4 * (int.TryParse(Environment.GetEnvironmentVariable("ARA_ROUNDS"), out int n) ? Math.Max(1, n) : 5);
     /// <summary>Times some pictures and takes the one after them apart: draw one whenever it asks for it. What it wrote stays in memory until Drop. Copies hold the card up, so the times are those of the pictures before.</summary>
     internal static IEnumerable<bool> Taking()
     {
@@ -26,7 +26,7 @@ static unsafe class Dissection
         {
             if (i % 4 == 0) Native.ara_frame_take(0); yield return true; if (i % 4 == 3) foreach (var (way, p) in Ways(Read())) (times.TryGetValue(way, out var l) ? l : times[way] = []).Add(p.Ms);
         }
-        Native.ara_frame_take(1); yield return true; foreach (var (way, p) in Ways(Read())) if (times.TryGetValue(way, out var l)) { l.Sort(); p.Ms = l[l.Count / 2]; }
+        Native.ara_frame_take(1); yield return true; foreach (var (way, p) in Ways(Read())) if (times.TryGetValue(way, out var l)) { l.Sort(); p.Ms = l[l.Count > 9 ? l.Count / 40 : l.Count / 2]; } // of many the quick ones: on a card that others use too, only those were alone
     }
     /// <summary>The passes with the names of all they are in, which says which ones are the same in two pictures.</summary>
     static IEnumerable<(string way, Pass pass)> Ways(List<Pass> all)
