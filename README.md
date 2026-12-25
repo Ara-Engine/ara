@@ -126,15 +126,15 @@ Milliseconds of the graphics card for one picture at 1920×1080 with 0.2.3, Dece
 | `wilds` | the valley, 6 s | 54.2 | 33.2 | 24.0 | 6.2 |
 | `breach` | in the compound, 4 s | 45.0 | 29.7 | 19.1 | 5.2 |
 | `coast` | on the grid when dry, 6 s | 42.0 | 30.7 | 21.3 | 5.2 |
-| `coast` | on the grid in rain, 6 s | 64.0 | 47.7 | 32.9 | 7.8 |
-| `coast` | the race in rain, 24 s | 77.3 | 58.5 | 41.9 | 8.3 |
+| `coast` | on the grid in rain, 6 s | 64.0 | 47.7 | 32.9 | 8.1 |
+| `coast` | the race in rain, 24 s | 77.3 | 58.5 | 41.9 | 8.4 |
 | `void` | the last battle, 30 s | 29.8 | 22.1 | 15.1 | 3.7 |
 | `splash` | the first round, 6 s | 55.3 | 41.2 | 32.0 | 6.1 |
 | `bastion` | the last wave, 14 towers, 7 s | 48.1 | 31.6 | 22.7 | 7.0 |
 | `ember` | a fight in the court, 6 s | 53.3 | 32.7 | 21.2 | 5.9 |
 | `burrow` | in the snow, 9 s | 49.1 | 34.0 | 23.3 | 6.0 |
 | `burrow` | in a cave by lamplight, 8 s | 44.5 | 28.0 | 17.9 | 5.4 |
-| `museum` | in the hall by flashlight, 5 s | 50.4 | 31.3 | 19.4 | 6.7 |
+| `museum` | in the hall by flashlight, 5 s | 50.4 | 31.3 | 19.4 | 6.1 |
 | `foundry` | iron runs into the moulds, 21 s | 43.8 | 28.8 | 17.9 | 6.5 |
 | `works` | a factory at noon, 3 s | 27.4 | 19.9 | 11.8 | 4.0 |
 
