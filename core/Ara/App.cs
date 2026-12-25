@@ -75,7 +75,7 @@ public static unsafe class App
     public static int Failures { get; internal set; }
     /// <summary>Errors that stop the game's start, such as a broken shader.</summary>
     static Action? start;
-    static bool quit; internal static bool Ended => quit;
+    static bool stands, quit; internal static bool Ended => quit;
     static float accumulator;
     static Assembly game = typeof(App).Assembly;
     internal static Assembly Game => game;
@@ -126,7 +126,7 @@ public static unsafe class App
         }
         catch (Unknown e) { Log.Error(e.Message); return 2; }
         catch (Exception e) { Log.Error(e); Tell($"{Title} has to close", $"{e.GetType().Name}: {e.Message}"); return 1; }
-        finally { Recording.End(); Net.Leave(); World.Clear(); Native.ara_shutdown(); if (DataRoot != home) try { Directory.Delete(DataRoot, true); } catch (IOException) { } }
+        finally { if (stands) { Recording.End(); Net.Leave(); World.Clear(); Native.ara_shutdown(); } if (DataRoot != home) try { Directory.Delete(DataRoot, true); } catch (IOException) { } }
     }
     /// <summary>Somebody asked for something by a name that nothing has.</summary>
     internal sealed class Unknown(string text) : ArgumentException(text);
@@ -297,7 +297,7 @@ public static unsafe class App
         };
         int result = Native.ara_init(&init);
         Marshal.FreeCoTaskMem(title); Marshal.FreeCoTaskMem(path); Marshal.FreeCoTaskMem(log); Marshal.FreeCoTaskMem(pipelines);
-        DrainLog();
+        DrainLog(); stands = result == 0;
         if (result == 0 && options.Truth > 0) Native.ara_truth(1); if (result == 0) Native.ara_seed(options.Seed);
         if (result == 0) { Shaders.Register(); Keep(); if (!options.Test) { Model.Ahead(); if (!options.Edit) Late.Ahead(); } }
         if (result != 0)
@@ -520,7 +520,7 @@ public static unsafe class App
         if (tool == null) World.Sync(); long ready = Stopwatch.GetTimestamp();
         if (tool == null) Native.ara_render(dt); else Native.ara_render_ui(); spent = (ticks, Stopwatch.GetElapsedTime(began, ticked).TotalMilliseconds, Stopwatch.GetElapsedTime(ticked, ready).TotalMilliseconds, Stopwatch.GetElapsedTime(ready).TotalMilliseconds);
         // A capture must never miss something whose shader is still being made.
-        while (Headless && Native.ara_pending() > 0) { while (Native.ara_pending() > 0) Thread.Sleep(1); World.Hold(0); }
+        while (Headless && Native.ara_pending() > 0) { while (Native.ara_pending() > 0) Thread.Sleep(1); Native.ara_again(); World.Hold(0); }
         Input.EndFrame();
         DrainLog();
     }
@@ -830,7 +830,7 @@ static class Shaders
     // with those of the engine, to which its own look plain, while another process makes the right ones for the next start. They hold what the game uses: names in its files, and what
     // earlier runs used. The folder "rays" keeps the surfaces as they were compiled, "next" is where the other process works, and rays.txt says for what the present ones were made.
     const string Table = "araGame.hlsli";
-    static readonly (string file, string a, string b, bool pixel, int model)[] seers = [("rtreflectionCS", "", "", false, 65), ("rtdiffuseCS", "", "", false, 65), ("ddgi_raytraceCS_rtapi", "", "", false, 65), ("envMapPS", "", "", true, 50),
+    static readonly (string file, string a, string b, bool pixel, int model)[] seers = [("araMirrorCS", "", "", false, 65), ("araMirrorHitsCS", "", "", false, 65), ("araGatherHitsCS", "", "", false, 65), ("ddgi_raytraceCS_rtapi", "", "", false, 65), ("envMapPS", "", "", true, 50),
         .. from file in (string[])["visibility_surfaceCS", "visibility_velocityCS"] from kind in (string[])["", "WATER", "CLEARCOAT", "TERRAINBLENDED"] where kind == "" || file == "visibility_surfaceCS"
            from id in (string[])["PRIMITIVEID_UNIFORM", "PRIMITIVEID_DIVERGENT"] select (file, kind, id, false, 60)];
     static string Compiled((string file, string a, string b, bool, int) s) => s.file + (s.a != "" ? "_" + s.a : "") + (s.b != "" ? "_" + s.b : "");
@@ -843,7 +843,7 @@ static class Shaders
     internal static void Ready() { later?.Invoke(); later = null; }
     static void See(string engine, string cache, string table, SortedDictionary<string, byte[]> texts, Work work)
     {
-        string next = Path.Combine(cache, "next"), note = Path.Combine(cache, "rays.txt"), done = Path.Combine(next, "done.txt"), wrong = Path.Combine(next, "wrong.txt"), first = Path.Combine(engine, "spirv", "rtreflectionCS.cso");
+        string next = Path.Combine(cache, "next"), note = Path.Combine(cache, "rays.txt"), done = Path.Combine(next, "done.txt"), wrong = Path.Combine(next, "wrong.txt"), first = Path.Combine(engine, "spirv", "araMirrorHitsCS.cso");
         void Put(string folder) { Write(Path.Combine(folder, "shaders", Table), System.Text.Encoding.UTF8.GetBytes(table)); foreach (var (name, text) in texts) Write(Path.Combine(folder, "shaders", "rays", name), text); }
         if (!File.Exists(first)) { Put(cache); return; } // whoever works on the engine has none yet
         static string Read(string file) { try { return File.ReadAllText(file); } catch (IOException) { return ""; } }
@@ -855,7 +855,7 @@ static class Shaders
             Write(Path.Combine(cache, "shaders", Table), File.ReadAllBytes(Path.Combine(folder, "shaders", Table)));
             if (Path.Combine(folder, "shaders", "rays") is var kept && Directory.Exists(kept)) foreach (var f in Directory.GetFiles(kept)) Write(Path.Combine(cache, "shaders", "rays", Path.GetFileName(f)), File.ReadAllBytes(f));
             foreach (var name in seen) foreach (var end in (string[])[".wishadermeta", ".cso"]) if (Path.Combine(folder, "spirv", name + end) is var f && File.Exists(f) && (folder != engine || File.GetLastWriteTimeUtc(f) >= newest) /* else the engine has not compiled its own yet */) Replace(f, Path.Combine(cache, "spirv", name + end), DateTime.UtcNow);
-            File.WriteAllText(note, have = mark);
+            Write(note, System.Text.Encoding.UTF8.GetBytes(have = mark));
         }
         bool Finish() { if (Read(done) is not { Length: > 0 } made || made == have || !made.StartsWith(from)) return false; Take(next, made); return true; }
         if (work != Work.Now) { Finish(); if (!have.StartsWith(from)) Take(engine, from); }
@@ -951,9 +951,8 @@ static class Shaders
     }
     static void Write(string path, byte[] data)
     {
-        if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(data)) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        for (int tries = 0; ; ++tries) try { File.WriteAllBytes(path, data); break; } catch (IOException) when (tries < 50) { Thread.Sleep(20); }
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!); // another copy of the game may be writing the same
+        for (int tries = 0; ; ++tries) try { if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(data)) File.WriteAllBytes(path, data); break; } catch (IOException) when (tries < 50) { Thread.Sleep(20); }
     }
     /// <summary>newer: leave what is there unless the other is newer, instead of making both the same.</summary>
     static void Mirror(string from, string to, Func<string, bool> which, bool newer = false)
@@ -970,7 +969,6 @@ static class Shaders
     static void Replace(string from, string to, DateTime time)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(to)!); var part = $"{to}.{Environment.ProcessId}";
-        File.Copy(from, part, true); File.SetLastWriteTimeUtc(part, time);
-        for (int tries = 0; ; ++tries) try { File.Move(part, to, true); break; } catch (Exception e) when (e is IOException or UnauthorizedAccessException && tries < 50) { Thread.Sleep(20); }
+        for (int tries = 0; ; ++tries) try { File.Copy(from, part, true); File.SetLastWriteTimeUtc(part, time); File.Move(part, to, true); break; } catch (Exception e) when (e is IOException or UnauthorizedAccessException && tries < 50) { Thread.Sleep(20); }
     }
 }

@@ -862,6 +862,8 @@ bool ara::plume_box(uint64_t id,wi::primitive::AABB& box) {
     box=wi::primitive::AABB::Merge(it->second.now,it->second.before);
     return box._min.x<=box._max.x;
 }
+static bool again=false;
+ARA void ara_again() {again=true;}
 ARA void ara_render(float dt) {
     using Clock=std::chrono::steady_clock;
     auto start=Clock::now();
@@ -898,7 +900,8 @@ ARA void ara_render(float dt) {
     bool flat=flat_on();
     if (!flat) {
         for (auto& r:ribbons_drawn) wi::renderer::DrawTrail(r.get());
-        ++wi::renderer::ara_pictures;
+        if (!again) ++wi::renderer::ara_pictures;
+        again=false;
         wi::renderer::SetDDGIBlendSpeed(lamps_changed(dt));
         wi::scene::new_turns=probe_turns(camera.Eye);
         scene->ddgi.grid_min=camera.Eye; // the probes of the bounced light lie around it, see araProbes.hlsli

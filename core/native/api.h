@@ -66,6 +66,7 @@ ARA void ara_veil(int on);                                                 // wh
 ARA void ara_render(float dt);                                             // update the scene, draw, composite the UI, present
 ARA void ara_keep_shaders();                                                // write what the driver has finished to that file, in the background
 ARA int ara_loading(int on);                                               // nobody watches: each frame makes only a share of what the level needs, so that none keeps the card for long. Returns how much is left
+ARA void ara_again();                                                       // the next picture is the last one once more, now that its shaders are there: it does not count, so that all after it are the same as if nobody had waited
 ARA int ara_pending();                                                     // shaders still being prepared for something that was drawn
 ARA void ara_surface(int id,const char* name,const char* file,int traits); // one surface function. Ids start at 1. traits: 1 has a Vertex function, 2 a Keep function, 4 reflects no light
 ARA void ara_surface_reload(int id);

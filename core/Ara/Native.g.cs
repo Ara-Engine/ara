@@ -810,6 +810,7 @@ internal static unsafe partial class Native
     [DllImport(Library)] public static extern void ara_render(float dt);
     [DllImport(Library)] public static extern void ara_keep_shaders();
     [DllImport(Library)] public static extern int ara_loading(int on);
+    [DllImport(Library)] public static extern void ara_again();
     [DllImport(Library)] public static extern int ara_pending();
     [DllImport(Library)] public static extern void ara_surface(int id, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string file, int traits);
     [DllImport(Library)] public static extern void ara_surface_reload(int id);
