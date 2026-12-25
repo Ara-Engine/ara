@@ -2085,6 +2085,18 @@ def dense_views(text):
     return replace(text, "		wi::renderer::UpdateVisibility(visibility_main);\n", "		wi::renderer::UpdateVisibility(visibility_main);\n		wi::renderer::ChooseClusters(visibility_main);\n", where)
 
 
+def roofs_first(text):
+    """What is wet in the rain lies under no roof, and the map of the roofs is one of the shadow maps. The materials ask it, so in the rain the shadow maps are drawn before them. On a card with
+    two queues they were being drawn at that very moment, and dry walls got wet squares. Without rain both go on side by side."""
+    where = "wiRenderPath3D.cpp"
+    a, b = text.index("		// Shadow maps:\n		CommandList cmd_shadowmap;\n"), text.index("		if (wi::renderer::GetVXGIEnabled() && getSceneUpdateEnabled())\n")
+    maps = replace(text[a:b], "		CommandList cmd_shadowmap;\n		if (getShadowsEnabled())\n		{\n", "		CommandList cmd_shadowmap;\n		const bool raining = scene->weather.rain_amount > 0;\n		const auto draw_shadow_maps = [&]\n		{\n			if (!getShadowsEnabled())\n				return;\n", where)
+    maps = replace(maps, "			});\n		}\n", "			});\n		};\n", where)
+    text = text[:a] + "		if (!raining)\n			draw_shadow_maps();\n\n" + text[b:]
+    return replace(text, "		cmd = device->BeginCommandList(QUEUE_COMPUTE);\n		device->WaitCommandList(cmd, cmd_maincamera_prepass);\n",
+                   maps.rstrip() + "\n		if (raining)\n			draw_shadow_maps();\n\n		cmd = device->BeginCommandList(QUEUE_COMPUTE);\n		device->WaitCommandList(cmd, cmd_maincamera_prepass);\n		if (raining && cmd_shadowmap.IsValid())\n			device->WaitCommandList(cmd, cmd_shadowmap);\n", where)
+
+
 def dense_models(text):
     """Draw what has clusters with them, see clusters.cpp. Things with holes, wind in them or points that move stay with their index buffer. The picture and its depth must agree on that, shadows need not.
     The renderer lets a shader choose the clusters, which costs more for every single thing that is drawn than all the choosing on the processor."""
@@ -2364,7 +2376,7 @@ def rest_of_the_picture(text):
 
 patches = {"wiJobSystem.cpp": quiet_end, "wiOcean.cpp": true_sea, "wiGPUBVH.cpp": software_rays, "wiEmittedParticle.cpp": coarse_haze, "wiScene_Components.cpp": each(light_ray_mesh, dense_mesh),
            "wiGraphicsDevice_Vulkan.cpp": each(device, lambda text: replace(text, "range.size = sizeof(uint32_t) * PUSH_CONSTANT_COUNT;", "range.size = 128; // 96 are too few for araLens.hlsli, and every card has these", "wiGraphicsDevice_Vulkan.cpp"), lent_scratch, clear_in_turn, spoken_checks, clear_some, dense_card, depth_read_directly, one_queue, without_rays, watched, costs),
-           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, gather_picture, solid_bounce, surroundings, kept_light, steady_paths, dense_views, each_pixel_once, picture_count),
+           "wiRenderPath3D.cpp": each(lambda text: fine_colour(text).replace("wi::renderer::wi::", "wi::"), dry_eyes, camera_images, gather_picture, solid_bounce, surroundings, kept_light, steady_paths, dense_views, roofs_first, each_pixel_once, picture_count),
            "wiRenderer.cpp": each(fine_colour, cleared_for_nothing, shade_in_order, cloud_noises, random_grid, on_demand_pipelines, light_rays, lasting_shelter, bright_histogram, far_pictures, figures, sky_probe, sky_pace, steady_rays, little_by_little, probes_in_turn, gather, mirrors, large, far_lights, triangle_groups, own_pass_order, clear_air, seats, shown, wide_panels, lamp_bodies, lasting_maps, coloured_maps, thin_things, dense_models, rest_of_the_picture, own_shadow_maps),
            "wiScene.cpp": each(no_rain_particles, no_ghosts, light_ray_scene, trees_in_turn, figure_levels, bent_levels, far_picture_store, sky_probe_store, probe_shells, dense_scene)}
 

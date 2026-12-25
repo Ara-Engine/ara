@@ -6,6 +6,7 @@ Better light, liquids and smoke that move, scans with millions of triangles as t
 - **Without ray tracing hardware** the same picture takes 5.8 ms by day.
 - **The colour of moving things follows at once.** Light that a passing red wall or a swinging lamp throws on the floor was seconds late. Now it is there in half a second, and does not linger either: the glow of an explosion ends with it.
 - **Clean edges behind what moves.** The corner of wall and ceiling behind a turning fan no longer shows a faint lace. Snow and grass have no dark specks, and a sleeve no torn shadow.
+- **Smooth smoke.** Thick smoke shades itself without a fine grid. And in the rain dry walls under a roof no longer get wet squares, which happened on graphics cards that work out two things at a time.
 - `ara shot --noise` tells the same right after an update as later, two copies of a game can start at the same moment, and a game that cannot start says why instead of crashing after it.
 
 If you still have 0.1 or 0.2.0 and the Hub is gone after an update, start it again: it is the new one by then. Since 0.2.1 it comes back by itself.

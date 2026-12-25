@@ -698,8 +698,8 @@ def haze_corner(text, mesh=False):
 
 def ball_shadow(text):
     """A puff casts the shadow of a ball. The flat picture that faces the sun sinks into the ground behind it, which cut the shadow off along a
-    straight line. So the picture stands at the front of the ball, and every texel remembers another depth inside it: seen through the soft
-    edge of the shadow they add up, and what lies deeper in the smoke gets less light."""
+    straight line. So the picture stands at the front of the ball, and its texels remember the front and the back in turn, see AraTint: what
+    lies deeper in the smoke gets less light."""
     text = replace(text, "	VertextoPixel Out;\n", "	VertextoPixel Out;\n	Out.light = 0; Out.air = 0;\n", "particle")
     return replace(text, "	Out.pos = mul(camera.view_projection, Out.pos);\n", """	Out.pos = mul(camera.view_projection, Out.pos);
 	float4 ara_front = mul(camera.view_projection, float4(position + mul(float3(0, 0, -0.45 * particleSize), (float3x3)camera.view), 1));
@@ -711,7 +711,7 @@ def ball_shadow(text):
 
 def ball_depth(text):
     text = replace(text, "	color.rgb = lerp(1, color.rgb, opacity);\n", "	if (material.userdata.w & 1) color.rgb = 1; // these hold light from three sides, not a colour\n	color.rgb = lerp(1, color.rgb, opacity);\n", "particle")
-    return replace(text, "	color.a = input.pos.z; // secondary depth\n", "	color.a = input.pos.z - input.light.x * 2.2 * InterleavedGradientNoise(input.pos.xy, 0); // secondary depth, see ball_shadow\n", "particle")
+    return replace(text, "	color.a = input.pos.z; // secondary depth\n", "	color.a = input.pos.z - input.light.x * 2.2 * ((uint(input.pos.x) + uint(input.pos.y)) & 1); // secondary depth: the front and the back of the ball in turn, see AraTint\n", "particle")
 
 
 def volume_sprites(text):
@@ -823,6 +823,27 @@ def light_range(text):
 def shadow_colours(text):
     """What glass lets through is only looked up in maps that hold some, see coloured_maps in renderer.py."""
     text = replace(text, "half2 radius, min16uint2 pixel)\n", "half2 radius, min16uint2 pixel, bool glass)\n", "shadowHF")
+    text = replace(text, "inline half3 sample_shadow(float2 uv, float cmp, float4 uv_clamping,", """// What is left of the light behind glass and smoke. The texels of a puff remember the front and the back of its ball in turn, see ball_depth: between the two it gets darker little by little
+inline half3 AraTint(Texture2D<half4> map, float2 uv, float4 border, float cmp)
+{
+	const float2 at = uv * GetFrame().shadow_atlas_resolution - 1.5, first = floor(at), part = at - first;
+	const bool odd = (int(first.x) + int(first.y)) & 1;
+	float behind = 0;
+	float3 colour = 0;
+	for (uint i = 0; i < 4; ++i) // three by three texels, wherever they begin
+	{
+		const float2 place = clamp((first + 1 + 2 * float2(i & 1, i >> 1)) * GetFrame().shadow_atlas_resolution_rcp, border.xy, border.zw);
+		const float2 x = i & 1 ? float2(1, part.x) : float2(1 - part.x, 1), y = i & 2 ? float2(1, part.y) : float2(1 - part.y, 1);
+		const float share = (x.x + x.y) * (y.x + y.y);
+		const float4 deep = map.GatherAlpha(sampler_linear_clamp, place);
+		const float one = max(deep.x, deep.z), other = max(deep.y, deep.w), front = odd ? one : other, back = odd ? other : one;
+		behind += saturate((front - cmp) / max(back > 0 ? front - back : 0, 1e-6)) * share;
+		colour += map.SampleLevel(sampler_linear_clamp, place, 0).rgb * share;
+	}
+	return lerp(1, colour / 9, behind / 9);
+}
+
+inline half3 sample_shadow(float2 uv, float cmp, float4 uv_clamping,""", "shadowHF")
     a, b = text.index("	half3 shadow = 0;\n	const half cmpf16 = (half)cmp;\n"), text.index("// This is used to clamp the uvs to last texel center")
     text = text[:a]+"""	half3 shadow = 0;
 #ifdef DISABLE_SOFT_SHADOWMAP
@@ -839,22 +860,13 @@ def shadow_colours(text):
 	const float2 spread = GetFrame().shadow_atlas_resolution_rcp.xy * mad(radius, 8, 2); // remap radius to try to match ray traced shadow result
 	[branch]
 	if (glass)
-	{
-		[loop]
-		for (min16uint i = 0; i < soft_shadow_sample_count; ++i)
-		{
-			const float2 at = clamp(mad(vogel_points[i], spread, uv), uv_clamping.xy, uv_clamping.zw);
-			const half4 tint = texture_shadowatlas_transparent.SampleLevel(sampler_linear_clamp, at, 0);
-			shadow += texture_shadowatlas.SampleCmpLevelZero(sampler_cmp_depth, at, cmp).r * lerp(1, tint.rgb, step((half)cmp, tint.a));
-		}
-	}
-	else
-	{
-		[loop]
-		for (min16uint i = 0; i < soft_shadow_sample_count; ++i)
-			shadow += texture_shadowatlas.SampleCmpLevelZero(sampler_cmp_depth, clamp(mad(vogel_points[i], spread, uv), uv_clamping.xy, uv_clamping.zw), cmp).r;
-	}
-	return shadow * soft_shadow_sample_count_rcp;
+		shadow = AraTint(texture_shadowatlas_transparent, uv, uv_clamping, cmp);
+	else shadow = 1;
+	half open = 0;
+	[loop]
+	for (min16uint i = 0; i < soft_shadow_sample_count; ++i)
+		open += texture_shadowatlas.SampleCmpLevelZero(sampler_cmp_depth, clamp(mad(vogel_points[i], spread, uv), uv_clamping.xy, uv_clamping.zw), cmp).r;
+	return shadow * open * soft_shadow_sample_count_rcp;
 #endif
 }
 

@@ -122,11 +122,11 @@ Milliseconds of the graphics card for one picture at 1920×1080 with 0.2.3, Dece
 
 | Example | Moment | 760M High | 760M Medium | 760M Low | RTX 4070 SUPER High |
 |---|---|---|---|---|---|
-| `start` | after 4 s | 40.3 | 27.5 | 19.8 | 4.3 |
+| `start` | after 4 s | 40.3 | 27.5 | 19.8 | 4.2 |
 | `wilds` | the valley, 6 s | 54.2 | 33.2 | 24.0 | 6.2 |
 | `breach` | in the compound, 4 s | 45.0 | 29.7 | 19.1 | 5.2 |
 | `coast` | on the grid when dry, 6 s | 42.0 | 30.7 | 21.3 | 5.2 |
-| `coast` | on the grid in rain, 6 s | 64.0 | 47.7 | 32.9 | 8.7 |
+| `coast` | on the grid in rain, 6 s | 64.0 | 47.7 | 32.9 | 7.8 |
 | `coast` | the race in rain, 24 s | 77.3 | 58.5 | 41.9 | 8.3 |
 | `void` | the last battle, 30 s | 29.8 | 22.1 | 15.1 | 3.7 |
 | `splash` | the first round, 6 s | 55.3 | 41.2 | 32.0 | 6.1 |
@@ -153,7 +153,7 @@ With ray tracing hardware:
 | | FLIP by day | FLIP at night | By day | At night |
 |---|---|---|---|---|
 | Ara High | 0.128 | 0.108 | 4.4 ms | 5.8 ms |
-| Ara Ultra | **0.123** | **0.106** | 6.2 ms | 7.8 ms |
+| Ara Ultra | **0.123** | **0.106** | 5.4 ms | 6.7 ms |
 | Unreal 5.7 High | 0.201 | 0.208 | 6.1 ms | 8.5 ms |
 | Unreal 5.7 Epic | 0.159 | 0.221 | 8.3 ms | 11.2 ms |
 | Unity 6.7 HDRP, ray traced | 0.334 | 0.152 | 25.7 ms | 37.5 ms |

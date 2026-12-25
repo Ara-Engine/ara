@@ -72,7 +72,7 @@ Milliseconds by day:
 | | hall | statue | table | court | lion |
 |---|---|---|---|---|---|
 | Ara High | 4.8 | 4.4 | 5.0 | 3.3 | 4.7 |
-| Ara Ultra | 5.9 | 5.4 | 8.0 | 4.5 | 7.4 |
+| Ara Ultra | 5.9 | 5.4 | 6.2 | 3.7 | 5.8 |
 | Unreal 5.7 High | 6.8 | 5.7 | 6.7 | 5.4 | 6.0 |
 | Unreal 5.7 Epic | 9.0 | 8.1 | 8.9 | 7.1 | 8.4 |
 | Unity 6.7 HDRP, ray traced | 29.5 | 24.7 | 27.9 | 22.1 | 24.4 |
@@ -89,7 +89,7 @@ Milliseconds at night:
 | | hall | statue | table | court | lion |
 |---|---|---|---|---|---|
 | Ara High | 6.5 | 6.0 | 6.4 | 4.1 | 6.0 |
-| Ara Ultra | 8.3 | 7.7 | 9.2 | 5.0 | 8.6 |
+| Ara Ultra | 7.3 | 6.9 | 7.4 | 4.0 | 7.8 |
 | Unreal 5.7 High | 8.6 | 8.6 | 9.4 | 6.8 | 9.2 |
 | Unreal 5.7 Epic | 11.9 | 11.3 | 12.4 | 8.3 | 11.9 |
 | Unity 6.7 HDRP, ray traced | 40.7 | 36.5 | 39.3 | 31.4 | 39.8 |
