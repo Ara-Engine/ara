@@ -118,25 +118,25 @@ After a change in `core/native`, `core/shaders`, `core/stage.py` or `core/render
 
 ## Speed
 
-Milliseconds of the graphics card for one picture at 1920×1080, December 2026, taken from `--stats` at the moment named. The small chip is a Radeon 760M, the graphics inside a Ryzen 5 7640HS with no memory of its own. The RTX 4070 SUPER ran the published 0.2.2 on Windows. Other programs were open on both computers: the small chip had one run each, and the next one differs by up to 15 %; the RTX had four to seven, and the quickest counts.
+Milliseconds of the graphics card for one picture at 1920×1080 with 0.2.3, December 2026, taken from `--stats` at the moment named. The small chip is a Radeon 760M, the graphics inside a Ryzen 5 7640HS with no memory of its own; it had one or two runs each, and the next one differs by up to 10 %. The RTX 4070 SUPER ran on Windows, three or more times each, and the quickest counts.
 
 | Example | Moment | 760M High | 760M Medium | 760M Low | RTX 4070 SUPER High |
 |---|---|---|---|---|---|
-| `start` | after 4 s | 47.1 | 30.6 | 20.2 | 5.7 |
-| `wilds` | the valley, 6 s | 57.2 | 35.8 | 25.5 | 7.8 |
-| `breach` | in the compound, 4 s | 49.8 | 31.0 | 20.4 | 6.9 |
-| `coast` | on the grid when dry, 6 s | 46.4 | 31.7 | 21.8 | 6.3 |
-| `coast` | on the grid in rain, 6 s | 68.4 | 45.8 | 31.3 | 10.2 |
-| `coast` | the race in rain, 24 s | 82.7 | 56.8 | 40.6 | 9.9 |
-| `void` | the last battle, 30 s | 36.8 | 24.1 | 15.9 | 4.7 |
-| `splash` | the first round, 6 s | 59.0 | 41.9 | 31.7 | 7.5 |
-| `bastion` | the last wave, 14 towers, 7 s | 55.1 | 34.4 | 23.3 | 9.8 |
-| `ember` | a fight in the court, 6 s | 59.5 | 34.5 | 22.0 | 9.5 |
-| `burrow` | in the snow, 9 s | 53.7 | 35.6 | 23.5 | 6.7 |
-| `burrow` | in a cave by lamplight, 8 s | 51.0 | 29.5 | 19.9 | 6.9 |
-| `museum` | in the hall by flashlight, 5 s | 56.0 | 32.5 | 20.4 | 8.0 |
-| `foundry` | iron runs into the moulds, 21 s | 48.7 | 29.2 | 18.0 | 7.5 |
-| `works` | a factory at noon, 3 s | 33.3 | 21.3 | 12.8 | 4.4 |
+| `start` | after 4 s | 40.3 | 27.5 | 19.8 | 4.3 |
+| `wilds` | the valley, 6 s | 54.2 | 33.2 | 24.0 | 6.2 |
+| `breach` | in the compound, 4 s | 45.0 | 29.7 | 19.1 | 5.2 |
+| `coast` | on the grid when dry, 6 s | 42.0 | 30.7 | 21.3 | 5.2 |
+| `coast` | on the grid in rain, 6 s | 64.0 | 47.7 | 32.9 | 8.7 |
+| `coast` | the race in rain, 24 s | 77.3 | 58.5 | 41.9 | 8.3 |
+| `void` | the last battle, 30 s | 29.8 | 22.1 | 15.1 | 3.7 |
+| `splash` | the first round, 6 s | 55.3 | 41.2 | 32.0 | 6.1 |
+| `bastion` | the last wave, 14 towers, 7 s | 48.1 | 31.6 | 22.7 | 7.0 |
+| `ember` | a fight in the court, 6 s | 53.3 | 32.7 | 21.2 | 5.9 |
+| `burrow` | in the snow, 9 s | 49.1 | 34.0 | 23.3 | 6.0 |
+| `burrow` | in a cave by lamplight, 8 s | 44.5 | 28.0 | 17.9 | 5.4 |
+| `museum` | in the hall by flashlight, 5 s | 50.4 | 31.3 | 19.4 | 6.7 |
+| `foundry` | iron runs into the moulds, 21 s | 43.8 | 28.8 | 17.9 | 6.5 |
+| `works` | a factory at noon, 3 s | 27.4 | 19.9 | 11.8 | 4.0 |
 
 A window picks a quality for the card by itself, and players can change it. Start to the first picture takes 1 to 6 seconds on both systems. The very first start on a computer compiles the shaders it needs, which took 13 seconds here and 23 on the PC with Windows; the rest follows in the background while the game runs, and all games share them.
 
@@ -146,33 +146,33 @@ One room with 5.69 million triangles, sun, sky and lamps, from one file and with
 
 ![The room path traced, in Ara, in Unreal and in Unity](docs/pictures/compare.jpg)
 
-FLIP says how different a picture looks to the eye from the path traced one: 0 is the same, 1 is another picture. Each number is the mean of five views. The times are an RTX 4070 SUPER at 2560×1440, all taken in one night.
+FLIP says how different a picture looks to the eye from the path traced one: 0 is the same, 1 is another picture. Each number is the mean of five views. The times are an RTX 4070 SUPER at 2560×1440. Other programs used the card now and then, so every view ran several times on two days, and the quickest run counts, for Ara and Unreal alike; of Unity's 400 pictures the quickest 40.
 
 With ray tracing hardware:
 
 | | FLIP by day | FLIP at night | By day | At night |
 |---|---|---|---|---|
-| Ara High | 0.129 | 0.116 | 8.1 ms | 8.6 ms |
-| Ara Ultra | **0.125** | **0.114** | 10.4 ms | 10.3 ms |
-| Unreal 5.7 High | 0.201 | 0.208 | 6.3 ms | 8.6 ms |
-| Unreal 5.7 Epic | 0.159 | 0.221 | 8.3 ms | 11.3 ms |
+| Ara High | 0.128 | 0.108 | 4.4 ms | 5.8 ms |
+| Ara Ultra | **0.123** | **0.106** | 6.2 ms | 7.8 ms |
+| Unreal 5.7 High | 0.201 | 0.208 | 6.1 ms | 8.5 ms |
+| Unreal 5.7 Epic | 0.159 | 0.221 | 8.3 ms | 11.2 ms |
 | Unity 6.7 HDRP, ray traced | 0.334 | 0.152 | 25.7 ms | 37.5 ms |
 
 Without it, as on an older card. Ara High follows the same rays through the same triangles in compute shaders, so the picture stays the same and only the time changes. Unreal's software Lumen follows rays through simplified distance fields.
 
 | | FLIP by day | FLIP at night | By day | At night |
 |---|---|---|---|---|
-| Ara High | **0.129** | **0.116** | 10.3 ms | 10.9 ms |
-| Ara Medium | 0.224 | 0.148 | 4.0 ms | 4.2 ms |
-| Ara Low | 0.226 | 0.152 | 2.6 ms | 2.9 ms |
-| Unreal 5.7 High | 0.446 | 0.202 | 6.4 ms | 8.9 ms |
-| Unreal 5.7 Epic | 0.401 | 0.202 | 9.1 ms | 12.1 ms |
+| Ara High | **0.129** | **0.109** | 5.8 ms | 7.3 ms |
+| Ara Medium | 0.227 | 0.133 | 3.1 ms | 3.6 ms |
+| Ara Low | 0.228 | 0.138 | 2.2 ms | 2.3 ms |
+| Unreal 5.7 High | 0.446 | 0.202 | 6.0 ms | 8.9 ms |
+| Unreal 5.7 Epic | 0.401 | 0.202 | 9.1 ms | 11.4 ms |
 | Unity 6.7 HDRP, screen space | 0.279 | 0.130 | 22.3 ms | 32.5 ms |
 | Unity 6.7 HDRP, baked probes | 0.273 | 0.129 | 13.0 ms | 23.2 ms |
 
 High, Ultra and both other engines draw every pixel here. Medium and Low draw fewer and work out the rest from the pictures before. In a game High does so too above 2.4 million pixels, which makes it faster than in this table.
 
-So Ara comes nearest to the path tracer in both tables, and with ray tracing hardware Ara High takes about as long as Unreal Epic. Unreal High is faster and further away, and at night Unity comes nearly as close as Ara, in twice the time or more. One room is not every game: Unreal draws finer shade in the folds of the statue and is a little closer in the garden, it ran from its editor's program instead of a packed game, and Unity has nothing like Nanite, so it draws every triangle of the two scanned statues. Each view by itself, everything needed to repeat this and what went wrong on the way is in [core/tools/compare](core/tools/compare).
+So Ara comes nearest to the path tracer in both tables, and with ray tracing hardware Ara High is also the quickest: about a quarter less time than Unreal High by day and a third less at night, and little more than half the time of Unreal Epic, which comes closer to the truth by day than Unreal High. Without that hardware it takes about as long as Unreal High by day and less at night. One room is not every game: Unreal draws finer shade in the folds of the statue and is a little closer in the garden, it ran from its editor's program instead of a packed game, and Unity has nothing like Nanite, so it draws every triangle of the two scanned statues. Each view by itself, everything needed to repeat this and what went wrong on the way is in [core/tools/compare](core/tools/compare).
 
 In your own game `ara shot . out.png --truth` puts a path traced picture of the same moment beside Ara's, and says how far apart the two are.
 

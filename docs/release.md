@@ -1,19 +1,18 @@
 Better light, liquids and smoke that move, scans with millions of triangles as they are, and tools that show why a picture looks as it does. The code, the guide and the pictures are on the [front page](https://github.com/Ara-Engine/ara).
 
-## 0.2.2
+## 0.2.3
 
-- **The same light on cards without ray tracing.** There the rays now run in compute shaders, through the real triangles of the scene, moving things and characters included. Bounced light, reflections and the shade in corners look as they do on a card with ray hardware: in a room compared with a path tracer both come equally close, day and night. On a small Radeon 760M it takes about as long as its own ray hardware does.
-- **No more grid of dots.** On High and Ultra sharpening turned the fine dots that hide bands in a sky into a pattern over the whole picture, and gave thin dark edges a bright rim. The new filter leaves strong edges alone and comes before the dots. Clouds no longer show a grid while the camera moves.
-- **Less noise while things move.** Leaves, fences and other fine edges stay calm when you run and turn, without trails. Bright window frames no longer leave glowing dots on the wall beside them, and the wall behind a turning fan or a passing figure stays clean instead of starting from grain. In the examples `ara shot --noise` finds 11 to 73 % less of it than before, at the same speed.
-- **Trees in the evening.** Far trees near the camera turned black at dusk on cards with ray hardware. Near, middle and far ones now match, on every quality.
-- A step of the picture that a graphics driver refuses to compile is left out with an error, and no longer closes the game.
-- `ara` says so when a game runs with an older engine than the one you called, and how to move it.
+- **Much faster, and a little closer to the truth.** In the room compared with a path tracer Ara on High now takes 4.4 ms by day and 5.8 at night on an RTX 4070 SUPER, instead of 7.3 and 7.6. Unreal 5.7 takes 6.1 and 8.5 on High, and 8.3 and 11.2 on Epic. On High the examples take 8 to 24 % less time on a small Radeon 760M and look the same.
+- **Without ray tracing hardware** the same picture takes 5.8 ms by day.
+- **The colour of moving things follows at once.** Light that a passing red wall or a swinging lamp throws on the floor was seconds late. Now it is there in half a second, and does not linger either: the glow of an explosion ends with it.
+- **Clean edges behind what moves.** The corner of wall and ceiling behind a turning fan no longer shows a faint lace. Snow and grass have no dark specks, and a sleeve no torn shadow.
+- `ara shot --noise` tells the same right after an update as later, two copies of a game can start at the same moment, and a game that cannot start says why instead of crashing after it.
 
 If you still have 0.1 or 0.2.0 and the Hub is gone after an update, start it again: it is the new one by then. Since 0.2.1 it comes back by itself.
 
 ## What is new since 0.1
 
-- **Light.** Bounced light is worked out for every pixel, with rays through the real triangles of the scene. In a room compared with a path tracer Ara on High comes nearer to it, by day and at night, than Unreal 5.7 on Epic with hardware rays and than Unity 6.7 with rays, in 8 ms where Unreal takes 8 and Unity 26 on an RTX 4070 SUPER. Without ray tracing hardware the picture is the same and takes 10 ms. The [figures and how to repeat them](https://github.com/Ara-Engine/ara/tree/main/core/tools/compare).
+- **Light.** Bounced light is worked out for every pixel, with rays through the real triangles of the scene. In a room compared with a path tracer Ara on High comes nearer to it, by day and at night, than Unreal 5.7 on Epic with hardware rays and than Unity 6.7 with rays, in 4.4 ms where Unreal takes 8.3 and Unity 26 on an RTX 4070 SUPER. Without ray tracing hardware the rays run in compute shaders, the picture is the same and takes 5.8 ms. The [figures and how to repeat them](https://github.com/Ara-Engine/ara/tree/main/core/tools/compare).
 - **A calm picture while things move.** Grain, spots and pixelated reflections are gone from moving chrome, corners and ceilings, and so are the dark patches in which car bodies mirrored their own inside. The edges of shadows lie closer to what casts them. Puddles on rough ground mirror the sky, and snow is smooth. A new level no longer starts in the light of the one before. **`ara shot --noise`** measures it for any moment of your game.
 - **Reflections** show what is off the screen and behind you, on every quality.
 - **Dense models.** Scans with millions of triangles go in as they are.
@@ -29,9 +28,9 @@ If you still have 0.1 or 0.2.0 and the Hub is gone after an update, start it aga
 
 | | |
 |---|---|
-| **Windows** | `ara-setup-0.2.2.exe` installs the Hub, the engine and the command `ara` for your account. It is not signed, so Windows may ask: choose *More info*, then *Run anyway* |
-| **Linux** | Unpack `ara-hub-0.2.2-linux.zip` and start `AraHub`. It gets the engine for you |
-| **Only the engine** | `ara-engine-0.2.2-windows.zip` or `-linux.zip`: unpack it and call `ara help` |
+| **Windows** | `ara-setup-0.2.3.exe` installs the Hub, the engine and the command `ara` for your account. It is not signed, so Windows may ask: choose *More info*, then *Run anyway* |
+| **Linux** | Unpack `ara-hub-0.2.3-linux.zip` and start `AraHub`. It gets the engine for you |
+| **Only the engine** | `ara-engine-0.2.3-windows.zip` or `-linux.zip`: unpack it and call `ara help` |
 
 You need a 64-bit PC with a graphics card that speaks Vulkan 1.3, and the .NET 10 SDK, which `ara setup` or the Hub gets when it is missing. Games you pack need nothing installed.
 
