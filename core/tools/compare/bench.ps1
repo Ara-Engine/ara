@@ -33,7 +33,7 @@ foreach($s in $steps){
       foreach($q in 'high','norays','ultra','medium','low'){ foreach($l in 'day','night'){
         $set=@('--quality',$(if($q -eq 'norays'){'high'}else{$q})); if($q -eq 'norays'){ $env:ARA_RAYS='0' }; if($q -notin 'medium','low'){ $set+='--set','Most=0' }   # every pixel is drawn
         Run "ara-$q-$l" 3 "$PSScriptRoot\ara\Hall.exe" (@('--shot',"$PSScriptRoot\out\ara\$q-$l.png",'--size','1280x720','--at','3,6,9,12,15','--buffer','hdr')+$set+@('--',$l,'all'))
-        foreach($v in 'hall','statue','table','court','lion'){ Run "ara-$q-$l-$v" 2 "$PSScriptRoot\ara\Hall.exe" (@('--shot',"$PSScriptRoot\out\ara\t.png",'--size','2560x1440','--at','6','--stats')+$set+@('--',$l,$v)); $t=Select-String -Path "out\ara-$q-$l-$v.o.txt","out\ara-$q-$l-$v.e.txt" -Pattern 'gpu [0-9.]+' | select -First 1; Say "   $($t.Line)"; Add-Content out\ara\times.txt "$l,$q,$v,2560,1440,$($t.Matches.Value -replace 'gpu ','')" }
+        foreach($v in 'hall','statue','table','court','lion'){ $best=0; foreach($k in 1..3){ & python -c 'import quiet; quiet.wait()'; Run "ara-$q-$l-$v" 2 "$PSScriptRoot\ara\Hall.exe" (@('--shot',"$PSScriptRoot\out\ara\t.png",'--size','2560x1440','--at','6','--stats')+$set+@('--',$l,$v)); $t=Select-String -Path "out\ara-$q-$l-$v.o.txt","out\ara-$q-$l-$v.e.txt" -Pattern 'gpu ([0-9.]+)' | select -First 1; if($t){ $ms=[double]$t.Matches[0].Groups[1].Value; if($best -eq 0 -or $ms -lt $best){ $best=$ms } } }; Say "   $best ms"; Add-Content out\ara\times.txt "$l,$q,$v,2560,1440,$best" }
         $env:ARA_RAYS=$null } }
       $c | Stop-Process }
   }
