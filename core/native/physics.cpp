@@ -725,8 +725,8 @@ ARA int ara_solid_key(vec3 min,vec3 max,uint32_t mask) {
     return int(key);
 }
 ARA void ara_solid_field(vec3 origin,float cell,int nx,int ny,int nz,uint32_t mask,uint16_t* away) {
-    constexpr int side=8;
-    constexpr float reach=3.9f;
+    static constexpr int side=8; // static: Visual C++ would carry them into the job below, and a job holds 96 bytes
+    static constexpr float reach=3.9f;
     const StillFilter still(mask);
     const SolidFilter solid(0);
     std::mutex moving;

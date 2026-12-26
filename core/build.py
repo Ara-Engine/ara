@@ -206,7 +206,7 @@ class Windows:
 
     def compile(self, source, target, dep, base):
         first = [self.cl, "/nologo", "/O2", "/DNDEBUG", "/D_CRT_SECURE_NO_WARNINGS", "/MT", *self.extra] if source.suffix == ".c" else [
-            self.cl, *base, *(f"/I{d}" for d in (self.sdk, self.sdl/"include", here/"native", here/"extern"))]
+            self.cl, *base, *(["/D_CRT_SECURE_NO_WARNINGS", "/wd4244", "/wd4267"] if WINDOWS else []), *(f"/I{d}" for d in (self.sdk, self.sdl/"include", here/"native", here/"extern"))]
         listing = ["/sourceDependencies", str(dep)] if WINDOWS else ["/clang:-MMD", f"/clang:-MF{dep}"]
         return [*first, *listing, "/c", str(source), f"/Fo{target}"]
 
