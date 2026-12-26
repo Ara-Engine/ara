@@ -2,6 +2,8 @@
 
 A game engine in C# with a thin C++ layer over Wicked Engine and Jolt. Read [README.md](README.md) for the map and [core/GUIDE.md](core/GUIDE.md) before you write a game or change the engine. Search [core/API.md](core/API.md) instead of reading it.
 
+The commands below are those of Linux. On Windows write `ara.cmd` for `./ara` and `python` for `python3`; a fresh clone needs `ara.cmd setup` once.
+
 ## Making a game
 
 - Start from the example closest to the idea: `./ara new NAME --from wilds`. Copy from the examples freely.
@@ -11,7 +13,7 @@ A game engine in C# with a thin C++ layer over Wicked Engine and Jolt. Read [REA
 
 ## Changing the engine
 
-- `core/Ara/*.cs` builds with any game. After a change in `core/native`, `core/shaders`, `core/stage.py`, `core/renderer.py`, `core/models` or `core/sounds` run `python3 core/build.py`. C++ has to compile for Windows too: `python3 core/build.py --windows` tells within a minute (names such as `far` and `near` are taken there).
+- `core/Ara/*.cs` builds with any game. After a change in `core/native`, `core/shaders`, `core/stage.py`, `core/renderer.py`, `core/models` or `core/sounds` run `python3 core/build.py`. C++ has to please three compilers: clang on Linux, clang for Windows (`python3 core/build.py --windows` on Linux tells within a minute; names such as `far` and `near` are taken there) and Visual C++ on Windows. Only Linux can build the Linux library, so releases are made there.
 - `core/native/api.h` is the only border between C# and C++. `core/bind.py` writes `Native.g.cs` from it. Never edit that file.
 - Everything on this machine that is being built with the engine reads `core/Ara` directly. Try larger changes on a copy of the folder and bring them back when they build.
 - The figures in `core/models` are made, not drawn: `core/tools/cast.py` from Rocketbox avatars, `core/tools/forge.py` (knight, raider, ogre, goblin) from the same bodies, and `core/tools/moves.py` gives them all their movements. `core/tools/figures.txt` lists what `ara get` can make. Change those, not the .glb.
